@@ -1,0 +1,58 @@
+// Is the editor using Premiere right now (exporting, playing back, or Media Encoder encoding)?
+// OFF by default: it only runs on a Mac whose ~/.claude-adobe-bridge/config.json has "busy_check": true
+// (or {"busy_check": {"premiere": 150, "encoder": 40}} for its own limits). Meant for small machines where a
+// render next to playback stalls everything; on a bigger Mac nothing changes. When on, renders and exports check first: a render started while the editor plays or exports stalls their
+// playback or their export. Read from the process list (works even while Premiere is too busy to answer
+// scripts). Heuristic: an idle Premiere sits around 5-30% CPU; playback of camera originals or an export
+// runs it well above 150%. Media Encoder above ~40% means it is encoding.
+import { execFile } from "node:child_process";
+import { loadConfig } from "./files.mjs";
+
+export const LIMITS = { premiere: 150, encoder: 40 };
+
+/** `ps -A -o %cpu=,comm=` text -> { premiere, encoder } CPU percent (main app processes only). */
+export function parsePs(text) {
+  let premiere = 0, encoder = 0;
+  for (const line of String(text).split("\n")) {
+    const m = line.match(/^\s*([\d.]+)\s+(.*)$/);
+    if (!m) continue;
+    const cpu = Number(m[1]), comm = m[2];
+    if (/\/MacOS\/Adobe Premiere Pro( \d{4})?$/.test(comm)) premiere += cpu;
+    else if (/\/MacOS\/Adobe Media Encoder( \d{4})?$/.test(comm)) encoder += cpu;
+  }
+  return { premiere, encoder };
+}
+
+/** { premiere, encoder } -> null when free, else a sentence saying why it looks busy. */
+export function busyReason(u, limits = LIMITS) {
+  const why = [];
+  if (u.premiere >= limits.premiere) why.push(`Premiere is at ${Math.round(u.premiere)}% CPU (playing back or exporting)`);
+  if (u.encoder >= limits.encoder) why.push(`Media Encoder is at ${Math.round(u.encoder)}% CPU (encoding)`);
+  return why.length ? why.join(" and ") : null;
+}
+
+export function adobeCpu() {
+  if (process.platform !== "darwin") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile("ps", ["-A", "-o", "%cpu=,comm="], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, stdout) => resolve(err ? null : parsePs(stdout)));
+  });
+}
+
+/** config.json "busy_check": true / { premiere, encoder } -> limits; anything else -> null (check off). */
+export function busyLimits(cfg) {
+  const b = cfg && cfg.busy_check;
+  if (b === true) return LIMITS;
+  if (b && typeof b === "object") return { ...LIMITS, ...b };
+  return null;
+}
+
+/** Throw before a render/export if this Mac has the check on and the editor looks busy, unless they said go (evenIfBusy). */
+export async function refuseIfBusy(what, evenIfBusy, cfg = loadConfig()) {
+  const limits = busyLimits(cfg);
+  if (!limits || evenIfBusy) return;
+  const u = await adobeCpu();
+  const why = u && busyReason(u, limits);
+  if (why) {
+    throw new Error(`Not starting ${what}: ${why}. The editor may be watching or exporting. Ask them first; when they say go, call again with even_if_busy: true.`);
+  }
+}

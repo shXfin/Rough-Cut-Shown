@@ -16,8 +16,13 @@ export function init(c) {
 
 // The `project` argument of the tool call being handled, passed on to every Premiere call (and job step) it makes.
 const callCtx = new AsyncLocalStorage();
-export function inProject(project, fn) {
-  return callCtx.run({ project: project || null }, fn);
+// `stats` (optional) collects how long Premiere itself spent on this tool call: { ms, n }.
+export function inProject(project, fn, stats = null) {
+  return callCtx.run({ project: project || null, stats }, fn);
+}
+function count(t0) {
+  const st = callCtx.getStore()?.stats;
+  if (st) { st.ms += Date.now() - t0; st.n += 1; }
 }
 const currentProject = () => callCtx.getStore()?.project ?? null;
 
@@ -69,7 +74,13 @@ export async function call(fn, args = {}, { timeoutMs = 60000, label } = {}) {
     `try{if(!B.v2||B.v2.build!==${lit(hash)}){$.evalFile(new File(${lit(JSX_PATH)}));B.v2.build=${lit(hash)};}}` +
     `catch(e){return B.stringify({ok:false,error:"Couldn't load the v2 helpers into Premiere: "+e.message,line:e.line,file:${lit(JSX_PATH)}});}` +
     `return B.v2.call(${lit(fn)},${lit(args)},${lit(currentProject())});})()`;
-  const data = await ctx.request("ppro", "POST", "/eval", { script, timeoutMs, label: label || fn.replace(/^v2_/, "") }, timeoutMs);
+  const t0 = Date.now();
+  let data;
+  try {
+    data = await ctx.request("ppro", "POST", "/eval", { script, timeoutMs, label: label || fn.replace(/^v2_/, "") }, timeoutMs);
+  } finally {
+    count(t0);
+  }
   let r;
   try {
     r = JSON.parse(data.raw);
@@ -88,7 +99,13 @@ export async function runStep(src, { timeoutMs = 60000, label = "step" } = {}) {
     `try{if(!B.v2||B.v2.build!==${lit(hash)}){$.evalFile(new File(${lit(JSX_PATH)}));B.v2.build=${lit(hash)};}}` +
     `catch(e){return B.stringify({ok:false,error:"Couldn't load the v2 helpers: "+e.message,line:e.line});}` +
     `return B.v2.exec(${lit(src)});})()`;
-  const data = await ctx.request("ppro", "POST", "/eval", { script, timeoutMs, label }, timeoutMs);
+  const t0 = Date.now();
+  let data;
+  try {
+    data = await ctx.request("ppro", "POST", "/eval", { script, timeoutMs, label }, timeoutMs);
+  } finally {
+    count(t0);
+  }
   const r = JSON.parse(data.raw);
   if (!r.ok) throw new PremiereError(formatError(r, src));
   return r.result;

@@ -2118,6 +2118,26 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return out;
     };
 
+    function baseName(p) { p = String(p || ""); var i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")); return i >= 0 ? p.substring(i + 1) : p; }
+    // Rename the timeline clips (every sequence) that use project item `it` and still carry the old file name.
+    function renameClipsOf(it, oldBase, newBase) {
+        var n = 0, id = String(it.nodeId), seqs = project().sequences;
+        for (var s = 0; s < seqs.numSequences; s++) {
+            var sq = seqs[s], groups = [sq.videoTracks, sq.audioTracks];
+            for (var g = 0; g < 2; g++) {
+                for (var t = 0; t < groups[g].numTracks; t++) {
+                    var cl = groups[g][t].clips;
+                    for (var k = 0; k < cl.numItems; k++) {
+                        var c = cl[k], pid = null;
+                        try { pid = c.projectItem ? String(c.projectItem.nodeId) : null; } catch (e) {}
+                        if (pid === id && c.name === oldBase) { try { c.name = newBase; n++; } catch (e2) {} }
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
     F.v2_replace_media = function (a) {
         var newPath = a.new_path;
         if (!new File(newPath).exists) { fail("The new file doesn't exist: " + newPath); }
@@ -2142,7 +2162,17 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             try { if (c.canChangeMediaPath && !c.canChangeMediaPath()) { done.push({ name: c.name, changed: false, why: "Premiere says this item can't be relinked" }); continue; } } catch (e0) {}
             var r = c.changeMediaPath(newPath, true);
             var now = c.getMediaPath();
-            done.push({ name: c.name, nodeId: String(c.nodeId), from: old, to: now, changed: normPath(now) === normPath(newPath), result: r });
+            var rec = { name: c.name, nodeId: String(c.nodeId), from: old, to: now, changed: normPath(now) === normPath(newPath), result: r };
+            // Keep names honest: an item (and its timeline clips) still named after the OLD file would hide which file is really used.
+            // Only names that equal the old file name are changed; names someone typed are left alone.
+            if (rec.changed && a.rename !== false) {
+                var oldBase = baseName(old), newBase = baseName(now);
+                if (oldBase !== newBase) {
+                    if (c.name === oldBase) { try { c.name = newBase; rec.renamed_item = true; rec.name = c.name; } catch (eR) { rec.rename_error = String(eR); } }
+                    rec.renamed_clips = renameClipsOf(c, oldBase, newBase);
+                }
+            }
+            done.push(rec);
         }
         return { items: done };
     };

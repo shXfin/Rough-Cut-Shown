@@ -65,14 +65,15 @@ export function register(def, ctx) {
     {
       old_path: z.string().optional().describe("Media path the project uses now (every item using it is relinked)"),
       node_id: z.string().optional().describe("Or one project item"),
-      new_path: z.string().describe("The new file (must exist)")
+      new_path: z.string().describe("The new file (must exist)"),
+      rename: z.boolean().optional().describe("Default true: a bin item, and its timeline clips in every sequence, still named after the old file get the new file's name, so the timeline shows which file is really used. Names typed by hand are left alone. false keeps every name")
     },
     async (a) => {
       if (!a.old_path && !a.node_id) throw new Error("Pass old_path or node_id.");
       const np = ctx.expandHome(a.new_path);
       if (!(await exists(np))) throw new Error(`New file not found: ${np}`);
       if (a.old_path && path.resolve(ctx.expandHome(a.old_path)) === path.resolve(np)) throw new Error("old_path and new_path are the same file. Write the new version to a new name (premiere_versioned_path) first.");
-      const r = await withActivity("relinking media", () => P.call("v2_replace_media", { old_path: a.old_path ? ctx.expandHome(a.old_path) : null, node_id: a.node_id || null, new_path: np }, { timeoutMs: 120000 }));
+      const r = await withActivity("relinking media", () => P.call("v2_replace_media", { old_path: a.old_path ? ctx.expandHome(a.old_path) : null, node_id: a.node_id || null, new_path: np, rename: a.rename !== false }, { timeoutMs: 120000 }));
       const failed = r.items.filter((i) => !i.changed);
       return { relinked: r.items.filter((i) => i.changed).length, failed: failed.length ? failed : undefined, items: r.items };
     }

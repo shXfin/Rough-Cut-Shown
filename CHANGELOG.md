@@ -2,6 +2,20 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-11-30
+
+### Added
+- Bridge, optional and off by default: renders and exports can wait for the editor on machines that need it (turned on per Mac with `"busy_check": true` in `~/.claude-adobe-bridge/config.json`; without it nothing changes). When on, `premiere_render_frames`, `premiere_render_source` and `premiere_export` first check whether Premiere looks busy (playing back or exporting, from its CPU in the process list) or Media Encoder is encoding, and refuse with the reason. After the editor says go, call again with `even_if_busy: true`. Read from the process list, so it works even while Premiere is too busy to answer scripts.
+- Bridge: every v2 tool result ends with `took` (total ms, and Premiere's own ms and number of calls), so slow steps show up by measurement instead of guesswork.
+
+### Changed
+- Bridge: `premiere_read_timeline` with a range returns only that range: tracks with nothing in it are named in `empty_tracks` instead of listed, and transitions outside it are left out (orphans, muted, locked and warned tracks always stay). On a 13-minute timeline a 55-second read listed every audio transition of the whole sequence plus every empty track; now it lists what is there. `include_empty: true` gives the old full read. Whole-sequence reads are unchanged.
+- Bridge: `premiere_replace_media` keeps names honest. After a relink, the bin item and its clips in every sequence that are still named after the old file get the new file's name, so a fixed copy never shows up under the old version's name. Names typed by hand are left alone; `rename: false` keeps every name.
+
+### Checked, no change needed
+- Speed-changed clips: `premiere_read_timeline` already gives source in/out in real media seconds (a raw script inPoint reads divided by the speed).
+- Clips with no media (titles, graphics): the bridge already skips or refuses them cleanly; the crash seen was in a project script, not the bridge.
+
 ## 2026-11-25
 
 ### Added

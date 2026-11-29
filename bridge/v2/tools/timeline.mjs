@@ -35,7 +35,8 @@ export function register(def, { z, S }) {
       ...S.Common,
       start: S.Time.optional().describe("Only clips that overlap this range (default: whole sequence)"),
       end: S.Time.optional(),
-      include_media: z.boolean().optional().describe("Include media paths (default true)")
+      include_media: z.boolean().optional().describe("Include media paths (default true)"),
+      include_empty: z.boolean().optional().describe("With start/end: also list tracks that have nothing in the range, and transitions outside it (default false: they are left out to keep the read short, and empty tracks are named in empty_tracks)")
     },
     async (a) => {
       const { info, clock } = await seqClock(a.sequence_id);
@@ -43,20 +44,27 @@ export function register(def, { z, S }) {
       const end = a.end !== undefined ? clock.parse(a.end, "end") : Math.max(info.end, clock.frameTicks);
       const tl = await P.call("v2_timeline", { sequence_id: info.id, start: a.start !== undefined ? start : null, end: a.end !== undefined ? end : null, full: a.include_media !== false });
       const token = await layoutToken(info.id, start, end);
+      // A range read keeps only what is in the range: transitions overlapping it, and tracks with something there.
+      const ranged = (a.start !== undefined || a.end !== undefined) && !a.include_empty;
+      const inRange = (x) => x.end > start && x.start < end;
+      const tracks = tl.tracks.map((t) => (ranged && t.transitions ? { ...t, transitions: t.transitions.filter((x) => inRange(x) || x.orphan) } : t));
+      const keep = (t) => !ranged || t.clips.length || (t.transitions && t.transitions.length) || t.orphanTransitions || t.muted || t.locked || t.outOfOrder;
+      const empty = ranged ? tracks.filter((t) => !keep(t)).map((t) => t.label) : [];
       return {
         sequence: { id: info.id, name: info.name, rate: clock.rate, size: `${info.width}x${info.height}`, starts_at: clock.framesToTC(clock.zeroFrames), duration: when(clock, info.end), active: info.active },
         playhead: when(clock, tl.playhead),
         in_out: tl.inPoint !== undefined ? { in: markOrUnset(clock, tl.inPoint), out: markOrUnset(clock, tl.outPoint) } : null,
         range: { start: when(clock, start), end: when(clock, end) },
         layout_token: token,
-        tracks: tl.tracks.map((t) => ({
+        ...(empty.length ? { empty_tracks: empty } : {}),
+        tracks: tracks.filter(keep).map((t) => ({
           track: t.label,
           name: t.name,
           ...(t.muted ? { muted: true } : {}),
           ...(t.locked ? { locked: true } : {}),
           ...(t.outOfOrder ? { warning: "Premiere's internal clip order on this track isn't by time (a clip was moved past another by script). Scripted cuts fail on most of it, so ripple/insert/move/speed edits here may refuse." } : {}),
           clips: t.clips.map((c) => clipOut(clock, c)),
-          ...(t.transitions ? { transitions: t.transitions.map((x) => ({ name: x.name, start: clock.tc(x.start), end: clock.tc(x.end), ...(x.orphan ? { orphan: true } : {}) })) } : {}),
+          ...(t.transitions && t.transitions.length ? { transitions: t.transitions.map((x) => ({ name: x.name, start: clock.tc(x.start), end: clock.tc(x.end), ...(x.orphan ? { orphan: true } : {}) })) } : {}),
           ...(t.orphanTransitions ? { transition_warning: `${t.orphanTransitions} transition(s) here sit on no clip edge (left behind by a scripted move). An orphaned audio transition can silence the rest of the track: delete it in the Timeline, or remove them all with premiere_transition action remove_orphans.` } : {})
         })),
         markers: tl.markers.map((m) => ({ name: m.name, comment: m.comment || undefined, start: clock.tc(m.start), start_s: Math.round((m.start / 254016000000) * 1000) / 1000, end: m.end !== m.start ? clock.tc(m.end) : undefined, color: m.color }))

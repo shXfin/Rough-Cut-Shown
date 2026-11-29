@@ -96,10 +96,14 @@ Converts times exactly as Premiere shows them.
 { "values": [60.06, "00:01:00:00", "1440f"] }
 ```
 
+#### Every v2 tool: timings
+Each result ends with `took`: `total_ms`, and when Premiere was called, `premiere_ms` and `premiere_calls`. The rest of the time is ffmpeg, files or waiting. Use it to see which step is slow before optimising.
+
 #### premiere_read_timeline
 Reads every track, clip, transition and marker of a sequence (or one range of it), and returns the `layout_token` for edits.
 - **Clips:** each one has its source in/out in real source seconds, even when its speed has been changed.
 - **Tracks:** a track gets a warning if its clips are out of order inside Premiere (see "Premiere 27 facts").
+- **Short range reads:** with `start`/`end`, only what is in the range comes back: tracks with nothing there are named in `empty_tracks` instead of listed (muted, locked or warned tracks always stay), and transitions outside the range are left out (orphans always stay). `include_empty: true` gives the full read.
 - **Orphaned transitions:** a transition that sits on no clip edge (left behind by a scripted move, for example by an older script) is marked `orphan` and its track gets a `transition_warning`. Remove them with `premiere_transition` action `remove_orphans`.
 ```json
 { "start": "00:01:00:00", "end": "00:02:00:00" }
@@ -124,6 +128,7 @@ Full-quality stills, rendered at full resolution. The Program monitor's soft pre
 - **Restores your settings:** In/Out go back exactly as they were (including "not set"), and so does the proxy setting. Proxies are switched off for the render, and the result says which media each clip used.
 - **Clean plates:** `mute_tracks` hides tracks for this render only.
 - **Long ranges:** ranges over 30 s go through Media Encoder as a job.
+- **Waits for the editor (optional, off by default):** on a Mac whose `~/.claude-adobe-bridge/config.json` has `"busy_check": true`, if Premiere looks busy (playing back or exporting, judged by its CPU) or Media Encoder is encoding, the render is refused with the reason. Ask the editor, then call again with `even_if_busy: true`. `premiere_render_source` and `premiere_export` check the same way. Limits can be set per Mac: `"busy_check": { "premiere": 150, "encoder": 40 }`. Without the setting nothing changes.
 ```json
 { "times": ["00:00:05:00", 25.5], "preview": 1 }
 { "start": "00:00:02:00", "end": "00:00:03:23", "wav": true, "step_frames": 12, "mute_tracks": ["V3"] }
@@ -278,6 +283,7 @@ Overwriting a file that Premiere has open causes the Link Media popup. Instead:
 3. Relink with `premiere_replace_media`.
 
 Every clip keeps its place, in/out, keyframes and effects.
+Names follow the file: the bin item, and its clips in every sequence, that are still named after the old file get the new file's name, so the timeline never shows one file's name over another file. Names typed by hand are left alone; `rename: false` keeps every name.
 ```json
 { "old_path": "~/Audio/mix.wav", "new_path": "~/Audio/mix_v2.wav" }
 ```

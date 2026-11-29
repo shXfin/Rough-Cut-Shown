@@ -17,20 +17,30 @@ import * as audio from "./tools/audio.mjs";
 export const V2_VERSION = "2.0.0";
 let ctxRef = null;
 
-/** Wrap a handler: plain objects become JSON text; { content } passes through. */
+/** "took" line for a result: total time, and how much of it Premiere itself spent (the rest is ffmpeg, files, waiting). */
+export function timingOf(t0, stats, now = Date.now()) {
+  const t = { total_ms: now - t0 };
+  if (stats && stats.n) { t.premiere_ms = stats.ms; t.premiere_calls = stats.n; }
+  return t;
+}
+
+/** Wrap a handler: plain objects become JSON text; { content } passes through. Every result says how long it took. */
 function wrap(ctx, handler) {
   return async (args) => {
     let r;
+    const t0 = Date.now(), stats = { ms: 0, n: 0 };
     try {
       const a = args ?? {};
-      r = await P.inProject(a.project, () => handler(a));
+      r = await P.inProject(a.project, () => handler(a), stats);
     } catch (e) {
       // Expected failures (Premiere refused, bad input, timeline changed) come back as plain messages.
       // Real bugs (TypeError and friends) keep their stack so they can be fixed.
       if (e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError) throw e;
       throw new ctx.BridgeError(e && e.message ? e.message : String(e));
     }
-    if (r && Array.isArray(r.content)) return r;
+    const took = timingOf(t0, stats);
+    if (r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `took: ${JSON.stringify(took)}` }] };
+    if (r && typeof r === "object" && !Array.isArray(r)) return ctx.text({ ...r, took });
     return ctx.text(r);
   };
 }

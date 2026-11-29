@@ -138,7 +138,7 @@ function makeWorld(opts = {}) {
     get sequences() { return coll(list, "numSequences"); },
     get activeSequence() { return active; },
     openSequence() {},
-    rootItem: { children: coll([]), createBin: (n) => ({ type: 2, name: n, children: coll([]) }) },
+    rootItem: { children: coll(opts.items || []), createBin: (n) => ({ type: 2, name: n, children: coll([]) }) },
     getInsertionBin: () => null
   });
   const project = makeProject("mock", seqs, seq);
@@ -443,4 +443,29 @@ test("two projects open: a sequence is found and copied in its own project, not 
   const bad = w.call("v2_seq_info", {}, "/tmp/nope.prproj");
   assert.equal(bad.ok, false);
   assert.match(bad.error, /isn't open in Premiere.*\/tmp\/other\.prproj, \/tmp\/mock\.prproj/);
+});
+
+test("replace media: a relinked item and its clips named after the old file take the new name; typed names stay", () => {
+  // one bin item on "/m/R4_a.mov", used by two clips (one still named after the file, one renamed by hand)
+  const pi = { type: 1, name: "R4_a.mov", nodeId: "pi-R4", _p: "/m/R4_a.mov",
+    getMediaPath() { return this._p; }, canChangeMediaPath: () => true, changeMediaPath(p) { this._p = p; return true; } };
+  const w = makeWorld({ items: [pi] });
+  const v1 = w.track(w.seq, "video");
+  const a = w.clip(w.seq, v1, "R4_a.mov", F(0), F(24), 0, "/m/R4_a.mov", null, "Video");
+  const b = w.clip(w.seq, v1, "phone shot (hand named)", F(48), F(72), 0, "/m/R4_a.mov", null, "Video");
+  a.projectItem = pi; b.projectItem = pi;
+  const r = w.call("v2_replace_media", { node_id: "pi-R4", new_path: "/m/R5_a.mov" });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const it = r.result.items[0];
+  assert.equal(it.changed, true);
+  assert.equal(it.renamed_item, true);
+  assert.equal(it.renamed_clips, 1);
+  assert.equal(pi.name, "R5_a.mov");
+  assert.equal(a.name, "R5_a.mov");
+  assert.equal(b.name, "phone shot (hand named)");
+  // rename: false keeps every name
+  const r2 = w.call("v2_replace_media", { node_id: "pi-R4", new_path: "/m/R6_a.mov", rename: false });
+  assert.equal(r2.ok, true, JSON.stringify(r2));
+  assert.equal(pi.name, "R5_a.mov");
+  assert.equal(a.name, "R5_a.mov");
 });

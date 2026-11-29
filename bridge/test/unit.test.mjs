@@ -224,3 +224,29 @@ test("render: frames group into a few renders", () => {
   assert.deepEqual(r2.wavRange, [0, 239]);
   assert.throws(() => R.framesFrom(c, {}, F23), /Pass times/);
 });
+
+import { parsePs, busyReason, busyLimits, refuseIfBusy } from "../v2/lib/busy.mjs";
+
+test("busy check: reads Premiere and Media Encoder CPU from ps, ignores helpers", () => {
+  const ps = [
+    " 16.4 /Applications/Adobe Premiere Pro 2027/Adobe Premiere Pro 2027.app/Contents/MacOS/Adobe Premiere Pro 2027",
+    " 90.0 /Applications/Adobe Premiere Pro 2027/Adobe Premiere Pro 2027.app/Contents/MacOS/CEPHtmlEngine.app/Contents/MacOS/CEPHtmlEngine",
+    "  3.0 /Applications/Adobe Media Encoder 2027/Adobe Media Encoder 2027.app/Contents/MacOS/Adobe Media Encoder 2027",
+    " 50.0 /usr/bin/ffmpeg"
+  ].join("\n");
+  const u = parsePs(ps);
+  assert.equal(u.premiere, 16.4);
+  assert.equal(u.encoder, 3);
+  assert.equal(busyReason(u), null);
+  assert.match(busyReason({ premiere: 320, encoder: 0 }), /Premiere is at 320% CPU/);
+  assert.match(busyReason({ premiere: 10, encoder: 85 }), /Media Encoder is at 85% CPU/);
+  assert.equal(parsePs("").premiere, 0);
+});
+
+test("busy check is off unless this Mac's config turns it on", async () => {
+  assert.equal(busyLimits({}), null);
+  assert.equal(busyLimits({ busy_check: false }), null);
+  assert.deepEqual(busyLimits({ busy_check: true }), { premiere: 150, encoder: 40 });
+  assert.deepEqual(busyLimits({ busy_check: { premiere: 300 } }), { premiere: 300, encoder: 40 });
+  await refuseIfBusy("the render", false, {}); // off: returns without looking
+});

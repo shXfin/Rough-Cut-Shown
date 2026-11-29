@@ -6,6 +6,7 @@ import { seqClock, clipRef, when, round } from "../lib/common.mjs";
 import { makeClock, TPS } from "../lib/timecode.mjs";
 import { requireTool, runTool, stamp, safeName, exists } from "../lib/files.mjs";
 import { startJob, withActivity, publicJob } from "../lib/jobs.mjs";
+import { refuseIfBusy } from "../lib/busy.mjs";
 
 const MAX_DIRECT_SECONDS = 30;
 let presetCache = null;
@@ -175,6 +176,7 @@ function framesFrom(clock, a, ft) {
 export function register(def, ctx) {
   const { z, S } = ctx;
   const common = {
+    even_if_busy: z.boolean().optional().describe("Render even though Premiere looks busy (playing back or exporting) or Media Encoder is encoding. Only after the editor said go"),
     times: z.array(S.Time).optional().describe("Frames to grab (sequence times)"),
     start: S.Time.optional().describe("Range start (renders the range; frames every step_frames)"),
     end: S.Time.optional().describe("Range end (inclusive frame)"),
@@ -200,6 +202,7 @@ export function register(def, ctx) {
       as_job: z.boolean().optional().describe("Run in the background and return a job id (poll premiere_job_status)")
     },
     async (a) => {
+      await refuseIfBusy("the render", a.even_if_busy);
       const { info, clock } = await seqClock(a.sequence_id);
       const { frames, wavRange } = framesFrom(clock, a, clock.frameTicks);
       const preset = await proresPreset(ctx, a.preset_path);
@@ -230,6 +233,7 @@ export function register(def, ctx) {
       effects: z.array(z.string()).optional().describe('Only these effects, e.g. ["Lumetri Color"]')
     },
     async (a) => {
+      await refuseIfBusy("the source render", a.even_if_busy);
       const { info, clock } = await seqClock(a.sequence_id);
       const ref = clipRef(clock, a.clip);
       const preset = await proresPreset(ctx, a.preset_path);

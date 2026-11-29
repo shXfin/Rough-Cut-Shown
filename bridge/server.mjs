@@ -36884,10 +36884,12 @@ function buildServer() {
       preset_path: external_exports.string().optional().describe("Path to an .epr export preset"),
       range: external_exports.enum(["entire", "in_out", "work_area"]).optional(),
       mode: external_exports.enum(["direct", "ame"]).optional(),
-      list_presets: external_exports.boolean().optional().describe("Just list .epr presets found on this Mac")
+      list_presets: external_exports.boolean().optional().describe("Just list .epr presets found on this Mac"),
+      even_if_busy: external_exports.boolean().optional().describe("Export even though Premiere looks busy (playing back or exporting) or Media Encoder is encoding. Only after the editor said go")
     },
     async (a) => {
       if (a.list_presets) return text(await findExportPresets());
+      await (await import("./v2/lib/busy.mjs")).refuseIfBusy("the export", a.even_if_busy);
       const preset = expandHome(a.preset_path) || await defaultPreset();
       if (!preset) throw new BridgeError("No export preset found. Pass preset_path (an .epr file), or call with list_presets: true.");
       const args = { ...a, output_path: expandHome(a.output_path), preset_path: preset, range: a.range || "entire", mode: a.mode || "direct" };
