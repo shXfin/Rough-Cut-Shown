@@ -329,14 +329,38 @@ Bleeps words in a **copy** of the sequence; the original is never touched.
 { "transcripts": "~/Project/transcripts", "words": ["damn", "shit*", "fuck*"], "tone_hz": 1000 }
 ```
 
+#### premiere_read_captions
+Lists the captions already on a sequence's caption tracks (C1, C2...): number, timecode, words, and colour when it isn't white (`[#FDDA3A]` for a whole caption, `<word>#FDDA3A` for single words). Each track shows its usual font, size and outline; captions that differ are marked with `{font | size | outline}`.
+- **Source:** the saved `.prproj`, because Premiere's scripting can't read caption text. Anything typed in Premiere since the last save isn't in it.
+- **Filters:** `track`, `contains`, `start`/`end`, `limit`. Without a sequence it lists the sequences that have captions.
+```json
+{ "project": "~/Project/edit.prproj", "sequence_id": "Main cut", "contains": "soso" }
+```
+
+#### premiere_edit_captions
+Changes existing captions: words, text colour (the whole caption or single words), font, size and outline. Timing, position and everything else stay exactly as they were.
+- **Colour:** `fill: "#FDDA3A"` for a whole caption. For single words: `highlight: { "words": ["license"], "fill": "#FDDA3A" }` (whole words, any case; `rest` colours the other words), or spell the caption out as `runs: [{ "text": "our " }, { "text": "character", "fill": "#FDDA3A" }]`. A caption with no stored colour is white.
+- **Font, size, outline:** `font` (the PostScript name, e.g. `Helvetica-Bold`, `LibreBaskerville-Bold`), `size`, `stroke` (outline colour) and `stroke_width`. A font this Mac doesn't have (Adobe Fonts activated in Creative Cloud count) is flagged; Premiere shows a substitute until it's installed.
+- **A whole track:** `{ "all": true, ... }` with any of `fill`, `font`, `size`, `stroke`, `stroke_width`, `highlight` (highlight colours those words wherever they appear).
+- **Which captions:** by number from `premiere_read_captions` with `was` (the current words; a mismatch is refused), by `at` time, or `find`/`replace` across the sequence (whole words and case-sensitive by default). A replacement inside a coloured word keeps its colour.
+- **Open projects:** the project file is patched on disk, so a project that is open in Premiere has to be saved, closed and reopened. The tool refuses until it is told the editor agreed (`reopen: true`). It then saves, closes, edits, and reopens the project on the sequence that was active. Undo history is lost. If it's the only open project, an empty holder project (`~/.claude-adobe-bridge/holder`) stays open meanwhile, because Premiere unloads the bridge panel when no project is open.
+- **Safety:** a backup goes to `Claude Bridge/caption backups` first. Every new record is rebuilt and checked on its own (nothing outside the asked-for fields may differ), then the new file is re-read and every caption in every sequence is compared with the plan before it replaces the original. `dry_run: true` runs all of that except the write. If Premiere is running but the bridge can't see which projects it has open, the tool refuses.
+- **Refused, with the reason:** plain `text` on a caption with coloured words (use `runs` or `highlight` so each part keeps its colour); a `find` that crosses a colour change; per-word colour on a caption whose words differ in more than colour (size, font or outline: change those in Premiere); a caption sharing its record with another one.
+- **Not yet:** line breaks inside a caption, timing and position changes, adding or deleting captions, shadow and background box.
+- **How it works:** each caption is a binary record (a FlatBuffer after a 12-byte header) holding runs of text, each with a style table (size, fill, outline colour, width), plus the font list. An edit appends new runs, styles and strings to the end of the record and repoints to them, so nothing else in it moves. Identical records are stored once and referenced by `BinaryHash`. An edited caption gets its own record, and if other captions shared the old one, they keep it.
+```json
+{ "sequence_id": "Main cut", "edits": [ { "caption": 27, "was": "Just like Soso", "text": "Just like SoSo" }, { "find": "Kuala lumpur", "replace": "Kuala Lumpur" }, { "caption": 30, "highlight": { "words": "license", "fill": "#FDDA3A" } }, { "all": true, "font": "Helvetica-Bold", "size": 52 } ], "reopen": true }
+```
+
 ## What scripting can't do (Premiere 27), and the workaround
 
 | Can't | Workaround |
 |---|---|
 | Enhance Speech / Enhance Audio | Select the dialogue clips and click Enhance in the Essential Sound panel |
 | Edit Essential Graphics text reliably | `premiere_title_card` (PNG in any font) |
-| Style captions (font, size, position) | Save a Track Style once in the Properties panel and apply it to each new caption track |
+| Style captions while building them | Save a Track Style once in the Properties panel and apply it to each new caption track; afterwards `premiere_edit_captions` changes font, size, outline and colours on the saved project |
 | Delete a caption track | Delete or hide the old one by hand after making a new version |
+| Read or change caption words | `premiere_read_captions` / `premiere_edit_captions` work on the saved project file |
 | Copy Lumetri curves / LUT data | Edit > Paste Attributes (the copy report lists what was skipped) |
 | Set the work area | The bridge uses the sequence In/Out instead and restores them |
 | Undo reliably | Snapshots (see Safety) |

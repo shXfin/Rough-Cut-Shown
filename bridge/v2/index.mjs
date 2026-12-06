@@ -13,6 +13,7 @@ import * as effects from "./tools/effects.mjs";
 import * as media from "./tools/media.mjs";
 import * as captions from "./tools/captions.mjs";
 import * as audio from "./tools/audio.mjs";
+import * as captionText from "./tools/caption-text.mjs";
 
 export const V2_VERSION = "2.0.0";
 let ctxRef = null;
@@ -51,7 +52,7 @@ export function register(ctx) {
   const S = schemas(ctx.z);
   const def = (name, description, shape, handler) => ctx.tool(name, description, shape, wrap(ctx, handler));
   const c = { ...ctx, S };
-  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions]) mod.register(def, c);
+  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions, captionText]) mod.register(def, c);
 }
 
 /** Extra fields for adobe_status. */

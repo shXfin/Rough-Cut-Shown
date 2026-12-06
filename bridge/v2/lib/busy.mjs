@@ -56,3 +56,16 @@ export async function refuseIfBusy(what, evenIfBusy, cfg = loadConfig()) {
     throw new Error(`Not starting ${what}: ${why}. The editor may be watching or exporting. Ask them first; when they say go, call again with even_if_busy: true.`);
   }
 }
+
+/** `ps -A -o comm=` text -> is the Premiere app itself running? */
+export function hasPremiere(text) {
+  return /\/MacOS\/Adobe Premiere Pro( \d{4})?$/m.test(String(text));
+}
+
+/** Is Premiere running on this Mac (null when it can't tell, e.g. not macOS)? */
+export function premiereRunning() {
+  if (process.platform !== "darwin") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile("ps", ["-A", "-o", "comm="], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, stdout) => resolve(err ? null : hasPremiere(stdout)));
+  });
+}

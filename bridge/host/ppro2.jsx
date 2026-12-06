@@ -2220,6 +2220,43 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return { created: true, item: item.name, nodeId: String(item.nodeId) };
     };
 
+    // Caption words live only in the .prproj (no scripting API reads or changes them), so the server edits the file
+    // while the project is closed: save + close here, patch on disk, then reopen where the editor was.
+    F.v2_project_close = function (a) {
+        var p = projectByPath(a.path);
+        if (!p) { return { open: false }; }
+        var seq = null;
+        try { if (p.activeSequence) { seq = String(p.activeSequence.sequenceID); } } catch (e) {}
+        // Premiere unloads every panel (this bridge too) when no project is open, so if this is the only one, open a
+        // small empty holder project first; v2_project_open closes it again.
+        var holder = false;
+        if (a.holder && app.projects.numProjects === 1) {
+            if (new File(a.holder).exists) { app.openDocument(a.holder, true, true, true); } else { app.newProject(a.holder); }
+            if (!projectByPath(a.holder)) { fail("Couldn't open the holder project that keeps the bridge running while " + p.name + " is closed. Nothing was changed."); }
+            holder = true;
+            p = projectByPath(a.path);
+        }
+        p.save();
+        // saveFirst = 1 as well, so nothing unsaved can be lost even if the save above didn't take
+        var r = p.closeDocument(1, 0);
+        if (projectByPath(a.path)) { fail("Premiere didn't close " + a.path + " (closeDocument returned " + r + "). Nothing was changed."); }
+        return { open: true, closed: true, active_sequence: seq, holder: holder };
+    };
+
+    F.v2_project_open = function (a) {
+        var p = projectByPath(a.path);
+        if (!p) {
+            app.openDocument(a.path, true, true, true);
+            p = projectByPath(a.path);
+        }
+        if (!p) { fail("Premiere didn't reopen " + a.path + ". Open it by hand (File > Open Recent)."); }
+        var opened = null;
+        if (a.sequence_id) { try { p.openSequence(a.sequence_id); opened = a.sequence_id; } catch (e) {} }
+        var holderClosed = false;
+        if (a.holder) { var h = projectByPath(a.holder); if (h) { try { h.closeDocument(0, 0); holderClosed = true; } catch (e2) {} } }
+        return { open: true, name: p.name, sequence_opened: opened, holder_closed: holderClosed };
+    };
+
     // Place pieces of one audio file (e.g. a bleep tone) at sequence times on one audio track.
     F.v2_place_audio = function (a) {
         var seq = getSeq(a.sequence_id);
