@@ -628,6 +628,39 @@ Every shot in a review scrub (full scrub or Best 3) carries a burned-in label on
 ## Export: proxies (2026-11-24)
 - Export reads the originals unless "Use Proxies" is ticked in the export settings. The proxy toggle under the monitor only changes playback.
 
+## Blender previz for AI video-to-video (2026-12-08)
+A previz is a quick 3D render (example: headless Blender, EEVEE) used as the motion plan for a video-to-video AI model (example: Seedance). Measured over a 16-version job.
+
+### What the previz is for
+- **The previz is the motion plan only:** camera path, timing, framing, where people and objects stand, how things grow. The AI copies its motion almost exactly and its look only partly. Anything that must not move in the gen must not move in the previz (a pan, a slide, a speed jump): prompts don't override previz motion.
+- **Fix motion and timing in the previz; fix look in the prompt.** Texture, lighting, extra objects, glitches and re-voiced audio get a prompt line first. Re-render the previz only if the prompt fails. Example: a camera that slid right 0.4 m while pulling back read as a pan in the gen; the fix was a pure pull-back on one line (x and yaw fixed), not a prompt line.
+
+### Build it headless, as one script
+- **One Python build script per version,** run as `Blender -b -P build.py -- stills t1,t2,...` for test frames and `-- full` for the sequence. Keep every version (`build_vNN.py`) so any version can be rebuilt.
+- **Time everything to the real audio:** the original take's frame rate and frame count (example: 24000/1001, 335 frames), with the camera and growth keyed to word timings.
+- **Camera from a short list of keys** (time, x, y, z, pitch, yaw) through a monotone spline (pchip), baked one key per frame with LINEAR interpolation. Monotone splines never overshoot, so the camera never backs up or wobbles.
+- **Speed a section up or down with one time warp** (a function mapping old time to new time after a given point) instead of re-tuning every key.
+- **Measure, don't eyeball.** Project points to the screen and log camera motion in px per frame (example: a peak median under ~25 px/frame at 854 px wide kept gens sharp; ~47 px/frame came back blurred), the screen gap between hands and objects, and whether the top of a growing object stays in frame.
+
+### Real people in a 3D previz
+- **Put the real take on a camera-facing card,** not a stick figure: keyed footage as a PNG sequence on a plane with a LOCKED_TRACK to the camera. The AI then keeps the real face, clothes and gestures.
+- **Key at full resolution.** A half-size key reads soft next to crisp CG, and the AI copies the pasted-on look.
+- **Clean the matte:** erode 1 px and blur ~0.7 px (ffmpeg `alphaextract,erosion,gblur`) to remove the dark keying fringe.
+- **Grade the card into the scene in its shader:** match the scene's white balance and black level (example: pure black studio clothes against a grey overcast street was the main pasted-on cue), darken slightly towards the feet for soft sky light, and add a soft contact-shadow decal under the feet.
+- **Keep hands clear of objects:** within about 40 px on screen, the gen tends to merge hand and object.
+
+### Growing objects (MoGraph-style stacks)
+- **Geometry Nodes point instancing** with per-point attributes (size, land time, drop, hide time) renders hundreds of thousands of pieces fast. Replace buried layers with one keyed box per region to keep the scene light.
+- **Keep layers thin** (about 1/150 of frame height); thick slabs come back from the gen as bricks or heaps.
+- **Small per-layer timing guards add up** over thousands of layers: check the real last landing time, not the plan.
+
+### Process
+- **Before each render:** say the ETA, run one heavy job at a time on low-RAM machines, watch swap.
+- **After each render:** cut check (ffmpeg scene detection at 0.15 and 0.3), a single-frame pop check (frame-difference spikes), a 3 fps contact sheet and a few full-size frames; then send the video and open its folder.
+- **When a gen comes back,** compare it with the previz at the same times before blaming either. If the previz is clean at that moment, the fix is a prompt line naming the time and the fault.
+- **Tagged reference images pull the camera towards their framing.** Tag an end-frame image for its look only, or match the previz's final framing to it; otherwise the gen jumps to it near the end.
+- **Give the whole copy-ready prompt every time,** with the exact node name for every tag, and check those nodes exist.
+
 ## How to write these rules (hard rule)
 - Every rule must make sense on any project. Write the general principle; a project's specifics (a character's name, "the phone", one camera's numbers) can only appear as a labelled example.
 - No client, project or person names: the repo is public.
