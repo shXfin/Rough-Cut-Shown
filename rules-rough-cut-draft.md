@@ -631,6 +631,12 @@ Every shot in a review scrub (full scrub or Best 3) carries a burned-in label on
 ## Blender previz for AI video-to-video (2026-12-08)
 A previz is a quick 3D render (example: headless Blender, EEVEE) used as the motion plan for a video-to-video AI model (example: Seedance). Measured over a 16-version job.
 
+### When to use it
+- **Build a previz before any AI video-to-video shot where the motion has to be exact:** a designed camera move (push-in, fly-up, pull-back reveal), objects that build or grow in a set order, real people placed into a place that doesn't exist, or a shot that has to land on a word or cut cleanly into live footage. Text prompts alone drift on all of these, and every failed gen costs credits and time.
+- **Skip it when the motion already exists or doesn't matter:** a look change over a real take (feed the real footage to the model instead), image-to-video where a loose camera is fine, or a still.
+- **Not sure?** Render a few stills from a first build (the `stills` mode, minutes, not a full render) and check framing and scale with the editor before any gen.
+- **Before starting,** tell the editor the plan in plain words (what the previz will show, how long the build and render take, what it saves in gens), as with any new step.
+
 ### What the previz is for
 - **The previz is the motion plan only:** camera path, timing, framing, where people and objects stand, how things grow. The AI copies its motion almost exactly and its look only partly. Anything that must not move in the gen must not move in the previz (a pan, a slide, a speed jump): prompts don't override previz motion.
 - **Fix motion and timing in the previz; fix look in the prompt.** Texture, lighting, extra objects, glitches and re-voiced audio get a prompt line first. Re-render the previz only if the prompt fails. Example: a camera that slid right 0.4 m while pulling back read as a pan in the gen; the fix was a pure pull-back on one line (x and yaw fixed), not a prompt line.

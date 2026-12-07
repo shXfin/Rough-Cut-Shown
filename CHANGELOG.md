@@ -6,6 +6,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 
 ### Added
 - Rules: Blender previz for AI video-to-video. The previz is the motion plan (the AI copies its motion, not its look), so motion is fixed in the previz and look in the prompt. Covers a one-script headless build (stills and full modes, every version kept), monotone-spline camera keys and time warps, measured camera speed and hand gaps, real people as full-resolution keyed footage on a camera-facing card graded into the scene, Geometry Nodes growing stacks, and the check routine before and after every render and gen, including how tagged reference images pull the end framing. From a 16-version previz job.
+- Rules: when to use a Blender previz: before AI video-to-video shots whose motion must be exact (designed camera moves, objects that grow in order, real people in a made-up place, shots that land on a word or cut into live footage); skip it for look changes over real footage, loose image-to-video and stills; a few test stills settle doubtful cases first.
 
 ## 2026-12-06
 
