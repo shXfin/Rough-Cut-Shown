@@ -9,8 +9,9 @@ Tools that turn a Shown launch shoot (camera proxies, recorder audio, shooting s
 | Setup check | `tools/check_setup.sh` | Read-only check that a Mac has everything (programs, Python packages, rclone remote, bridge, free space), with the fix for anything missing |
 | Download (not on Aspect) | `tools/fetch_drive.sh` | Google Drive folder to a local drive with rclone, live percent, speed and time left; resumes after Ctrl+C; checks space first |
 | Proxies (not on Aspect) | `tools/make_proxies.sh` | 540p proxies from local camera originals, one file at a time, skips finished ones |
-| Transcribe | `tools/transcribe.py` | Word-level transcript of recorder WAVs and camera proxies (faster-whisper) |
-| Re-time words | `tools/align.py` | WhisperX forced alignment; word ends are ~80 ms later than Whisper says |
+| Transcribe | `tools/transcribe.py` | Word-level transcript of recorder WAVs and camera proxies: Cohere Transcribe 2.0 when set up, else faster-whisper (`STT_ENGINE=whisper` forces it) |
+| Set up Cohere | `tools/setup_cohere.sh <folder>` | Once per Mac: Python 3.12, mlx-audio and the 8-bit model (2.4 GB) into a folder on a fast drive; writes `stt` to the bridge config.json |
+| Re-time words | `tools/align.py` | WhisperX forced alignment for Whisper output only; Whisper's word ends are ~80 ms early |
 | Sync | `tools/textsync.py` | Sync cameras to the recorder by matching spoken words (waveform sync can fail when cameras run long) |
 | Find takes | `tools/scrub.py` | Every take of every script line, using the slate to tell setups apart |
 | Pick | `tools/pick.py` | Best take per line, keeping a running moment in one take |

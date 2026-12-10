@@ -19,6 +19,10 @@ for m in numpy rapidfuzz PIL faster_whisper whisperx mediapipe; do
     pkg=$m; [ $m = PIL ] && pkg=pillow; [ $m = faster_whisper ] && pkg=faster-whisper
     miss "python package $m" "$PY -m pip install $pkg"; fi
 done
+echo "Transcription engine"
+STTPY=$(python3 -c 'import json,os;print((json.load(open(os.path.expanduser("~/.claude-adobe-bridge/config.json"))).get("stt") or {}).get("python",""))' 2>/dev/null)
+if [ -n "$STTPY" ] && [ -x "$STTPY" ] && "$STTPY" -c "import mlx_audio" 2>/dev/null; then ok "Cohere Transcribe ($STTPY)"
+else echo "  NOTE     Cohere Transcribe not set up: transcribe.py uses Whisper. Better: tools/setup_cohere.sh <folder on a fast drive>"; fi
 echo "Files"
 [ -s "$HERE/models/face_landmarker.task" ] && ok "face model (eyeline)" || miss "face model" "git pull (it ships in models/)"
 [ -f "$HOME/.claude-adobe-bridge/server.mjs" ] && ok "Premiere bridge installed" || miss "Premiere bridge" "./install.sh"

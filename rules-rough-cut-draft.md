@@ -370,6 +370,19 @@ Vision
 - Deliverables (animation hand-off, client finals) still follow the render SOP presets. VideoToolbox is for speed on
   previews and uploads, not for final quality.
 
+## Transcripts: Cohere Transcribe 2.0 is the local engine (2026-12-10)
+- **`transcribe.py` uses Cohere Transcribe 2.0 (8-bit MLX) when the Mac has it set up** (`tools/setup_cohere.sh`
+  once per Mac, onto the fastest external drive), else faster-whisper. Measured on 16 min of recorder audio against
+  Scribe v2: about 30% fewer mistakes than Whisper large-v3-turbo, every take found (Whisper dropped 2 whole takes),
+  most slates, "action" cues and fillers kept, word ends early 12% of the time instead of 44%. About 10x real time
+  and 1 GB of RAM on an 8 GB M1.
+- It writes verbatim (ums, restarts, repeats), so stumbles show up as words; pick.py's filler and repeat penalties
+  see them. It gives no word confidence (`p` is 1.0 for every word) and takes no prompt.
+- Skip `align.py` on its output; the gap scan below still applies (it drops less, but check).
+- **Decode audio with ffmpeg, never mlx-audio's own file loader:** it garbles multi-channel 24-bit recorder WAVs and
+  the transcript silently gets worse (29% vs 23% mistakes on the same files).
+- A/B or fallback: `STT_ENGINE=whisper`.
+
 ## Transcripts: local Whisper vs Melius (2026-11-23, measured on a 45 min recorder day)
 - **Whisper drops whole repeated takes.** With no VAD and no prompt, faster-whisper kept take 1 of a line and wrote
   nothing for take 2 (same loudness), and skipped most crew talk: 3,803 words vs 5,252 from ElevenLabs Scribe on the

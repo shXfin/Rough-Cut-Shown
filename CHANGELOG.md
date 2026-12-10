@@ -2,6 +2,15 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-10
+
+### Changed
+- Transcribe: `tools/transcribe.py` now uses Cohere Transcribe 2.0 (8-bit MLX) when the Mac has it set up, else faster-whisper as before (`STT_ENGINE=whisper` forces Whisper). On 16 min of recorder audio checked against Scribe v2 it made about 30% fewer mistakes, found every take (Whisper dropped 2), kept most slates, "action" cues and fillers, and ended words early 12% of the time instead of 44%. Same words.json format; `p` is 1.0 (no word confidence). Audio is decoded with ffmpeg because mlx-audio's loader garbles multi-channel 24-bit recorder WAVs.
+
+### Added
+- `tools/setup_cohere.sh <folder>`: one-time setup per Mac (uv, Python 3.12, mlx-audio, 2.4 GB model) into a folder on a fast drive; writes `stt` into the bridge config.json. `check_setup.sh` reports whether it is set up.
+- Rules: Cohere is the local transcription engine; skip align.py on its output; never use mlx-audio's own file loader.
+
 ## 2026-12-08
 
 ### Added
