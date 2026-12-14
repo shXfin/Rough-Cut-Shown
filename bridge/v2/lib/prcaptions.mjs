@@ -16,7 +16,7 @@ import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { Readable, PassThrough } from "node:stream";
-import { readRecord, restyle, highlightRuns, parseColour, hex, makeHash } from "./prtext.mjs";
+import { readRecord, restyle, highlightRuns, overRuns, parseColour, hex, makeHash } from "./prtext.mjs";
 export { readRecord, restyle, highlightRuns, parseColour, hex, makeHash } from "./prtext.mjs";
 
 const gunzip = promisify(zlib.gunzip);
@@ -234,8 +234,7 @@ export function planEdits(model, seq, edits) {
     if (!words.length || words.some((w) => !w)) throw new Error(`${where}: highlight needs words.`);
     const runs = highlightRuns(text(c), words, parseColour(h.fill), h.rest ? parseColour(h.rest) : null);
     if (!runs) return false;
-    const base = st(c).runs[0].fill;
-    st(c).runs = runs.map((r) => ({ text: r.text, fill: r.fill || base }));
+    st(c).runs = overRuns(st(c).runs, runs); // the other words keep their colours unless rest is given
     st(c).runsChanged = true;
     return true;
   };

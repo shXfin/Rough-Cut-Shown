@@ -192,7 +192,7 @@ function makeWorld(opts = {}) {
   vm.runInContext(SRC, ctx);
   const call = (name, args, proj) => JSON.parse(ctx.__claudeBridge.v2.call(name, args, proj));
   const marker = (name, s) => { const m = { name, _s: s, _e: s, get start() { return T(m._s); }, set start(sec) { m._s = Math.round(sec * TPS); }, get end() { return T(m._e); }, set end(sec) { m._e = Math.round(sec * TPS); } }; seq._markers.push(m); return m; };
-  return { seq, track, clip, transition, call, problems, marker, seqs, otherSeqs, allClips: () => allClips(seq) };
+  return { seq, track, clip, transition, call, problems, marker, seqs, otherSeqs, ctx, allClips: () => allClips(seq) };
 }
 
 // A camera take on V1+A1+A2 (linked), music on A3 with a gap, and markers.
@@ -471,17 +471,19 @@ test("replace media: a relinked item and its clips named after the old file take
 });
 
 // importMGT as Premiere 27 does it: overwrites the track for the template's own length, then the clip can be trimmed.
+// natural: the template's length, or file => its length (each one-off template has its own).
+let mgtIds = 0;
 function withImportMGT(w, natural, { failOn = -1 } = {}) {
   let calls = 0;
   w.seq.importMGT = (file, ticks, vi, ai) => {
     if (calls++ === failOn) throw new Error("mock: import failed");
-    const t = w.seq._v[vi], s = Number(ticks), e = s + natural;
+    const t = w.seq._v[vi], s = Number(ticks), e = s + (typeof natural === "function" ? natural(file) : natural);
     for (const c of t._clips.slice()) {
       if (c._s >= s && c._e <= e) t._clips.splice(t._clips.indexOf(c), 1);
       else if (c._s < s && c._e > s) c._e = s;
       else if (c._s < e && c._e > e) c._s = e;
     }
-    const c = { name: "Graphic", nodeId: "mgt" + calls, _s: s, _e: e, _t: t, isMGT: () => true,
+    const c = { name: "Graphic", nodeId: "mgt" + ++mgtIds, _s: s, _e: e, _t: t, isMGT: () => true,
       get start() { return T(c._s); }, get end() { return T(c._e); }, set end(x) { c._e = x._t; },
       remove: () => { t._clips.splice(t._clips.indexOf(c), 1); } };
     t._clips.push(c);
@@ -518,6 +520,30 @@ test("add graphics: placed and trimmed on free room; refused when the template's
   const clash = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V2", start: F(500), end: F(510) }, { track: "V2", start: F(505), end: F(520) }] });
   assert.equal(clash.ok, false);
   assert.match(clash.error, /new graphic/);
+});
+
+test("add graphics: each item places its own template, built at the item's length, so only its own range must be free", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video");
+  w.clip(w.seq, v1, "keep me", F(30), F(40), 0, "/m/a.mov", null, "Video");
+  const files = [];
+  withImportMGT(w, (file) => { files.push(file); return F(Number(file.match(/len(\d+)/)[1])); });
+  // 0-24 then 40-64: free as built, though a 119-frame template at 0 would cut into "keep me"
+  const items = [{ track: "V1", start: F(0), end: F(24), mogrt: "/one-off-len24.mogrt", natural: F(24) }, { track: "V1", start: F(40), end: F(64), mogrt: "/one-off-len24.mogrt", natural: F(24) }];
+  const r = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(files, ["/one-off-len24.mogrt", "/one-off-len24.mogrt"]);
+  assert.deepEqual(v1._clips.slice().sort((a, b) => a._s - b._s).map((c) => [c._s / FT, c._e / FT, c.name]), [[0, 24, "Graphic"], [30, 40, "keep me"], [40, 64, "Graphic"]]);
+  assert.deepEqual(r.result.placed.map((p) => [p.text, p.text_scale]), [[false, null], [false, null]]);
+  // a template that comes out longer than built is still trimmed to the item
+  withImportMGT(w, F(30));
+  const r2 = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items: [{ track: "V1", start: F(100), end: F(110), mogrt: "/one-off.mogrt", natural: F(30) }] });
+  assert.equal(r2.ok, true, JSON.stringify(r2));
+  assert.deepEqual(r2.result.placed.map((p) => [p.start / FT, p.end / FT]), [[100, 110]]);
+  // and its natural length still counts for the free-room check
+  const r3 = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items: [{ track: "V1", start: F(26), end: F(29), mogrt: "/one-off.mogrt", natural: F(30) }] });
+  assert.equal(r3.ok, false);
+  assert.match(r3.error, /needs V1 free .*'keep me' is there/);
 });
 
 test("add graphics: if a later placement fails, the ones already placed are taken back; remove takes back by start and name", () => {
@@ -607,4 +633,145 @@ test("close for editing: refuses, saving nothing, when the project can't be brou
   assert.match(c.error, /Couldn't bring scratch\.prproj to the front.*editor\.prproj is in front.*nothing was saved or closed/);
   assert.deepEqual(w.log, []);
   assert.deepEqual(w.open(), ["editor.prproj", "scratch.prproj"]);
+});
+
+// ------------------------------------------------------------------ live edits of existing graphics (swap)
+
+// A graphic clip's components as Premiere lists them: [{ matchName, displayName, props: [[name, value, keyframed]] }].
+const GFX = () => [
+  { matchName: "AE.ADBE Opacity", displayName: "Opacity", props: [["Opacity", 100], ["Blend Mode", 1]] },
+  { matchName: "AE.ADBE Motion", displayName: "Motion", props: [["Position", [0.5, 0.5]], ["Scale", 100]] },
+  { matchName: "AE.ADBE Graphic Group", displayName: "Vector Motion", props: [["Position", [0.5, 0.5]]] },
+  { matchName: "AE.ADBE Text", displayName: "Text", props: [["Source Text", "{}"], ["Position", [0.5, 0.2]]] }
+];
+const gfxComponents = (spec) => coll(spec.map((c) => ({
+  matchName: c.matchName, displayName: c.displayName,
+  properties: coll(c.props.map(([name, value, kf]) => ({ displayName: name, getValue: () => value, isTimeVarying: () => !!kf })))
+})));
+let gfxIds = 0;
+function graphicClip(t, s, e, { name = "Graphic", spec = GFX(), disabled = false, speed = 1 } = {}) {
+  const c = {
+    name, disabled, nodeId: "gfx" + ++gfxIds, _s: s, _e: e, _t: t, _spec: spec,
+    get start() { return T(c._s); }, get end() { return T(c._e); },
+    getSpeed: () => speed, isSpeedReversed: () => false, isMGT: () => true,
+    get components() { return gfxComponents(c._spec); },
+    remove: () => { t._clips.splice(t._clips.indexOf(c), 1); }
+  };
+  t._clips.push(c);
+  t._clips.sort((a, b) => a._s - b._s);
+  return c;
+}
+// importMGT for one-off copies: made[file] = { len, spec } (default: 24 frames, the standard makeup). Overwrites the
+// track like Premiere, and records each call so qe.project.undo() puts the track back as it was.
+function withSwapMGT(w, made = {}) {
+  const history = [];
+  const undo = { count: 0 };
+  w.seq.importMGT = (file, ticks, vi) => {
+    const t = w.seq._v[vi], m = made[file] || {}, s = Number(ticks), e = s + (m.len || F(24));
+    history.push({ t, clips: t._clips.map((c) => [c, c._s, c._e]) });
+    for (const c of t._clips.slice()) {
+      if (c._s >= s && c._e <= e) t._clips.splice(t._clips.indexOf(c), 1);
+      else if (c._s < s && c._e > s) c._e = s;
+      else if (c._s < e && c._e > e) c._s = e;
+    }
+    graphicClip(t, s, e, { spec: m.spec || GFX() });
+  };
+  w.ctx.qe.project.undo = () => {
+    undo.count++;
+    const h = history.pop();
+    if (!h) return false;
+    h.t._clips = h.clips.map(([c, s, e]) => { c._s = s; c._e = e; return c; });
+    return true;
+  };
+  return undo;
+}
+const named = (t) => t._clips.slice().sort((a, b) => a._s - b._s).map((c) => [c._s / FT, c._e / FT, c.name]);
+
+test("live graphic edit: the copy takes the old clip's exact place, name and on/off; nothing else on the track moves", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video");
+  const before = w.clip(w.seq, v1, "shot A", F(0), F(10), 0, "/m/a.mov", null, "Video");
+  graphicClip(v1, F(10), F(34), { name: "Lower third", disabled: true });
+  const after = w.clip(w.seq, v1, "shot B", F(34), F(50), 0, "/m/b.mov", null, "Video");
+  const undo = withSwapMGT(w);
+  const chk = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, check_only: true, items: [{ n: 4, track: "V1", start: F(10), end: F(34) }] });
+  assert.deepEqual(chk.result, { checked: 1, problems: [] });
+  assert.equal(v1._clips.length, 3);
+  const r = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, items: [{ n: 4, track: "V1", start: F(10), end: F(34), mogrt: "/copy-4.mogrt" }] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.result.swapped.map((x) => [x.n, x.track, x.start / FT, x.end / FT, x.name, x.disabled]), [[4, "V1", 10, 34, "Lower third", true]]);
+  assert.deepEqual(named(v1), [[0, 10, "shot A"], [10, 34, "Lower third"], [34, 50, "shot B"]]);
+  const copy = v1._clips.find((c) => c._s === F(10));
+  assert.match(copy.nodeId, /^gfx/);
+  assert.equal(copy.disabled, true);
+  assert.equal(v1._clips.includes(before) && v1._clips.includes(after), true);
+  assert.equal(undo.count, 0);
+});
+
+test("live graphic edit: refused before anything is placed for keyframes, a transition at an edge, a changed speed, a locked track or a clip that moved", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video"), v3 = w.track(w.seq, "video");
+  const kf = GFX(); kf[0].props[0] = ["Opacity", 100, true];
+  graphicClip(v1, F(0), F(24), { spec: kf });
+  graphicClip(v1, F(48), F(72));
+  w.transition(v1, "Cross Dissolve", F(60), F(72), 1);
+  graphicClip(v2, F(0), F(24), { speed: 2 });
+  graphicClip(v3, F(0), F(24));
+  v3._locked = true;
+  withSwapMGT(w);
+  const items = [
+    { n: 1, track: "V1", start: F(0), end: F(24) }, { n: 2, track: "V1", start: F(48), end: F(72) },
+    { n: 3, track: "V2", start: F(0), end: F(24) }, { n: 4, track: "V3", start: F(0), end: F(24) },
+    { n: 5, track: "V2", start: F(100), end: F(124) }
+  ];
+  const chk = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, check_only: true, items });
+  assert.equal(chk.ok, true);
+  assert.deepEqual(chk.result.problems.map((p) => [p.n, p.missing]), [[1, false], [2, false], [3, false], [4, false], [5, true]]);
+  assert.match(chk.result.problems[0].why, /animated \(keyframes on Opacity > Opacity\)/);
+  assert.match(chk.result.problems[1].why, /transition at an edge/);
+  assert.match(chk.result.problems[2].why, /speed/);
+  assert.match(chk.result.problems[3].why, /V3 is locked/);
+  assert.match(chk.result.problems[4].why, /no clip on V2 runs from/);
+  const before = [named(v1), named(v2), named(v3)];
+  const r = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, items: items.map((x) => ({ ...x, mogrt: "/c.mogrt" })) });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Can't change these live: graphic 1: .*Nothing was changed/);
+  assert.deepEqual([named(v1), named(v2), named(v3)], before);
+});
+
+test("live graphic edit: a copy that doesn't match its original is taken back with one Undo, and the old clip is checked to be back", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video");
+  const old = graphicClip(v1, F(10), F(34), { name: "Title" });
+  w.clip(w.seq, v1, "next shot", F(34), F(50), 0, "/m/b.mov", null, "Video");
+  const shape = GFX().concat([{ matchName: "AE.ADBE Shape", displayName: "Shape", props: [["Path", ""]] }]);
+  const moved = GFX(); moved[1].props[0] = ["Position", [0.4, 0.5]];
+  const undo = withSwapMGT(w, { "/shape.mogrt": { spec: shape }, "/long.mogrt": { len: F(25) }, "/moved.mogrt": { spec: moved } });
+  const layout0 = named(v1);
+  const cases = [
+    ["/shape.mogrt", /made of .*AE\.ADBE Shape but the original of/],
+    ["/long.mogrt", /landed at .* instead of/],
+    ["/moved.mogrt", /copy's Motion Position \(0\) is \[0\.4,0\.5\], the original's \[0\.5,0\.5\]/]
+  ];
+  for (const [file, why] of cases) {
+    const r = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, items: [{ n: 7, track: "V1", start: F(10), end: F(34), mogrt: file }] });
+    assert.equal(r.ok, false, file);
+    assert.match(r.error, why);
+    assert.match(r.error, /Its old clip is as it was\./);
+    assert.deepEqual(named(v1), layout0, file);
+    assert.equal(v1._clips.includes(old), true);
+  }
+  assert.equal(undo.count, 3);
+});
+
+test("live graphic edit: when a later graphic fails, the message says which ones were already changed", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video");
+  graphicClip(v1, F(0), F(24));
+  graphicClip(v1, F(48), F(72));
+  const shape = GFX().concat([{ matchName: "AE.ADBE Shape", displayName: "Shape", props: [] }]);
+  withSwapMGT(w, { "/bad.mogrt": { spec: shape } });
+  const r = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, items: [{ n: 1, track: "V1", start: F(0), end: F(24), mogrt: "/ok.mogrt" }, { n: 2, track: "V1", start: F(48), end: F(72), mogrt: "/bad.mogrt" }] });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^Graphic 2: .*Its old clip is as it was\. Already changed live in this call: graphic 1\.$/);
 });

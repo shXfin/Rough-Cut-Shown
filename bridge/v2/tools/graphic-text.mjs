@@ -1,19 +1,22 @@
 // Read, change and add text graphics (Type tool text, Essential Graphics text layers) as real Premiere graphics the
 // editor can keep editing in the Essential Graphics panel. Premiere's scripting can't reach a graphic's words or look,
-// so these work on the saved .prproj like the caption tools: changing it needs the project closed in Premiere for a
-// moment (the tool saves, closes, patches and reopens it when told it may: reopen: true). New graphics are placed
-// with Premiere's own importMGT from a Premiere-made template (default: Premiere's Basic Title) and then given their
-// words and look in the same save-close-patch-reopen pass.
+// so reading works on the saved .prproj like the caption tools. New graphics are built into their own copy of a
+// Premiere-made template (default: Premiere's Basic Title) with words, look, position and length already in it, and
+// placed live with Premiere's own importMGT. Edits go live the same way while Premiere has the project open: the
+// project is saved, the edit applied to the graphic in memory, the whole graphic (text and shape layers, effects)
+// copied into a one-off template and placed over the old clip; one Undo takes a copy back if its checks fail. Graphics
+// a copy can't stand in for (keyframes, a transition at an edge) still need the project closed for a moment: the
+// tool saves, closes, patches and reopens it when told it may (reopen: true).
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import zlib from "node:zlib";
 import * as P from "../lib/premiere.mjs";
 import * as G from "../lib/prgraphics.mjs";
 import { loadProjectFile, writePatched } from "../lib/prcaptions.mjs";
-import { hex, restyle } from "../lib/prtext.mjs";
+import { hex } from "../lib/prtext.mjs";
 import { makeClock } from "../lib/timecode.mjs";
 import { seqClock, durationTicks } from "../lib/common.mjs";
-import { mogrtInfo, basicTitle, readZip } from "../lib/mogrt.mjs";
+import { mogrtInfo, basicTitle, templateParts, templateText, buildTextMogrt, applySplices, cloneSource, cloneProblem, mogrtLink, buildCloneMogrt } from "../lib/mogrt.mjs";
 import { outputFolder, safeName, stamp } from "../lib/files.mjs";
 import { withActivity } from "../lib/jobs.mjs";
 import { HOLDER, premiereState, projectFile, settled, missingFonts, savedAt } from "../lib/projectfile.mjs";
@@ -77,23 +80,8 @@ function likeLayer(model, seq, like, where) {
   return { seq: s, g, L };
 }
 
-/** The template's own text layers, read from inside the .mogrt (for checks before anything is placed). */
-async function templateGraphic(file) {
-  const zip = readZip(await fsp.readFile(file));
-  const pg = zip.get("project.prgraphic");
-  if (!pg) return null;
-  const inner = readZip(pg());
-  const name = [...inner.keys()].find((k) => /\.prproj$/i.test(k));
-  if (!name) return null;
-  let x = inner.get(name)();
-  if (x[0] === 0x1f && x[1] === 0x8b) x = zlib.gunzipSync(x);
-  const m = G.parseGraphics(x);
-  const s = m.sequences.find((q) => q.graphics.length);
-  return s ? s.graphics[0] : null;
-}
-
 /** Save, close, patch, check, reopen. plan(buf, model, closed) -> { changes, result }. */
-async function patchProject(file, st, a, label, plan, { onFail } = {}) {
+async function patchProject(file, st, a, label, plan) {
   let closed = null;
   const reopen = async () => {
     if (!closed) return null;
@@ -107,7 +95,6 @@ async function patchProject(file, st, a, label, plan, { onFail } = {}) {
       try {
         closed = await P.inProject(null, () => P.call("v2_project_close", { path: file, holder: HOLDER }, { timeoutMs: 300000, label: "saving and closing the project" }));
       } catch (e) {
-        if (onFail) await onFail(false).catch(() => {});
         throw new Error(e instanceof P.PremiereError
           ? `${e.message.replace(/\s*Nothing was (changed|edited)\.?\s*$/, "")} Nothing was edited.`
           : `Premiere stopped answering while saving and closing the project (${e.message}). Nothing was edited. Check Premiere: if the project is closed, reopen it (File > Open Recent); its last save is on disk.`);
@@ -144,11 +131,62 @@ async function patchProject(file, st, a, label, plan, { onFail } = {}) {
         if (r && r.error) e.message += ` Also couldn't reopen the project (${r.error}): open it by hand.`;
         else e.message += " The project was reopened.";
       }
-      if (onFail) {
-        const msg = await onFail(true).catch((x) => `Couldn't take back the placed graphics (${x.message}); delete them by hand.`);
-        if (msg) e.message += ` ${msg}`;
-      }
       throw e;
+    }
+  });
+}
+
+/** An edit that can't be done live: the message says why, per graphic. */
+function notLive(problems, after = "") {
+  const e = new Error(`Can't change ${problems.length === 1 ? "this graphic" : "these graphics"} live: ${problems.map((p) => `graphic ${p.n}: ${p.why}`).join("; ")}.${after}`);
+  e.notLive = true;
+  return e;
+}
+
+/** The graphics `changes` touch, and why any of them can't be swapped live (from the file and from Premiere). */
+async function liveProblems(file, seq, changes, src) {
+  const graphics = [...new Map(changes.map((c) => [c.g.item, c.g])).values()];
+  const problems = [];
+  if (src) for (const g of graphics) { const why = cloneProblem(src, g.item); if (why) problems.push({ n: g.n, why }); }
+  const r = await P.inProject(file, () => P.call("v2_swap_graphics", { sequence_id: seq.id, check_only: true, items: graphics.map((g) => ({ n: g.n, track: g.track, start: g.start, end: g.end })) }));
+  for (const p of r.problems || []) if (!problems.some((q) => q.n === p.n)) problems.push(p);
+  return { graphics, problems };
+}
+
+/**
+ * Change graphics live while Premiere has the project open: save it (graphic text can only be read from the file),
+ * plan the edits on what was saved, apply them in memory, copy each changed graphic whole into a one-off template
+ * and place it over its old clip (v2_swap_graphics). Throws notLive when a graphic can't be swapped.
+ */
+async function editLive(file, seqId, edits, report) {
+  const shell = basicTitle();
+  if (!shell) throw notLive([{ n: "all", why: "Premiere's Basic Title template, used as the shell for the copies, wasn't found" }]);
+  const tpl = templateParts(await fsp.readFile(shell), "Basic Title");
+  return withActivity("editing graphic text live", async () => {
+    await P.inProject(null, () => P.call("v2_save_project", { path: file }, { timeoutMs: 300000, label: "saving the project" }));
+    await settled(file);
+    const { buf } = await loadProjectFile(file);
+    const model = G.parseGraphics(buf);
+    const seq = G.findSequence(model, seqId);
+    const changes = G.planGraphicEdits(seq, edits);
+    if (!changes.length) return { sequence: seq.name, changed: 0, note: "Every graphic already looks like that; nothing was changed." };
+    const src = cloneSource(applySplices(buf, G.buildGraphicSplices(buf, changes)));
+    // the same checks as a written file gets: every graphic where it was, the edits read back as planned
+    try { G.checkGraphics(src.buf, src.model, buf, model, changes); } catch (e) { throw new Error(`${e.message}. The project was saved; nothing else was changed.`); }
+    const { graphics, problems } = await liveProblems(file, seq, changes, src);
+    if (problems.length) throw notLive(problems, " The project was saved; nothing else was changed.");
+    const built = graphics.map((g) => ({ g, ...buildCloneMogrt(tpl, { src, item: g.item, ticks: g.end - g.start, frame: seq.frame, id: mogrtLink(buf, g) || undefined, label: `graphic ${g.n}` }) }));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "bridge-graphics-"));
+    try {
+      for (const b of built) { b.file = path.join(dir, `graphic-${b.g.n}.mogrt`); await fsp.writeFile(b.file, b.buf); }
+      const r = await P.inProject(file, () => P.call("v2_swap_graphics", { sequence_id: seq.id, items: built.map((b) => ({ n: b.g.n, track: b.g.track, start: b.g.start, end: b.g.end, mogrt: b.file })) }, { timeoutMs: 120000, label: "changing the graphics" }));
+      return {
+        ...(await report(seq, changes)),
+        changed_live: (r.swapped || []).length,
+        note: "Changed live: the project was saved first (to read the graphics), then each graphic was replaced by an edited copy of itself at the same place, with its other layers, effects and settings. Nothing was closed or reopened. Edit > Undo in Premiere takes a graphic back. The change isn't saved yet; premiere_read_graphics shows it once the project is saved."
+      };
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   });
 }
@@ -238,8 +276,8 @@ export function register(def, ctx) {
 
   def(
     "premiere_edit_graphics",
-    "Change existing text graphics (Type tool text, Essential Graphics text layers): words, colour (whole layer, or single words: highlight / runs), font, size, outline and position, keeping their timing, animation and everything else; they stay normal graphics the editor can keep editing in Premiere. Colours are #RRGGBB, fonts PostScript names (a font this Mac doesn't have is flagged), positions [x, y] pixels. Address graphics by number from premiere_read_graphics (with was: the current text), or find/replace across the sequence, or { all: true, ...style }. Works on the .prproj file: when the project is open in Premiere the tool must save, close and reopen it (a few seconds to a minute; the editor loses undo history and has to wait), so ask the editor first and pass reopen: true. Always checks the edits against the saved file before closing anything, writes a backup of the project first and re-reads the result to check every graphic. dry_run: true shows the changes without touching anything. Not here: animated (keyframed) text or position, shapes, timing.",
-    { ...which, edits: z.array(edit).min(1), reopen: z.boolean().optional().describe("The project is open in Premiere and the editor said OK: save, close, edit, reopen"), dry_run: z.boolean().optional().describe("Only show what would change") },
+    "Change existing text graphics (Type tool text, Essential Graphics text layers): words, colour (whole layer, or single words: highlight / runs), font, size, outline and position, keeping their timing, animation and everything else; they stay normal graphics the editor can keep editing in Premiere. Colours are #RRGGBB, fonts PostScript names (a font this Mac doesn't have is flagged), positions [x, y] pixels. Address graphics by number from premiere_read_graphics (with was: the current text), or find/replace across the sequence, or { all: true, ...style }. While Premiere has the project open, edits are made live: the tool saves the project (to read the graphics), then replaces each changed graphic with an edited copy of itself at the same place, with its shape layers, effects and settings; nothing is closed or reopened and Edit > Undo takes a graphic back. Graphics a copy can't stand in for (keyframed ones, a transition at an edge, a changed speed) need the project saved, closed and reopened instead (a few seconds to a minute; the editor loses undo history): the tool says which, then ask the editor and pass reopen: true. A closed project's file is edited directly, with a backup first. Every route checks the edits before changing anything and re-checks the result. dry_run: true shows the changes and whether they can be made live, without touching anything. Not here: animated (keyframed) text or position, timing.",
+    { ...which, edits: z.array(edit).min(1), reopen: z.boolean().optional().describe("Only for graphics that can't be changed live: the editor said OK to save, close, edit and reopen the project"), dry_run: z.boolean().optional().describe("Only show what would change") },
     async (a) => {
       const file = await projectFile(ctx, a);
       const st = await premiereState(file);
@@ -258,19 +296,43 @@ export function register(def, ctx) {
       const changes0 = G.planGraphicEdits(seq0, edits);
       G.buildGraphicSplices(first.buf, changes0); // builds and checks every new record, so refusals show in dry runs too
       if (!changes0.length) return { sequence: seq0.name, changed: 0, note: "Every graphic already looks like that; nothing to do." };
-      if (a.dry_run) return { sequence: seq0.name, would_change: changes0.length, changes: describe(changes0), ...(await fontNote(changes0)), file_saved: savedAt(first.mtime), ...(st.open ? { note: "Read from the saved file. To apply: ask the editor, then call again with reopen: true and without dry_run." } : {}) };
-      if (st.open && !a.reopen) throw new Error("The project is open in Premiere. Changing graphic text means saving, closing and reopening it (anything unsaved is saved first; undo history is lost). Ask the editor; when they say OK, call again with reopen: true. dry_run: true shows the changes without closing anything.");
+      const report = async (seq, changes) => ({ sequence: seq.name, changed: changes.length, changes: describe(changes), ...(await fontNote(changes)) });
+      const reopenAsk = " Those need the project saved, closed and reopened (a few seconds to a minute; the editor loses undo history and has to wait). Ask the editor; when they say OK, call again with reopen: true.";
+      if (a.dry_run) {
+        let how = {};
+        if (st.open) {
+          // from the saved file: a graphic moved since the last save is found again once the real edit saves
+          const { problems } = await liveProblems(file, seq0, changes0, cloneSource(first.buf, model0)).catch((e) => ({ problems: [{ n: "?", why: e.message }] }));
+          const hard = problems.filter((p) => !p.missing);
+          how = hard.length
+            ? { live: false, note: `Read from the saved file. ${notLive(hard).message}${reopenAsk}` }
+            : { live: true, note: `Read from the saved file. Without dry_run this is done live: the project is saved, then each graphic replaced by an edited copy of itself; nothing is closed.${problems.length ? ` (${problems.map((p) => `graphic ${p.n}: ${p.why}`).join("; ")}: saving first will show where it is now.)` : ""}` };
+        }
+        return { sequence: seq0.name, would_change: changes0.length, changes: describe(changes0), ...(await fontNote(changes0)), file_saved: savedAt(first.mtime), ...how };
+      }
       if (!st.reachable && st.running) throw new Error("Premiere is running but the bridge can't see which projects it has open, so the file might be in use. Open the Premiere Bridge panel (Window > Extensions) or quit Premiere, then call again.");
-      return patchProject(file, st, a, "editing graphic text", async (buf, model) => {
+      const viaFile = () => patchProject(file, st, a, "editing graphic text", async (buf, model) => {
         const seq = G.findSequence(model, seq0.id);
         const changes = G.planGraphicEdits(seq, edits);
-        return { changes, result: { sequence: seq.name, changed: changes.length, changes: describe(changes), ...(await fontNote(changes)) } };
+        return { changes, result: await report(seq, changes) };
       });
+      if (!st.open) return viaFile();
+      // Premiere has it open: live, unless a graphic can't be swapped (checked in Premiere before anything is saved)
+      const pre = (await liveProblems(file, seq0, changes0, null)).problems.filter((p) => !p.missing);
+      if (pre.length && !a.reopen) throw new Error(`${notLive(pre).message}${reopenAsk} Nothing was changed.`);
+      if (pre.length) return viaFile();
+      try {
+        return await editLive(file, seq0.id, edits, report);
+      } catch (e) {
+        if (!e.notLive) throw e;
+        if (!a.reopen) throw new Error(`${e.message}${reopenAsk}`);
+        return { ...(await viaFile()), live_refused: e.message };
+      }
     }
   );
 
   const item = z.object({
-    track: z.string().describe("Video track for it, e.g. V5 (Premiere places a template at its own length first, so the track must be free that long)"),
+    track: z.string().describe("Video track for it, e.g. V5 (free from its start to its end)"),
     start: S.Time.describe("Where it starts"),
     end: S.Time.optional().describe("Where it ends"),
     duration: S.Time.optional().describe("Or its length (default: the template's own length)"),
@@ -282,14 +344,14 @@ export function register(def, ctx) {
 
   def(
     "premiere_add_text_graphics",
-    "Add text as real Premiere text graphics (not pictures): the editor can select them and change words, font, colour and position in the Essential Graphics panel afterwards. Each one is placed from a Premiere-made template (default: Premiere's own Basic Title; mogrt: a .mogrt exported from Premiere, e.g. the editor's own headline style) and given its text and look: copy the look and position of an existing text graphic with like: { graphic: n } (numbers from premiere_read_graphics), and/or set fill, font, size, outline, position, coloured words. Needs the project open in Premiere; placing is live, then the tool saves, closes, writes the text into the project file, checks it and reopens it, so ask the editor first and pass reopen: true. dry_run: true checks everything (text, fonts, free room on the tracks) without placing anything. Up to 20 per call. For a flattened picture instead, premiere_title_card still makes PNG titles.",
+    "Add text as real Premiere text graphics (not pictures): the editor can select them and change words, font, colour and position in the Essential Graphics panel afterwards. Each one is built from a Premiere-made template (default: Premiere's own Basic Title; mogrt: a .mogrt exported from Premiere, e.g. the editor's own headline style) with its text, look, position and length already in it, and placed live: nothing is saved, closed or reopened, and Premiere's Undo takes it back. Copy the look and position of an existing text graphic with like: { graphic: n } (numbers from premiere_read_graphics, which reads the saved file), and/or set fill, font, size, outline, position, coloured words. dry_run: true checks everything (text, fonts, free room on the tracks) without placing anything. Up to 20 per call. premiere_read_graphics and premiere_edit_graphics see the new graphics once the project is saved. For a flattened picture instead, premiere_title_card still makes PNG titles.",
     {
       project: which.project,
       sequence_id: z.string().describe("Sequence id (premiere_get_project lists them)"),
       graphics: z.array(item).min(1).max(20),
       like: z.object({ graphic: z.number().int().min(1), layer: z.number().int().min(1).optional(), sequence_id: z.string().optional() }).optional().describe("Copy this existing text graphic's look (font, size, colours, outline) and position for every new one"),
-      mogrt: z.string().optional().describe("A .mogrt made in Premiere to place (default: Premiere's Basic Title)"),
-      reopen: z.boolean().optional().describe("The editor said OK to the save, close and reopen"),
+      mogrt: z.string().optional().describe("A .mogrt made in Premiere to build them from (default: Premiere's Basic Title)"),
+      reopen: z.boolean().optional().describe("Not needed: graphics are placed live, nothing is closed"),
       dry_run: z.boolean().optional().describe("Only check and show the plan")
     },
     async (a) => {
@@ -302,15 +364,23 @@ export function register(def, ctx) {
       if (info.app && info.app !== "ppro") throw new Error(`${path.basename(mogrt)} was made in ${info.app === "aefx" ? "After Effects" : info.app}: its text lives in Graphic Parameters, not in editable text layers. Use a template made in Premiere (Graphics > Export As Motion Graphics Template), or the default.`);
       if (info.hasAudio) throw new Error(`${path.basename(mogrt)} has sound; the tool only places silent templates.`);
       if (!info.textLayers) throw new Error(`${path.basename(mogrt)} has no text layer.`);
-      const tpl = await templateGraphic(mogrt);
-      if (!tpl) throw new Error(`Couldn't find the text layers inside ${path.basename(mogrt)}.`);
+      let tpl;
+      try { tpl = templateParts(await fsp.readFile(mogrt), path.basename(mogrt)); } catch (e) { throw new Error(`Can't use ${path.basename(mogrt)}: ${e.message}`); }
 
-      // check everything against the saved file and the live timeline before placing anything
-      const first = await loadProjectFile(file);
-      const model0 = G.parseGraphics(first.buf);
-      const seq0 = G.findSequence(model0, a.sequence_id);
-      const { clock } = await P.inProject(file, () => seqClock(seq0.id));
-      const natural = info.ticks ? clock.snap(info.ticks) + clock.frameTicks : 10 * 254016000000;
+      // the sequence live (it may not be saved yet); the saved file only for looks to copy
+      const { clock, info: si } = await P.inProject(file, () => seqClock(a.sequence_id));
+      const target = { name: si.name, frame: si.width && si.height ? [Number(si.width), Number(si.height)] : null };
+      if (!target.frame) throw new Error(`Can't tell the frame size of "${si.name}".`);
+      let model0 = null, seqSaved = null;
+      if (a.like || a.graphics.some((g) => g.like)) {
+        model0 = G.parseGraphics((await loadProjectFile(file)).buf);
+        try { seqSaved = G.findSequence(model0, si.id); } catch {}
+      }
+      const lookFrom = (like, where) => {
+        if (!like) return null;
+        if (!like.sequence_id && !seqSaved) throw new Error(`${where}: "${si.name}" isn't in the saved file yet, so like: can't find its graphics. Save the project first, or give like.sequence_id.`);
+        return likeLayer(model0, seqSaved, like, where);
+      };
       const items = a.graphics.map((g, i) => {
         const where = `graphic ${i + 1}`;
         const start = clock.snap(clock.parse(g.start, `${where} start`));
@@ -319,54 +389,44 @@ export function register(def, ctx) {
         else if (g.duration !== undefined) end = start + durationTicks(clock, g.duration, `${where} duration`);
         else end = start + clock.snap(info.ticks || 5 * 254016000000);
         if (!(end > start)) throw new Error(`${where}: it must end after it starts.`);
-        const like = likeLayer(model0, seq0, g.like || a.like, where);
         if ((g.layer || 1) > info.textLayers) throw new Error(`${where}: ${info.name} has ${info.textLayers} text layer(s), not layer ${g.layer}.`);
-        let after = G.checkNewText(g, where);
-        let spec = {};
-        if (like) {
-          // with a look to copy, the whole new record can be built now (else the template's own is read once placed)
-          ({ spec, after } = G.newTextSpec(like.L.rec, g, where));
-          if (Object.keys(spec).length) {
-            try { restyle(like.L.bytes, spec); } catch (e) { throw new Error(`${where}: ${e.message.replace(/caption/g, "layer")}`); }
-          }
-        }
-        const planned = { spec, after, like };
-        return { ...g, where, start, end, track: String(g.track).toUpperCase(), planned };
+        const like = lookFrom(g.like || a.like, where);
+        let own = null;
+        if (!like) { try { own = templateText(tpl, g.layer || 1); } catch (e) { throw new Error(`${where}: ${e.message}`); } }
+        // the whole graphic is built now, so every check happens before anything is placed
+        const built = buildTextMogrt(tpl, { ticks: end - start, frame: target.frame, plan: (s, tg) => G.planNewText(target, tg, g, like, where, own) });
+        const p4 = built.change.setParams[4] || (built.change.L.params[4] && built.change.L.params[4].value);
+        const scale = p4 ? Number(String(p4).split(",")[1]) : null;
+        return { ...g, where, start, end, track: String(g.track).toUpperCase(), like, built, after: built.change.after, scale: Number.isFinite(scale) ? scale : null };
       });
-      await P.inProject(file, () => P.call("v2_add_graphics", { sequence_id: seq0.id, mogrt, natural, check_only: true, items: items.map((x) => ({ track: x.track, start: x.start, end: x.end })) }));
-      const fonts = new Set();
-      for (const x of items) {
-        if (x.font) fonts.add(x.font);
-        else (x.planned.like ? x.planned.like.L.rec.fonts : info.fonts).forEach((f) => fonts.add(f));
-      }
+      await P.inProject(file, () => P.call("v2_add_graphics", { sequence_id: si.id, check_only: true, items: items.map((x) => ({ track: x.track, start: x.start, end: x.end, natural: x.end - x.start })) }));
+      const fonts = new Set(items.flatMap((x) => JSON.parse(x.built.change.expect).fonts));
       const missing = await missingFonts([...fonts]);
       const fontNote = missing.length ? { font_warning: `This Mac doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
-      const listing = items.map((x) => `${x.track} ${clock.tc(x.start)} - ${clock.tc(x.end)} "${x.planned.after.replace(/\n/g, " / ")}"${(x.like || a.like) ? ` like graphic ${(x.like || a.like).graphic}` : ""}`);
-      if (a.dry_run) return { sequence: seq0.name, template: info.name, would_add: items.length, graphics: listing, ...fontNote, note: "Nothing placed. To add them: ask the editor (the project is saved, closed and reopened), then call again with reopen: true and without dry_run." };
-      if (!a.reopen) throw new Error("Adding text graphics saves, closes and reopens the project in Premiere (anything unsaved is saved first; undo history is lost). Ask the editor; when they say OK, call again with reopen: true. dry_run: true checks it all without placing anything.");
+      const listing = items.map((x) => `${x.track} ${clock.tc(x.start)} - ${clock.tc(x.end)} "${x.after.replace(/\n/g, " / ")}"${x.like ? ` like graphic ${x.like.g.n}` : ""}`);
+      if (a.dry_run) return { sequence: si.name, template: info.name, would_add: items.length, graphics: listing, ...fontNote, note: "Nothing placed. Without dry_run they are placed live (nothing is saved, closed or reopened)." };
 
       return withActivity("adding text graphics", async () => {
-        const placed = (await P.inProject(file, () => P.call("v2_add_graphics", { sequence_id: seq0.id, mogrt, natural, items: items.map((x) => ({ track: x.track, start: x.start, end: x.end })) }, { timeoutMs: 120000, label: "placing the graphics" }))).placed;
-        const takeBack = async (reopened) => {
-          if (!reopened) {
-            await P.inProject(file, () => P.call("v2_remove_graphics", { sequence_id: seq0.id, items: placed }));
-            return "The graphics that had been placed were removed again.";
+        const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "bridge-graphics-"));
+        try {
+          for (const [n, x] of items.entries()) { x.file = path.join(dir, `graphic-${n + 1}.mogrt`); await fsp.writeFile(x.file, x.built.buf); }
+          const placed = (await P.inProject(file, () => P.call("v2_add_graphics", { sequence_id: si.id, items: items.map((x) => ({ track: x.track, start: x.start, end: x.end, mogrt: x.file, natural: x.end - x.start })) }, { timeoutMs: 120000, label: "placing the graphics" }))).placed;
+          const bad = placed.filter((p) => !p.text);
+          if (bad.length) {
+            await P.inProject(file, () => P.call("v2_remove_graphics", { sequence_id: si.id, items: placed })).catch(() => {});
+            throw new Error(`Premiere placed ${bad.map((p) => items[p.n].where).join(", ")} without a text layer, so all ${placed.length} were removed again.`);
           }
-          const r = await P.inProject(file, () => P.call("v2_remove_graphics", { sequence_id: seq0.id, items: placed, save: true }));
-          return `${r.removed} half-made graphic(s) were removed again and the project saved.`;
-        };
-        return patchProject(file, st, a, "adding text graphics", async (buf, model) => {
-          const seq = G.findSequence(model, seq0.id);
-          const changes = placed.map((p) => {
-            const x = items[p.n];
-            const g = seq.graphics.find((q) => q.track === p.track && q.start === p.start);
-            if (!g) throw new Error(`${x.where}: Premiere placed it but it isn't in the saved file on ${p.track} at ${clock.tc(p.start)}`);
-            if (g.layers.length !== tpl.layers.length) throw new Error(`${x.where}: the placed graphic has ${g.layers.length} text layers, the template ${tpl.layers.length}`);
-            return G.planNewText(seq, g, x, likeLayer(model, seq, x.like || a.like, x.where), x.where);
-          });
-          const shown = changes.map((c) => `${c.g.n} ${c.g.track} ${clock.tc(c.g.start)} - ${clock.tc(c.g.end)} "${c.after.replace(/\n/g, " / ")}"`);
-          return { changes, result: { sequence: seq.name, added: changes.length, graphics: shown, ...fontNote, next: "Numbers are graphic numbers for premiere_edit_graphics." } };
-        }, { onFail: takeBack });
+          const warnings = placed.filter((p) => items[p.n].scale !== null && p.text_scale !== null && Math.abs(p.text_scale - items[p.n].scale) > 0.01)
+            .map((p) => `${items[p.n].where}: Premiere set its text to ${p.text_scale}% scale (built at ${items[p.n].scale}%). Check its size; Scale is under Text in Effect Controls.`);
+          return {
+            sequence: si.name, added: placed.length,
+            graphics: placed.map((p) => `${p.track} ${clock.tc(p.start)} - ${clock.tc(p.end)} "${items[p.n].after.replace(/\n/g, " / ")}"`),
+            ...fontNote, ...(warnings.length ? { warnings } : {}),
+            note: "Placed live: nothing was saved, closed or reopened, and Edit > Undo in Premiere takes them back. premiere_read_graphics and premiere_edit_graphics see them once the project is saved."
+          };
+        } finally {
+          await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+        }
       });
     }
   );

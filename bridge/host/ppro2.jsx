@@ -2302,11 +2302,12 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return { open: true, name: p.name, sequence_opened: opened, holder_closed: holderClosed };
     };
 
-    // Text graphics: place a Premiere-made .mogrt (by default Premiere's own Basic Title) once per item and trim it
-    // to the item's length; the server then writes the words and look into the project file. importMGT overwrites
-    // whatever is on the track for the template's own length (a.natural ticks) before the trim, so each item needs
-    // its track free from start to the later of its end and start + natural. Everything is checked before the
-    // first clip is placed, and if any placement fails the ones already placed are removed again.
+    // Text graphics: place a Premiere-made .mogrt once per item (item.mogrt, else a.mogrt) and trim it to the item's
+    // length. The server builds each item's own template with its words, look and length already in it, so nothing
+    // has to be patched afterwards. importMGT overwrites whatever is on the track for the template's own length
+    // (item.natural, else a.natural ticks) before any trim, so each item needs its track free from start to the
+    // later of its end and start + natural. Everything is checked before the first clip is placed, and if any
+    // placement fails the ones already placed are removed again.
     F.v2_add_graphics = function (a) {
         var seq = getSeq(a.sequence_id);
         var items = a.items || [], plan = [], busy = {}, i, k;
@@ -2322,15 +2323,15 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                 var cl = t.track.clips;
                 for (k = 0; k < cl.numItems; k++) { busy[t.index].push({ s: tk(cl[k].start), e: tk(cl[k].end), name: String(cl[k].name) }); }
             }
-            plan.push({ n: i, t: t, start: it.start, end: it.end });
+            plan.push({ n: i, t: t, start: it.start, end: it.end, mogrt: it.mogrt || a.mogrt, natural: num(it.natural, num(a.natural, 0)) });
         }
         plan.sort(function (x, y) { return x.start - y.start; });
         for (i = 0; i < plan.length; i++) {
-            var P = plan[i], room = Math.max(P.end, P.start + num(a.natural, 0)), b = busy[P.t.index];
+            var P = plan[i], room = Math.max(P.end, P.start + P.natural), b = busy[P.t.index];
             for (k = 0; k < b.length; k++) {
                 if (b[k].s < room && b[k].e > P.start) {
                     fail("Graphic " + (P.n + 1) + " needs " + label("video", P.t.index) + " free from " + secs(P.start) + " s to " + secs(room) + " s" +
-                        (room > P.end ? " (Premiere places the template at its own length, " + secs(a.natural) + " s, before trimming it)" : "") +
+                        (room > P.end ? " (Premiere places the template at its own length, " + secs(P.natural) + " s, before trimming it)" : "") +
                         ", but '" + b[k].name + "' is there (" + secs(b[k].s) + " s to " + secs(b[k].e) + " s). Use an empty track or another time. Nothing was placed.");
                 }
             }
@@ -2341,17 +2342,26 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         try {
             for (i = 0; i < plan.length; i++) {
                 var Q = plan[i], before = newClipIds(seq);
-                seq.importMGT(a.mogrt, tstr(Q.start), Q.t.index, 0);
+                seq.importMGT(Q.mogrt, tstr(Q.start), Q.t.index, 0);
                 var fresh = clipsNotIn(seq, before), got = null;
                 for (k = 0; k < fresh.length; k++) {
                     if (fresh[k].kind === "video" && fresh[k].ti === Q.t.index && !got) { got = fresh[k].clip; made.push(got); }
                     else { try { fresh[k].clip.remove(false, false); } catch (e2) {} }
                 }
-                if (!got) { fail("Premiere didn't place graphic " + (Q.n + 1) + " from " + a.mogrt + "."); }
+                if (!got) { fail("Premiere didn't place graphic " + (Q.n + 1) + " from " + Q.mogrt + "."); }
                 if (absf(tk(got.start) - Q.start) > TPS / 200) { fail("Graphic " + (Q.n + 1) + " landed at " + secs(tk(got.start)) + " s instead of " + secs(Q.start) + " s."); }
                 if (tk(got.end) !== Q.end) { got.end = mkTime(Q.end); }
                 if (absf(tk(got.end) - Q.end) > TPS / 200) { fail("Couldn't trim graphic " + (Q.n + 1) + " to end at " + secs(Q.end) + " s (it ends at " + secs(tk(got.end)) + " s)."); }
-                placed.push({ n: Q.n, track: label("video", Q.t.index), start: tk(got.start), end: tk(got.end), name: String(got.name) });
+                // its text layer, and the scale Premiere gave it (a template made for another frame size gets shrunk)
+                var hasText = false, scale = null, comps = null;
+                try { comps = got.components; } catch (e6) {}
+                for (k = 0; comps && k < comps.numItems; k++) {
+                    var cp = comps[k];
+                    if (String(cp.matchName) !== "AE.ADBE Text") { continue; }
+                    hasText = true;
+                    try { for (var m = 0; m < cp.properties.numItems; m++) { if (String(cp.properties[m].displayName) === "Scale" && scale === null) { scale = Number(cp.properties[m].getValue()); } } } catch (e5) {}
+                }
+                placed.push({ n: Q.n, track: label("video", Q.t.index), start: tk(got.start), end: tk(got.end), name: String(got.name), text: hasText, text_scale: scale });
             }
         } catch (e3) {
             for (k = 0; k < made.length; k++) { try { made[k].remove(false, false); } catch (e4) {} }
@@ -2373,6 +2383,160 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         }
         if (a.save && removed) { saveProject(project().path); }
         return { removed: removed };
+    };
+
+    // Save one project by path (Premiere's own save, as File > Save), then put back the project that was in front.
+    F.v2_save_project = function (a) {
+        var front = null;
+        try { if (app.project && !sameProject(app.project, { path: a.path })) { front = String(app.project.path); } } catch (e) {}
+        var p = saveProject(a.path);
+        if (front) { try { frontProject(front); } catch (e2) {} }
+        return { saved: String(p.path) };
+    };
+
+    // Live edits of existing text graphics. The server saves the project, builds a copy of each edited graphic with
+    // the edit in it (its whole component chain, in a one-off .mogrt) and this places the copy over the old clip with
+    // importMGT at exactly its track, start and end. Refused, with nothing placed, for clips a copy can't stand in
+    // for: keyframes, a transition at an edge, a changed speed, a locked track. Each copy is checked once placed
+    // (same range, same effects, same Motion/Opacity/Vector Motion values, every other clip on the track where it
+    // was); a copy that fails is taken back with one Undo and the old clip checked to be back.
+    var SWAP_VALUES = { "AE.ADBE Opacity": 1, "AE.ADBE Motion": 1, "AE.ADBE Graphic Group": 1 };
+
+    function shortVal(v) {
+        if (v === null || v === undefined) { return String(v); }
+        if (typeof v === "number") { return String(Math.round(v * 10000) / 10000); }
+        if (typeof v === "boolean" || typeof v === "string") { return String(v); }
+        if (v.length !== undefined) {
+            var o = [];
+            for (var i = 0; i < v.length; i++) { o.push(shortVal(v[i])); }
+            return "[" + o.join(",") + "]";
+        }
+        return String(v);
+    }
+
+    // What a graphic clip is made of: its components in order, the values of Motion, Opacity and Vector Motion,
+    // what is keyframed, and whether it has a text layer.
+    function clipMakeup(clip) {
+        var out = { comps: [], values: {}, keyframed: [], text: false }, cs = null, i, m;
+        try { cs = clip.components; } catch (e) {}
+        for (i = 0; cs && i < cs.numItems; i++) {
+            var c = cs[i], mn = String(c.matchName);
+            out.comps.push(mn);
+            if (mn === "AE.ADBE Text") { out.text = true; }
+            for (m = 0; m < c.properties.numItems; m++) {
+                var pr = c.properties[m];
+                try { if (pr.isTimeVarying()) { out.keyframed.push(String(c.displayName) + " > " + String(pr.displayName)); } } catch (e2) {}
+                if (!SWAP_VALUES[mn]) { continue; }
+                try { out.values[String(c.displayName) + " " + String(pr.displayName) + " (" + m + ")"] = shortVal(pr.getValue()); } catch (e3) {}
+            }
+        }
+        return out;
+    }
+
+    function clipById(t, id, s, e) {
+        var cl = t.track.clips;
+        for (var k = 0; k < cl.numItems; k++) {
+            if (String(cl[k].nodeId) === id && tk(cl[k].start) === s && tk(cl[k].end) === e) { return cl[k]; }
+        }
+        return null;
+    }
+
+    // The clip a live edit replaces, or why it can't: { why, missing } or { t, clip, makeup }.
+    function swapTarget(seq, it) {
+        var t = getTrack(seq, it.track), cl, hit = null, k, locked = false;
+        if (t.kind !== "video") { return { why: it.track + " isn't a video track" }; }
+        try { locked = !!t.track.isLocked(); } catch (e) {}
+        if (locked) { return { why: label("video", t.index) + " is locked" }; }
+        cl = t.track.clips;
+        for (k = 0; k < cl.numItems; k++) {
+            if (tk(cl[k].start) === it.start && tk(cl[k].end) === it.end) { hit = cl[k]; }
+        }
+        if (!hit) { return { missing: true, why: "no clip on " + label("video", t.index) + " runs from " + secs(it.start) + " s to " + secs(it.end) + " s (moved or trimmed since the last save?)" }; }
+        var mk = clipMakeup(hit);
+        if (!mk.text) { return { why: "the clip there has no text layer" }; }
+        if (mk.keyframed.length) { return { why: "it's animated (keyframes on " + mk.keyframed.slice(0, 3).join(", ") + ")" }; }
+        var sp = 1, rev = false;
+        try { sp = hit.getSpeed(); rev = !!hit.isSpeedReversed(); } catch (e2) {}
+        if (sp !== 1 || rev) { return { why: "its speed is changed" }; }
+        var tr = null;
+        try { tr = t.track.transitions; } catch (e3) {}
+        for (k = 0; tr && k < tr.numItems; k++) {
+            if (tk(tr[k].start) < it.end && tk(tr[k].end) > it.start) { return { why: "it has a transition at an edge" }; }
+        }
+        return { t: t, clip: hit, makeup: mk };
+    }
+
+    // Why a placed copy can't stay, or null.
+    function swapProblem(t, it, got, others, oldId, was) {
+        if (!got) { return "Premiere didn't place the copy"; }
+        if (tk(got.start) !== it.start || tk(got.end) !== it.end) { return "the copy landed at " + secs(tk(got.start)) + " s to " + secs(tk(got.end)) + " s instead of " + secs(it.start) + " s to " + secs(it.end) + " s"; }
+        var cl = t.track.clips, at = {}, k, key;
+        for (k = 0; k < cl.numItems; k++) {
+            if (String(cl[k].nodeId) === oldId) { return "part of the old clip is still there"; }
+            at[String(cl[k].nodeId)] = { s: tk(cl[k].start), e: tk(cl[k].end) };
+        }
+        for (k = 0; k < others.length; k++) {
+            var now = at[others[k].id];
+            if (!now || now.s !== others[k].s || now.e !== others[k].e) { return "placing it moved or cut '" + others[k].name + "' on the same track"; }
+        }
+        var mk = clipMakeup(got);
+        if (!mk.text) { return "the copy has no text layer"; }
+        if (mk.comps.join("|") !== was.comps.join("|")) { return "the copy is made of " + mk.comps.join(", ") + " but the original of " + was.comps.join(", "); }
+        for (key in was.values) {
+            if (was.values.hasOwnProperty(key) && mk.values[key] !== was.values[key]) { return "the copy's " + key + " is " + mk.values[key] + ", the original's " + was.values[key]; }
+        }
+        return null;
+    }
+
+    F.v2_swap_graphics = function (a) {
+        var seq = getSeq(a.sequence_id), items = a.items || [], found = [], problems = [], i, k;
+        if (!items.length) { fail("Nothing to change."); }
+        for (i = 0; i < items.length; i++) {
+            var f = swapTarget(seq, items[i]);
+            if (f.why) { problems.push({ n: items[i].n, why: f.why, missing: !!f.missing }); }
+            found.push(f);
+        }
+        if (a.check_only) { return { checked: items.length, problems: problems }; }
+        if (problems.length) {
+            var lines = [];
+            for (k = 0; k < problems.length; k++) { lines.push("graphic " + problems[k].n + ": " + problems[k].why); }
+            fail("Can't change these live: " + lines.join("; ") + ". Nothing was changed.");
+        }
+        var done = [];
+        for (i = 0; i < items.length; i++) {
+            var it = items[i], t = found[i].t, old = found[i].clip, oldId = String(old.nodeId), oldName = String(old.name), oldOff = false;
+            try { oldOff = !!old.disabled; } catch (e) {}
+            var others = [], cl = t.track.clips;
+            for (k = 0; k < cl.numItems; k++) {
+                if (String(cl[k].nodeId) !== oldId) { others.push({ id: String(cl[k].nodeId), s: tk(cl[k].start), e: tk(cl[k].end), name: String(cl[k].name) }); }
+            }
+            var before = newClipIds(seq);
+            seq.importMGT(it.mogrt, tstr(it.start), t.index, 0);
+            var fresh = clipsNotIn(seq, before), got = null, extra = [];
+            for (k = 0; k < fresh.length; k++) {
+                if (fresh[k].kind === "video" && fresh[k].ti === t.index && !got) { got = fresh[k].clip; } else { extra.push(fresh[k].clip); }
+            }
+            var why = swapProblem(t, it, got, others, oldId, found[i].makeup);
+            if (why) {
+                var changed = !!got || fresh.length > 0 || !clipById(t, oldId, it.start, it.end), back = !changed;
+                if (changed) {
+                    // importMGT is one step in Premiere's undo history: take it back, then check the old clip is there
+                    try { app.enableQE(); qe.project.undo(); } catch (e5) {}
+                    back = !!clipById(t, oldId, it.start, it.end);
+                }
+                var doneNums = [];
+                for (k = 0; k < done.length; k++) { doneNums.push(done[k].n); }
+                fail("Graphic " + it.n + ": " + why + ". " +
+                    (back ? "Its old clip is as it was." : "Premiere couldn't put its old clip back by itself: press Edit > Undo once in Premiere.") +
+                    (doneNums.length ? " Already changed live in this call: graphic " + doneNums.join(", ") + "." : ""));
+            }
+            for (k = 0; k < extra.length; k++) { try { extra[k].remove(false, false); } catch (e2) {} }
+            try { if (String(got.name) !== oldName) { got.name = oldName; } } catch (e3) {}
+            try { if (oldOff) { got.disabled = true; } } catch (e4) {}
+            done.push({ n: it.n, track: label("video", t.index), start: tk(got.start), end: tk(got.end), name: String(got.name), disabled: oldOff });
+        }
+        did("changed " + done.length + " text graphic(s) live in '" + seq.name + "'");
+        return { swapped: done };
     };
 
     // Place pieces of one audio file (e.g. a bleep tone) at sequence times on one audio track.

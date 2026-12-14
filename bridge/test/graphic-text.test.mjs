@@ -8,8 +8,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import * as G from "../v2/lib/prgraphics.mjs";
 import { loadProjectFile, writePatched, parseCaptions } from "../v2/lib/prcaptions.mjs";
-import { makeHash, restyle } from "../v2/lib/prtext.mjs";
-import { readZip, mogrtInfo, basicTitle } from "../v2/lib/mogrt.mjs";
+import { makeHash, restyle, hex } from "../v2/lib/prtext.mjs";
+import { readZip, mogrtInfo, basicTitle, writeZip, templateParts, templateText, buildTextMogrt, decodeLegacyText, applySplices, cloneSource, cloneProblem, mogrtLink, buildCloneMogrt } from "../v2/lib/mogrt.mjs";
 
 // A real formatted-text record (Premiere 25, "I keep getting", Libre Baskerville Bold, size 48): graphics use the same format.
 const REC = Buffer.from("qAEAAAAAAABEMyIRDAAAAAAABgAKAAQABgAAAGQAAAAAAF4APAAYABQAAAAAADgANAAAAAAAAAAAADAAAAAsAAAAKAAkACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAADwAAAAgAAAAAAB8ABwBeAAAAAAAAATQAAAAAAAABPAAAAEwAAABsAAAAAAAAAAAAQEEAAMBAAABAQAAAyEIoAAAAAgAAAAIAAABA////AAAKAAgAAAAAAAQACgAAAEREiL48////Uv///wAAAAABAAAABAAAABUAAABMaWJyZUJhc2tlcnZpbGxlLUJvbGQAAAABAAAADAAAAAgADgAEAAgACAAAAIgAAAA8AAAAAAA2ACAAAAAcAAAAAAAYABcAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAgABAA2AAAAAgAAABgAAAAcAAAAAADgQAAAAAEgAAAAAABAQuD///8EAAYABAAAAAAACgAIAAUABgAHAAoAAAAAAAAABAAEAAQAAAAOAAAASSBrZWVwIGdldHRpbmcAAA==", "base64");
@@ -225,4 +225,164 @@ test("zip reader and template info", async () => {
     assert.equal(i2.textLayers, 1);
     assert.ok(i2.ticks > TPS && i2.ticks < 30 * TPS);
   }
+});
+
+test("zip writer: deflated entries read back, with the standard CRC-32", () => {
+  const big = Buffer.from("text graphics ".repeat(500));
+  const zip = writeZip([{ name: "a.txt", data: Buffer.from("123456789") }, { name: "dir/b.bin", data: big }]);
+  assert.equal(zip.readUInt32LE(14), 0xcbf43926, "CRC-32 of 123456789");
+  const z = readZip(zip);
+  assert.deepEqual([...z.keys()], ["a.txt", "dir/b.bin"]);
+  assert.equal(z.get("a.txt")().toString(), "123456789");
+  assert.ok(z.get("dir/b.bin")().equals(big));
+  assert.ok(zip.length < big.length / 4, "entries are deflated");
+});
+
+// A made-up Premiere template: definition.json (a text control, a slider) and project.prgraphic holding a 1920x1080
+// project with one graphic. sourceText: bytes to put in place of its Source Text (e.g. the older JSON form).
+function makeTemplate({ sourceText } = {}) {
+  let proj = makeProject({ frame: [1920, 1080], sequences: [{ name: "Template", graphics: [{ track: 0, start: 0, end: s(5) }] }] });
+  if (sourceText) proj = Buffer.from(proj.toString("latin1").replace(REC.toString("base64"), sourceText.toString("base64")), "latin1");
+  const def = {
+    apiVersion: "1.4", authorApp: "ppro", capsuleID: "original-capsule", capsuleName: "Test Title",
+    clientControls: [
+      { id: "3", type: 6, uiName: { strDB: [{ localeString: "en_US", str: "TextLayer" }] }, value: { strDB: [{ localeString: "en_US", str: "I keep getting" }] } },
+      { id: "4", type: 2, uiName: { strDB: [{ localeString: "en_US", str: "Box size" }] }, value: 50 }
+    ],
+    sourceInfoLocalized: { en_US: { duration: { scale: 12000, value: 60000 }, framesize: { size: { x: 1920, y: 1080 }, topleft: { x: 0, y: 0 } }, id: "source-1", hasaudio: false } },
+    usedFontsLocalized: { en_US: ["LibreBaskerville-Bold"] }
+  };
+  return writeZip([
+    { name: "definition.json", data: Buffer.from(JSON.stringify(def)) },
+    { name: "project.prgraphic", data: writeZip([{ name: "Template.prproj", data: zlib.gzipSync(proj) }]) },
+    { name: "project_ja_JP.prgraphic", data: Buffer.from("localized copy") },
+    { name: "thumb.png", data: Buffer.from("png") }
+  ]);
+}
+
+test("one-off template: words, coloured words, position, length and frame size built in; text control dropped", () => {
+  const t = templateParts(makeTemplate(), "Test Title");
+  const target = { name: "Cut", frame: [1080, 1920] };
+  const opts = { runs: [{ text: "CAM A ", fill: "#FFD600" }, { text: "take 2" }], size: 60, stroke: "#000000", stroke_width: 5, position: [540, 400] };
+  const r = buildTextMogrt(t, { ticks: s(3), frame: target.frame, plan: (seq, g) => G.planNewText(target, g, opts, null, "graphic 1", templateText(t, 1)) });
+  const back = templateParts(r.buf);
+  const L = back.g.layers[0];
+  assert.equal(L.rec.text, "CAM A take 2");
+  assert.deepEqual(L.rec.runs.map((x) => [x.text, x.fill.join()]), [["CAM A ", "255,214,0"], ["take 2", "255,255,255"]]);
+  assert.equal(L.instance.text, "CAM A take 2", "the layer is named after its text, as Premiere does");
+  assert.deepEqual(back.seq.frame, [1080, 1920], "built at the target sequence's frame size, so Premiere doesn't shrink it");
+  assert.deepEqual(G.describeLayer(back.seq, L).position, [540, 400]);
+  assert.notEqual(back.d.capsuleID, "original-capsule");
+  assert.equal(back.d.capsuleID, r.id);
+  const src = back.d.sourceInfoLocalized.en_US;
+  assert.deepEqual(src.duration, { scale: 120000, value: 360000 }, "3 s");
+  assert.equal(src.id, "source-1", "Premiere places nothing when the source id changes");
+  assert.deepEqual(src.framesize.size, { x: 1080, y: 1920 });
+  assert.deepEqual(back.d.clientControls.map((c) => c.id), ["4"], "the text control would overwrite the coloured words");
+  assert.deepEqual([...back.zip.keys()], ["definition.json", "project.prgraphic", "thumb.png"]);
+  assert.equal(t.d.capsuleID, "original-capsule", "the opened template is reused unchanged for the next build");
+  // a look copied from an existing graphic: its record and transform
+  const proj = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2), text: "Styled", pos: "0.5:0.2", scale: "80." }] }] });
+  const styled = G.parseGraphics(proj).sequences[0].graphics[0];
+  const r2 = buildTextMogrt(t, { ticks: s(2), frame: [1080, 1920], plan: (seq, g) => G.planNewText(target, g, { text: "Copied" }, { L: styled.layers[0] }, "graphic 2") });
+  const L2 = templateParts(r2.buf).g.layers[0];
+  assert.equal(L2.rec.text, "Copied");
+  assert.equal(L2.params[3].value, styled.layers[0].params[3].value);
+  assert.equal(L2.params[4].value, styled.layers[0].params[4].value);
+  assert.notEqual(r2.id, r.id);
+  // refusals come before anything is built
+  assert.throws(() => buildTextMogrt(t, { ticks: s(1), plan: (seq, g) => G.planNewText(target, g, { text: " " }, null, "graphic 3", templateText(t, 1)) }), /graphic 3: the text is empty/);
+  assert.throws(() => templateText(t, 2), /has 1 text layer/);
+});
+
+test("template text in Premiere's older JSON form: new text starts from Premiere's plain title with the template's look", () => {
+  const json = { mTextParam: { mAlignment: 2, mStyleSheet: { mText: "Old Title", mFontName: { mParamValues: [[0, "Arial-BoldMT"]] }, mFontSize: { mParamValues: [[0, 60]] }, mFillColor: { mParamValues: [[0, 0xff0000]] }, mStrokeVisible: { mParamValues: [[0, false]] } } }, mVersion: 1 };
+  const body = Buffer.from(JSON.stringify(json), "utf16le"), head = Buffer.alloc(8);
+  head.writeBigUInt64LE(BigInt(body.length));
+  const legacy = Buffer.concat([head, body]);
+  assert.deepEqual(decodeLegacyText(legacy), json);
+  assert.equal(decodeLegacyText(REC), null);
+  const t = templateParts(makeTemplate({ sourceText: legacy }));
+  assert.ok(t.g.layers[0].error, "the parser can't read the older form");
+  const own = templateText(t, 1);
+  assert.deepEqual(own.rec.fonts, ["Arial-BoldMT"]);
+  assert.deepEqual(own.rec.runs.map((x) => [x.fill.join(), x.size]), [["255,0,0", 60]]);
+  assert.throws(() => G.planNewText({ frame: [1920, 1080] }, t.g, { text: "x" }, null), /can't read the template's text layer/);
+  const r = buildTextMogrt(t, { ticks: s(2), frame: [1920, 1080], plan: (seq, g) => G.planNewText({ frame: [1920, 1080] }, g, { runs: [{ text: "New " }, { text: "words", fill: "#FFFFFF" }] }, null, "graphic 1", own) });
+  const L = templateParts(r.buf).g.layers[0];
+  assert.ok(!L.error);
+  assert.deepEqual(L.rec.runs.map((x) => [x.text, x.fill.join()]), [["New ", "255,0,0"], ["words", "255,255,255"]]);
+  assert.deepEqual(L.rec.fonts, ["Arial-BoldMT"]);
+});
+
+test("the after-write check leaves alone a layer it couldn't read before and didn't edit", async () => {
+  const buf = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2), text: "Edit me" }, { track: 1, start: 0, end: s(2), text: "Old one" }] }] });
+  const body = Buffer.from(JSON.stringify({ mTextParam: { mStyleSheet: { mText: "Old one" } } }), "utf16le"), head = Buffer.alloc(8);
+  head.writeBigUInt64LE(BigInt(body.length));
+  const oldRec = restyle(REC, { text: "Old one" });
+  const mixed = Buffer.from(buf.toString("latin1").replace(oldRec.toString("base64"), Buffer.concat([head, body]).toString("base64")), "latin1");
+  const m = G.parseGraphics(mixed);
+  assert.ok(m.sequences[0].graphics[1].layers[0].error);
+  const { model } = await writeAndCheck(mixed, m, G.planGraphicEdits(m.sequences[0], [{ graphic: 1, text: "Edited" }]));
+  assert.equal(model.sequences[0].graphics[0].layers[0].rec.text, "Edited");
+  assert.ok(model.sequences[0].graphics[1].layers[0].error, "still in its own form, untouched");
+});
+
+test("whole-graphic copy for a live edit: every layer, value and binary copied into a one-off template with the edit in it", () => {
+  const buf = makeProject({ frame: [1080, 1920], sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2) }, { track: 1, start: s(5), end: s(8), layers: 2, text: "Two layers", pos: "0.3:0.7", mogrt: true }] }] });
+  const m = G.parseGraphics(buf);
+  const seq = G.findSequence(m, "Cut");
+  const g = seq.graphics[1];
+  // the edit is applied in memory, then checked like a written file would be
+  const changes = G.planGraphicEdits(seq, [{ graphic: 2, layer: 2, text: "Changed", fill: "#FF0000" }]);
+  const src = cloneSource(applySplices(buf, G.buildGraphicSplices(buf, changes)));
+  G.checkGraphics(src.buf, src.model, buf, m, changes);
+  assert.equal(cloneProblem(src, g.item), null);
+  assert.equal(mogrtLink(buf, g), "abc");
+  assert.equal(mogrtLink(buf, seq.graphics[0]), null);
+  const t = templateParts(makeTemplate(), "Test Title");
+  const r = buildCloneMogrt(t, { src, item: g.item, ticks: s(3), frame: seq.frame, id: mogrtLink(buf, g), label: "graphic 2" });
+  const back = templateParts(r.buf);
+  assert.equal(back.d.capsuleID, "abc", "keeps the graphic's own template link");
+  assert.deepEqual(back.seq.frame, [1080, 1920]);
+  assert.equal(back.seq.graphics.length, 1, "the template's own graphic is replaced, not added to");
+  assert.deepEqual(back.g.layers.map((L) => L.rec.text), ["Two layers", "Changed"]);
+  assert.deepEqual(back.g.layers[1].rec.runs[0].fill, [255, 0, 0]);
+  assert.deepEqual(G.describeLayer(back.seq, back.g.layers[0]).position, G.describeLayer(seq, g.layers[0]).position);
+  assert.equal(G.binaryPool(back.buf).broken.length, 0);
+  const x = back.buf.toString("latin1");
+  const held = new Set([...x.matchAll(/ Object(?:ID|UID)="([^"]+)"/g)].map((q) => q[1]));
+  assert.equal([...x.matchAll(/ Object(?:Ref|URef)="([^"]+)"/g)].filter((q) => !held.has(q[1])).length, 0, "no reference to a missing object");
+  assert.deepEqual(back.d.sourceInfoLocalized.en_US.duration, { scale: 120000, value: 360000 });
+  assert.deepEqual(back.d.clientControls, [], "none of the template's controls: they point at its own layers");
+  // without an id it gets its own
+  const r2 = buildCloneMogrt(t, { src: src.buf, item: g.item, ticks: s(3), frame: seq.frame });
+  assert.notEqual(templateParts(r2.buf).d.capsuleID, "original-capsule");
+  assert.notEqual(r2.id, "abc");
+});
+
+test("whole-graphic copy: refused for keyframed graphics and ones sharing objects with the rest of the project", () => {
+  const buf0 = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2) }, { track: 1, start: 0, end: s(2), text: "B" }] }] });
+  let x = buf0.toString("latin1");
+  x = x.replace("<Name>Position</Name>", "<Name>Position</Name>\n\t\t<IsTimeVarying>true</IsTimeVarying>");
+  const chains = [...x.matchAll(/<ComponentChain Version="3">/g)];
+  x = x.slice(0, chains[1].index) + '<Shared ObjectURef="trk-0-0"/>' + x.slice(chains[1].index);
+  const buf = Buffer.from(x, "latin1");
+  const src = cloneSource(buf);
+  const [a, b] = G.findSequence(src.model, "Cut").graphics;
+  assert.match(cloneProblem(src, a.item), /animated \(keyframes\)/);
+  assert.match(cloneProblem(src, b.item), /shared with the rest of the project/);
+  const t = templateParts(makeTemplate(), "Test Title");
+  assert.throws(() => buildCloneMogrt(t, { src, item: b.item, ticks: s(2), frame: [1080, 1920], label: "graphic 2" }), /Can't copy graphic 2: it refers to objects shared/);
+});
+
+test("highlight: words outside it keep the colours they have; rest recolours them only when given", async () => {
+  const buf = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2), text: "Real editable headline" }] }] });
+  const m = G.parseGraphics(buf);
+  const one = await writeAndCheck(buf, m, G.planGraphicEdits(G.findSequence(m, "Cut"), [{ graphic: 1, runs: [{ text: "Real ", fill: "#FDDA3A" }, { text: "editable", fill: "#FFFFFF" }, { text: " headline", fill: "#FDDA3A" }] }]));
+  const runs = (r) => G.findSequence(r.model, "Cut").graphics[0].layers[0].rec.runs.map((x) => [x.text, hex(x.fill)]);
+  const two = await writeAndCheck(one.after, one.model, G.planGraphicEdits(G.findSequence(one.model, "Cut"), [{ graphic: 1, highlight: { words: "headline", fill: "#FF3B30" } }]));
+  assert.deepEqual(runs(two), [["Real ", "#FDDA3A"], ["editable", "#FFFFFF"], [" ", "#FDDA3A"], ["headline", "#FF3B30"]]);
+  const three = await writeAndCheck(one.after, one.model, G.planGraphicEdits(G.findSequence(one.model, "Cut"), [{ graphic: 1, highlight: { words: "headline", fill: "#FF3B30", rest: "#FFFFFF" } }]));
+  assert.deepEqual(runs(three), [["Real editable ", "#FFFFFF"], ["headline", "#FF3B30"]]);
 });

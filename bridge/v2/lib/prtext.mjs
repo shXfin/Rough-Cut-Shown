@@ -325,6 +325,34 @@ export function highlightRuns(text, words, fill, rest = null) {
   return hit ? runs : null;
 }
 
+/**
+ * Runs from highlightRuns laid over the runs a text has now: highlighted words (and the rest, when a rest colour was
+ * given) take their new colour; every other piece keeps the colour it has, split where the current runs change.
+ */
+export function overRuns(now, runs) {
+  const fillAt = now.flatMap((r) => Array.from({ length: r.text.length }, () => r.fill));
+  const out = [];
+  const push = (text, fill) => {
+    const last = out[out.length - 1];
+    if (last && String(last.fill) === String(fill)) last.text += text;
+    else out.push({ text, fill });
+  };
+  let at = 0;
+  for (const r of runs) {
+    if (r.fill) push(r.text, r.fill);
+    else {
+      for (let i = 0; i < r.text.length; ) {
+        let j = i + 1;
+        while (j < r.text.length && fillAt[at + j] === fillAt[at + i]) j++;
+        push(r.text.slice(i, j), fillAt[at + i] === undefined ? null : fillAt[at + i]);
+        i = j;
+      }
+    }
+    at += r.text.length;
+  }
+  return out;
+}
+
 export function parseColour(s) {
   const m = String(s).trim().match(/^#?([0-9a-f]{6})$/i);
   if (!m) throw new Error(`colour "${s}": give it as hex, like #FDDA3A`);

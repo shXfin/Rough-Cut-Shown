@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import * as C from "../v2/lib/prcaptions.mjs";
+import { overRuns } from "../v2/lib/prtext.mjs";
 import { hasPremiere } from "../v2/lib/busy.mjs";
 
 // A real caption record from a Premiere 25 project ("I keep getting", Libre Baskerville Bold).
@@ -202,4 +203,13 @@ test("plan + write: colour, highlight, font, size, outline; find inside a colour
   assert.deepEqual(even.map((c) => c.n), [2, 4]);
   assert.equal(C.planEdits(again, s2, [{ all: true, size: 52 }]).length, 0); // already that size
   fs.rmSync(dir, { recursive: true });
+});
+
+test("highlight over words that already have colours: the other words keep theirs unless rest is given", () => {
+  const W = [255, 255, 255], R = [255, 0, 0], G = [0, 255, 0], B = [0, 0, 0];
+  const now = [{ text: "Just like ", fill: W }, { text: "SoSo", fill: R }];
+  assert.deepEqual(overRuns(now, C.highlightRuns("Just like SoSo", ["like"], G)), [{ text: "Just ", fill: W }, { text: "like", fill: G }, { text: " ", fill: W }, { text: "SoSo", fill: R }]);
+  assert.deepEqual(overRuns(now, C.highlightRuns("Just like SoSo", ["like"], G, B)), [{ text: "Just ", fill: B }, { text: "like", fill: G }, { text: " SoSo", fill: B }]);
+  // a run whose colour isn't set yet (null: keep the source's) stays unset
+  assert.deepEqual(overRuns([{ text: "one two", fill: null }], C.highlightRuns("one two", ["two"], G)), [{ text: "one ", fill: null }, { text: "two", fill: G }]);
 });

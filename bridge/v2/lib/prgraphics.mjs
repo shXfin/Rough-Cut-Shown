@@ -18,7 +18,7 @@
 // bytes and later ones (any tag) are empty references. Checked on real projects: the holder always comes first.
 import crypto from "node:crypto";
 import { topLevel, loadProjectFile } from "./prcaptions.mjs";
-import { readRecord, restyle, highlightRuns, parseColour, hex, makeHash, structure } from "./prtext.mjs";
+import { readRecord, restyle, highlightRuns, overRuns, parseColour, hex, makeHash, structure } from "./prtext.mjs";
 
 const VIDEO_MEDIA_TYPE = "228cda18-3625-4d2d-951e-348879e4ed93";
 const TEXT_MATCH = Buffer.from("<MatchName>AE.ADBE Text</MatchName>");
@@ -324,8 +324,7 @@ function applyHighlight(s, h, where) {
   if (!words.length || words.some((w) => !w)) throw new Error(`${where}: highlight needs words.`);
   const runs = highlightRuns(stateText(s), words, parseColour(h.fill), h.rest ? parseColour(h.rest) : null);
   if (!runs) return false;
-  const base = s.runs[0].fill;
-  s.runs = runs.map((r) => ({ text: r.text, fill: r.fill || base }));
+  s.runs = overRuns(s.runs, runs); // the other words keep their colours unless rest is given
   s.runsChanged = true;
   return true;
 }
@@ -478,17 +477,21 @@ export function planGraphicEdits(seq, edits) {
 }
 
 /**
- * The change that turns a just-placed template clip `g` into the wanted text graphic.
+ * The change that gives a template's graphic `g` (inside a template, or just placed) the wanted text and look.
+ * seq: the sequence the graphic goes in (positions are pixels of its frame).
  * opts: { layer?, text?, runs?, highlight?, fill?, font?, size?, stroke?, stroke_width?, position? }
  * like: { seq, g, L } an existing text layer whose look (record) and transform (position, scale, rotation,
  * opacity, anchor) the new one copies, or null to keep the template's.
+ * own: { rec, bytes } the record to start from instead of the layer's own (templateText, for text in Premiere's
+ * older JSON form).
  */
-export function planNewText(seq, g, opts, like, where = "new graphic") {
+export function planNewText(seq, g, opts, like, where = "new graphic", own = null) {
   const L = g.layers[(opts.layer || 1) - 1];
   if (!L) throw new Error(`${where}: the template has ${g.layers.length} text layer(s), not layer ${opts.layer}.`);
-  if (L.error) throw new Error(`${where}: can't read the template's text layer (${L.error}).`);
+  if (L.error && !own && !like) throw new Error(`${where}: can't read the template's text layer (${L.error}).`);
   if (like && like.L.error) throw new Error(`${where}: can't read the look to copy (${like.L.error}).`);
-  const { spec, after } = newTextSpec(like ? like.L.rec : L.rec, opts, where);
+  const from = like ? like.L : own || L;
+  const { spec, after } = newTextSpec(from.rec, opts, where);
   const setParams = {};
   if (like) {
     for (const pid of Object.keys(TRANSFORM)) {
@@ -503,7 +506,7 @@ export function planNewText(seq, g, opts, like, where = "new graphic") {
     const f = pixelsToFraction(seq, opts.position, where);
     setParams[3] = withKfValue({ value: setParams[3] || p.value }, `${fmtNum(f[0])}:${fmtNum(f[1])}`);
   }
-  return { g, L, spec, base: like ? like.L.bytes : null, setParams, rename: after, forceRename: true, after };
+  return { g, L, spec, base: like ? like.L.bytes : own ? own.bytes : null, setParams, rename: after, forceRename: true, after };
 }
 
 /** restyle() spec that gives a record `rec` the new graphic's text and look: { spec, after (text as typed) }. */
@@ -553,9 +556,9 @@ export function buildGraphicSplices(buf, changes) {
     if (c.spec || c.base) {
       let nb;
       try { nb = c.spec && Object.keys(c.spec).length ? restyle(base, c.spec) : Buffer.from(base); }
-      catch (e) { throw new Error(`graphic ${c.g ? c.g.n : "?"} ("${fromRecordText(c.L.rec.text)}"): ${e.message.replace(/caption/g, "layer")}. Nothing was written.`); }
+      catch (e) { throw new Error(`graphic ${c.g ? c.g.n : "?"} ("${c.L.rec ? fromRecordText(c.L.rec.text) : "template"}"): ${e.message.replace(/caption/g, "layer")}. Nothing was written.`); }
       c.expect = JSON.stringify(readRecord(nb));
-      if (!nb.equals(own)) {
+      if (!own || !nb.equals(own)) {
         const h = makeHash(nb);
         c.hash = h;
         const v = c.L.src.val;
@@ -591,7 +594,11 @@ export function buildGraphicSplices(buf, changes) {
  */
 export async function verifyGraphics(file, beforeBuf, before, changes) {
   const { buf } = await loadProjectFile(file);
-  const after = parseGraphics(buf);
+  return checkGraphics(buf, parseGraphics(buf), beforeBuf, before, changes);
+}
+
+/** The checks of verifyGraphics on a project already in memory (buf, parsed as `after`). */
+export function checkGraphics(buf, after, beforeBuf, before, changes) {
   const byLayer = new Map(changes.map((c) => [`${c.L.comp}`, c]));
   for (const s of before.sequences) {
     const s2 = after.sequences.find((x) => x.id === s.id);
@@ -603,7 +610,9 @@ export async function verifyGraphics(file, beforeBuf, before, changes) {
       for (const [li, L] of g.layers.entries()) {
         const L2 = g2.layers[li];
         const c = byLayer.get(L.comp);
-        if (L2.error) throw new Error(`check failed: "${s.name}" graphic ${g.n} layer ${L.layer} can't be read (${L2.error})`);
+        // a layer that couldn't be read before either and isn't edited (e.g. text in Premiere's older JSON form) is
+        // left alone: its bytes are checked with every other binary value below
+        if (L2.error && !(L.error && !c)) throw new Error(`check failed: "${s.name}" graphic ${g.n} layer ${L.layer} can't be read (${L2.error})`);
         const expect = c && c.expect ? c.expect : L.rec ? JSON.stringify(L.rec) : null;
         const got = JSON.stringify(L2.rec);
         if (expect !== null && got !== expect) throw new Error(`check failed: "${s.name}" graphic ${g.n} layer ${L.layer} reads ${got.slice(0, 160)}, expected ${expect.slice(0, 160)}`);
