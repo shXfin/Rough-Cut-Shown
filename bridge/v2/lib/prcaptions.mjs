@@ -42,7 +42,7 @@ const str = (buf, s, e) => buf.toString("latin1", s, e);
 const utf = (s) => Buffer.from(s, "latin1").toString("utf8");
 
 /** Every top-level element <tag ...> in the file: [{ id, uid, start, end, body }] (body = latin1 text). */
-function topLevel(buf, tag, wantBody = (s, e) => true) {
+export function topLevel(buf, tag, wantBody = (s, e) => true) {
   const open = Buffer.from(`\n\t<${tag} `);
   const close = Buffer.from(`\n\t</${tag}>`);
   const out = [];

@@ -10,7 +10,7 @@
 #
 # Every install backs up what's there first, to ~/.claude-adobe-bridge/backups/<date-time>/ (last 10 kept).
 # Upgrading doesn't touch running Claude sessions: they keep the server they started with until Claude Code is
-# restarted. The open Claude Bridge panel keeps running until Premiere restarts or the panel is reopened.
+# restarted. The open Premiere Bridge panel keeps running until Premiere restarts or the panel is reopened.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EXT="$HOME/Library/Application Support/Adobe/CEP/extensions"
@@ -89,7 +89,7 @@ if [ "$MODE" = rollback ]; then
   [ -d "$SRC/cep/$PANEL" ] && swap_dir "$SRC/cep/$PANEL" "$EXT/$PANEL"
   [ -d "$SRC/cep/$TF" ] && swap_dir "$SRC/cep/$TF" "$EXT/$TF"
   say "Rolled back to: $(/usr/bin/env node "$BR/server.mjs" version 2>/dev/null | head -n 1)"
-  say "Restart Claude Code to use it; reopen the Claude Bridge panel (or restart Premiere) for the panel."
+  say "Restart Claude Code to use it; reopen the Premiere Bridge panel (or restart Premiere) for the panel."
   exit 0
 fi
 
@@ -148,5 +148,5 @@ if ! grep -q '"adobe-bridge"' "$HOME/.claude.json" 2>/dev/null; then
 fi
 say "Next:"
 say "  - Restart Claude Code (or start a new session) to get the new tools. Sessions already running keep the old ones."
-say "  - The Claude Bridge panel: reopen it (Window > Extensions > Claude Bridge) or restart Premiere for the new"
+say "  - The Premiere Bridge panel: reopen it (Window > Extensions > Premiere Bridge) or restart Premiere for the new"
 say "    status line and Cancel button. The new tools also work with the panel that's open now."

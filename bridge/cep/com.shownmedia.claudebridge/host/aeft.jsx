@@ -1,5 +1,5 @@
 /*
- * Claude Bridge — After Effects helpers. Requires bridge.jsx to be loaded first.
+ * Premiere Bridge — After Effects helpers. Requires bridge.jsx to be loaded first.
  * Every change is wrapped in an undo group, so Cmd+Z reverts one Claude action at a time.
  */
 (function (B) {

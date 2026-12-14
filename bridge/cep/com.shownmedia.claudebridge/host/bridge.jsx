@@ -1,5 +1,5 @@
 /*
- * Claude Bridge — shared ExtendScript core (loaded in Premiere Pro and After Effects).
+ * Premiere Bridge — shared ExtendScript core (loaded in Premiere Pro and After Effects).
  * ExtendScript is ES3: no let/const, arrow functions, JSON, Array#map/forEach/indexOf.
  */
 // User scripts run here, in their own scope, so a script that declares `var ok` (or any other name)

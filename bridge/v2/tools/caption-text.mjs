@@ -2,55 +2,13 @@
 // size and outline. Premiere's scripting API can't reach caption text, so both tools work on the saved .prproj; editing needs the project closed in Premiere for a moment
 // (the tool saves, closes, patches and reopens it when told it may: reopen: true).
 import fsp from "node:fs/promises";
-import { execFile } from "node:child_process";
 import path from "node:path";
 import * as P from "../lib/premiere.mjs";
 import * as C from "../lib/prcaptions.mjs";
 import { makeClock } from "../lib/timecode.mjs";
-import { premiereRunning } from "../lib/busy.mjs";
-import { outputFolder, safeName, stamp, BRIDGE_HOME } from "../lib/files.mjs";
+import { outputFolder, safeName, stamp } from "../lib/files.mjs";
 import { withActivity } from "../lib/jobs.mjs";
-
-const samePath = (a, b) => !!a && !!b && path.resolve(String(a)).normalize().toLowerCase() === path.resolve(String(b)).normalize().toLowerCase();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// An empty project kept open while the edited one is closed: Premiere unloads the bridge panel when no project is open.
-const HOLDER = path.join(BRIDGE_HOME, "holder", "Claude Bridge holder.prproj");
-
-/** What Premiere has open, outside any one project's context. */
-async function premiereState(file) {
-  try {
-    const v = await P.inProject(null, () => P.call("v2_info", {}, { timeoutMs: 8000 }));
-    const open = (v.openProjects || []).some((p) => samePath(p.path, file));
-    const front = samePath(v.projectPath, file);
-    return { reachable: true, open, activeSequence: front && v.activeSequence ? v.activeSequence.id : null, info: v };
-  } catch (e) {
-    if (/No Premiere Pro project is open/.test(e.message)) return { reachable: true, open: false };
-    return { reachable: false, running: await premiereRunning() };
-  }
-}
-
-/** The .prproj to work on: the one named, else the one holding sequence_id, else the one Premiere has in front. */
-async function projectFile(ctx, a) {
-  if (a.project && /\.prproj$/i.test(a.project)) return path.resolve(ctx.expandHome(a.project));
-  try {
-    const v = await P.inProject(a.project || null, () => P.call("v2_info", a.sequence_id ? { sequence_id: a.sequence_id } : {}, { timeoutMs: 8000 }));
-    const p = (v.sequence && a.sequence_id && v.projectPath) || v.projectPath;
-    if (p) return p;
-  } catch {}
-  throw new Error("Which project? Pass project: the full path of the .prproj (Premiere isn't reachable or has no project open).");
-}
-
-/** Wait until a file stops changing (Premiere's save finishing). */
-async function settled(file, ms = 600, tries = 40) {
-  let last = null;
-  for (let i = 0; i < tries; i++) {
-    const st = await fsp.stat(file).catch(() => null);
-    const key = st ? `${st.size}:${st.mtimeMs}` : null;
-    if (key && key === last) return;
-    last = key;
-    await sleep(ms);
-  }
-}
+import { HOLDER, premiereState, projectFile, settled, missingFonts, savedAt } from "../lib/projectfile.mjs";
 
 function clockFor(seq) {
   return makeClock({ timebase: seq.frameTicks || 10160640000, zeroPoint: 0 });
@@ -67,7 +25,6 @@ function chooseSequence(model, a, active) {
   return null;
 }
 
-/** File time in this Mac's own time zone, e.g. "2026-12-06 00:50 (UTC+6)". */
 const hex = C.hex;
 const WHITE = "255,255,255";
 /** Caption words for a listing: non-white words in <word>#HEX, or the whole line followed by [#HEX]. */
@@ -85,21 +42,6 @@ function trackLook(t) {
   const [font, size, outline] = main.split(" | ");
   return { look: { font, size: Number(size), outline }, differ: (c) => !c.error && c.font !== undefined && key(c) !== main ? key(c) : null };
 }
-
-/** PostScript font names this Mac doesn't have (Adobe Fonts activated in Creative Cloud count as installed). */
-async function missingFonts(names) {
-  if (process.platform !== "darwin" || !names.length) return [];
-  const js = `ObjC.import("AppKit"); JSON.stringify(${JSON.stringify(names)}.filter(function (n) { return $.NSFont.fontWithNameSize(n, 12).isNil(); }))`;
-  return new Promise((res) => execFile("osascript", ["-l", "JavaScript", "-e", js], { timeout: 15000 }, (err, out) => {
-    try { res(err ? [] : JSON.parse(String(out).trim())); } catch { res([]); }
-  }));
-}
-
-const savedAt = (d) => {
-  const off = -d.getTimezoneOffset(), a = Math.abs(off);
-  const local = new Date(d.getTime() + off * 60000).toISOString().replace("T", " ").slice(0, 16);
-  return `${local} (UTC${off >= 0 ? "+" : "-"}${Math.floor(a / 60)}${a % 60 ? ":" + String(a % 60).padStart(2, "0") : ""})`;
-};
 
 export function register(def, ctx) {
   const { z, S } = ctx;
@@ -201,13 +143,13 @@ export function register(def, ctx) {
           throw new Error(`The project is open in Premiere. Changing caption words means saving, closing and reopening it (anything unsaved is saved first; undo history is lost). Ask the editor; when they say OK, call again with reopen: true. dry_run: true shows the changes without closing anything.`);
         }
         if (!st.reachable && st.running) {
-          throw new Error("Premiere is running but the bridge can't see which projects it has open, so the file might be in use. Open the Claude Bridge panel (Window > Extensions) or quit Premiere, then call again.");
+          throw new Error("Premiere is running but the bridge can't see which projects it has open, so the file might be in use. Open the Premiere Bridge panel (Window > Extensions) or quit Premiere, then call again.");
         }
       }
       let closed = null;
       const reopen = async () => {
         if (!closed) return null;
-        return P.inProject(null, () => P.call("v2_project_open", { path: file, sequence_id: closed.active_sequence, holder: closed.holder ? HOLDER : null }, { timeoutMs: 300000, label: "reopening the project" }));
+        return P.inProject(null, () => P.call("v2_project_open", { path: file, sequence_id: closed.active_sequence, holder: closed.holder ? HOLDER : null, front: closed.front }, { timeoutMs: 300000, label: "reopening the project" }));
       };
       return withActivity("editing caption text", async () => {
         if (st.open && !a.dry_run) {
@@ -215,7 +157,9 @@ export function register(def, ctx) {
           try {
             closed = await P.inProject(null, () => P.call("v2_project_close", { path: file, holder: HOLDER }, { timeoutMs: 300000, label: "saving and closing the project" }));
           } catch (e) {
-            throw new Error(`Premiere stopped answering while saving and closing the project (${e.message}). Nothing was edited. Check Premiere: if the project is closed, reopen it (File > Open Recent); its last save is on disk.`);
+            throw new Error(e instanceof P.PremiereError
+          ? `${e.message.replace(/\s*Nothing was (changed|edited)\.?\s*$/, "")} Nothing was edited.`
+          : `Premiere stopped answering while saving and closing the project (${e.message}). Nothing was edited. Check Premiere: if the project is closed, reopen it (File > Open Recent); its last save is on disk.`);
           }
           await settled(file);
         }

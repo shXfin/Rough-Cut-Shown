@@ -5,11 +5,11 @@ Lets Claude (Claude Code or the desktop app) read and edit Premiere Pro and Afte
 ## How it works
 
 ```
-Claude ──(MCP, on your Mac)──> server.mjs ──(http://127.0.0.1, secret token)──> Claude Bridge panel ──> ExtendScript in Premiere / AE
+Claude ──(MCP, on your Mac)──> server.mjs ──(http://127.0.0.1, secret token)──> Premiere Bridge panel ──> ExtendScript in Premiere / AE
 ```
 
 - **`server.mjs`** is a small Node program Claude starts. It turns tool calls ("render these frames", "ripple delete 4-6 s") into scripts.
-- **The Claude Bridge panel** (Window > Extensions > Claude Bridge) runs inside Premiere or After Effects and executes those scripts. It only listens on 127.0.0.1, and only answers calls carrying the token in `~/.claude-adobe-bridge/token`.
+- **The Premiere Bridge panel** (Window > Extensions > Premiere Bridge) runs inside Premiere or After Effects and executes those scripts. It only listens on 127.0.0.1, and only answers calls carrying the token in `~/.claude-adobe-bridge/token`.
 - **Everything stays on your Mac.** The bridge itself needs no internet. Claude does: it is the one deciding which tools to call.
 - **ffmpeg** (optional, `brew install ffmpeg`) cuts stills and WAVs out of renders and draws title cards.
 
@@ -42,7 +42,7 @@ Puts back the most recent backup. `./install.sh --list-backups` lists them, and 
 
 **After installing:**
 - **Claude:** sessions that are already running keep the old server. Restart Claude Code (or start a new session) to get the new tools.
-- **Panel:** the panel that's open keeps running the old version until you reopen it (Window > Extensions > Claude Bridge) or restart Premiere. The v2 tools work with the old panel too; reopening adds the "Claude is editing" line and the Cancel button.
+- **Panel:** the panel that's open keeps running the old version until you reopen it (Window > Extensions > Premiere Bridge) or restart Premiere. The v2 tools work with the old panel too; reopening adds the "Claude is editing" line and the Cancel button.
 
 `adobe_status` shows the server version, whether the v2 tools loaded, the panel version, ffmpeg, and whether proxies are on.
 
@@ -73,6 +73,7 @@ Every v2 tool accepts a time in any of these forms:
 - **Snapshots.** Multi-step edits (ripple delete, insert, move, speed, insert-placement) first save a copy of the sequence in the **Claude snapshots** bin, named like `Main edit - before ripple delete 14:02:11`. Pass `snapshot: false` to skip it.
 - **Claude's sequences are Magenta.** A copy in Premiere keeps the original's colour label, so a snapshot would look exactly like the timeline you're working on. Every sequence the bridge makes (snapshots, bleep copies, temporary render sequences, `premiere_build_sequence`) gets colour label 11, Magenta.
 - **Two projects open.** `app.project` is whichever project Premiere has in front, which may not be the one you're editing. The v2 tools work in the project that holds `sequence_id`, found by path among the open projects. Without a `sequence_id` they use the project in front, unless you pass `project` (the .prproj path; `adobe_status` lists the open ones).
+- **Saving and closing hit the right project.** Premiere's `save()` saves the project in front, whichever project it is called on. Every v2 step that saves or closes a project (the caption and graphic edits) first brings that project to the front and checks, in the same call, that it is in front. Otherwise it refuses without saving anything. It also checks that no other project was closed, and puts the project that was in front back afterwards.
 - **No automatic undo.** On Premiere 27 some script changes never reach the undo stack (a clip's enabled state), and one `undo()` can step back two actions. Undoing automatically could therefore revert your own last edit, so the bridge never does it. Edits check everything they can before changing anything. If one still fails partway, the error lists what was already done and names the snapshot.
 - **Errors say where.** A script error gives the file, the line number and the line of code, plus what had already happened.
 - **Claude is editing.** While Claude edits or runs a job, the panel shows "Claude is editing: …" with a progress bar and a **Cancel** button.
@@ -291,10 +292,42 @@ Names follow the file: the bin item, and its clips in every sequence, that are s
 #### premiere_title_card
 A title or lower third as a transparent PNG, in any installed font (drawn by ffmpeg), placed on a video track.
 - **Where it's saved:** in `Claude Bridge/titles` next to the project, with a versioned name.
-- **Why a PNG:** this is the workaround for editing Essential Graphics text, which scripts can't do reliably.
+- **When to use it:** for a flattened picture. For text the editor can change later in Premiere, use `premiere_add_text_graphics`.
 ```json
 { "text": "Jane Doe\nProducer", "font": "Helvetica Neue", "position": "lower_third", "box": "black@0.5", "at": 30, "duration": 4, "track": "V3" }
 ```
+
+### Text graphics
+
+Premiere's scripting can't read or write the text of a graphic (Type tool text, Essential Graphics text layers; `Source Text` reads back as one garbage character), so these tools work on the saved `.prproj`, the same way the caption tools do. The results are normal Premiere graphics: the editor can select them and keep editing in the Essential Graphics panel or with the Type tool.
+
+#### premiere_read_graphics
+Lists the text graphics on a sequence: number, track, in/out timecode, and per text layer the words, font, size, colour (`<word>#FDDA3A` for single coloured words), outline, alignment, position in pixels, and scale, rotation or opacity when they aren't the default. Graphics placed from a template show `from_template`. A font this Mac doesn't have is flagged.
+- **Source:** the saved project file, so anything typed since the last save isn't in it.
+- **Filters:** `track`, `contains`, `start`/`end`, `limit`. Without a sequence it lists the sequences that have text graphics.
+- **Not listed:** After Effects templates (`.mogrt` made in After Effects); their text is in Graphic Parameters.
+
+#### premiere_edit_graphics
+Changes existing text graphics: words (`\n` for a new line), colour (the whole layer, or single words with `highlight` or `runs`), font, size, outline and position. Timing, animation and everything else stay as they were.
+- **Which graphics:** by number from `premiere_read_graphics` with `was` (the current text; a mismatch is refused), by `at` time and `track`, `find`/`replace` across the sequence, or `all: true` with a style. `layer` picks the text layer when a graphic has more than one.
+- **Open projects:** the edit is planned and checked against the saved file before anything is closed. Then the project is saved, closed, patched and reopened, only with `reopen: true` (the editor loses undo history and waits a few seconds).
+- **Safety:** a backup goes to `Claude Bridge/graphic backups` first. Each new text record is rebuilt and checked on its own. The new file is re-read, and every graphic in every sequence is compared with the plan before it replaces the original. Shared text records (Premiere stores identical ones once) are handed over so that other graphics and captions keep theirs. `dry_run: true` does all of that except the write.
+- **Refused, with the reason:** animated (keyframed) text or position; a graphic with several text layers when `layer` isn't given; empty text.
+```json
+{ "sequence_id": "Main cut", "edits": [ { "graphic": 2, "was": "Your Title Here", "text": "Day one\nin the studio" }, { "graphic": 2, "highlight": { "words": "studio", "fill": "#FDDA3A" } }, { "find": "Studio", "replace": "studio" }, { "graphic": 4, "position": [960, 900] } ], "reopen": true }
+```
+
+#### premiere_add_text_graphics
+Adds new text as real graphics (not pictures), up to 20 per call. Each is placed from a template made in Premiere, then given its words and look.
+- **Template:** Premiere's own Basic Title by default, or `mogrt`: a `.mogrt` exported from Premiere (for example a house headline style). Templates made in After Effects and templates with audio are refused.
+- **Look:** `like: { "graphic": n }` copies an existing graphic's font, size, colours, outline and position. Any of `fill`, `font`, `size`, `stroke`, `stroke_width`, `position`, `highlight` and `runs` set or override it.
+- **Room on the track:** Premiere places a template at its own length (Basic Title: about 4.9 s) before it can be trimmed. So the track must be free from the start to whichever is later, the end or the template's length. Everything is checked before the first one is placed. If a placement fails, the ones already placed are removed again.
+- **Open project needed:** placing is live, then the tool saves, closes, writes the text, checks the file and reopens it (`reopen: true`). `dry_run: true` checks text, fonts and room without placing anything.
+```json
+{ "sequence_id": "Main cut", "graphics": [ { "track": "V4", "start": 12, "duration": 3, "text": "Real editable\nheadline", "font": "Helvetica-Bold", "size": 120, "fill": "#FDDA3A", "stroke": "#000000", "stroke_width": 8, "position": [960, 300] }, { "track": "V5", "start": 20, "end": 23, "text": "Same look as graphic 1", "like": { "graphic": 1 } } ], "reopen": true }
+```
+
+- **How it works:** a graphic's text layer is an `AE.ADBE Text` component. Its Source Text parameter holds the same kind of binary record as a caption (runs of text with their own style, plus the font list). Position is a separate parameter, stored as a fraction of the frame. An edit rebuilds the record, writes it under a new `BinaryHash`, and sets the layer's name to the new words, as Premiere does.
 
 ### Captions and bleeps
 
@@ -357,7 +390,7 @@ Changes existing captions: words, text colour (the whole caption or single words
 | Can't | Workaround |
 |---|---|
 | Enhance Speech / Enhance Audio | Select the dialogue clips and click Enhance in the Essential Sound panel |
-| Edit Essential Graphics text reliably | `premiere_title_card` (PNG in any font) |
+| Read or change graphic text (Type tool, Essential Graphics) | `premiere_read_graphics` / `premiere_edit_graphics` / `premiere_add_text_graphics` work on the saved project file |
 | Style captions while building them | Save a Track Style once in the Properties panel and apply it to each new caption track; afterwards `premiere_edit_captions` changes font, size, outline and colours on the saved project |
 | Delete a caption track | Delete or hide the old one by hand after making a new version |
 | Read or change caption words | `premiere_read_captions` / `premiere_edit_captions` work on the saved project file |
@@ -389,6 +422,8 @@ Each one was found or confirmed on Premiere Pro 27 with the scratch test below.
 - **Audio-only files:** a .wav clip's Out point reads one frame short of its length on the timeline.
 - **Volume level:** a clip's Volume > Level is linear gain with 15 dB of headroom: `10^((dB − 15) / 20)`, so 0 dB is 0.1778, +15 dB is 1 and 0 is silence.
 - **Keyframe times:** keyframes on any effect are in the clip's source (media) time, not time from the clip's start.
+- **Saving a project in the background:** `project.save()` saves the project in front, not the one it is called on, and the called-on project then comes to the front. `app.openDocument(path)` on a project that is already open only brings it to the front.
+- **Placing a template:** `sequence.importMGT(path, ticks, videoTrack, audioTrack)` overwrites whatever is on the track for the template's own length, then the clip's `end` can be set to trim it. `isMGT()` stays true for such a clip whatever is in the project file.
 
 ## UXP (Premiere's newer plugin API)
 
@@ -407,12 +442,13 @@ It also has gaps:
 ## Testing
 
 ```bash
-node --test test/unit.test.mjs test/jsx-mock.test.mjs
+node --test test/unit.test.mjs test/jsx-mock.test.mjs test/graphic-text.test.mjs
 ```
 
 No Premiere needed.
 - **unit.test.mjs:** timecode, transcripts, caption cues and bleep ranges.
-- **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept) and the keyframe fades (key times and levels).
+- **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept), the keyframe fades (key times and levels), placing text graphics, and that saving and closing for an edit reach only the project being edited.
+- **graphic-text.test.mjs:** reading and editing text graphics on a made-up project: words, line breaks, colours, outline, position, shared records, find/replace, refusals, new graphics from a template, and the checks that catch a lost or moved graphic.
 
 ```bash
 node test/v1-compat.mjs <old server.mjs> server.mjs
@@ -434,6 +470,12 @@ End to end, inside Premiere, on a **scratch project only**.
 - **What it does:** copies Premiere's blank template project, opens it next to whatever is open, runs every tool, and checks renders frame by frame (frame numbers are encoded in the test media).
 - **Safety:** before every step it stops if the active project isn't the scratch project.
 - **Setup:** the scratch folder needs `media/` (test clips) and `transcripts/`.
+
+```bash
+node test/scratch-graphics.mjs "<scratch .prproj>" <sequence id> [--frame]
+```
+
+The text graphic tools, inside Premiere, on a scratch project only (its file name must contain "scratch", "test" or "delete me"). The sequence needs one Basic Title on V1 and empty V2 and V3. It opens the project next to whatever is open, adds, reads and edits graphics, has Premiere save and re-reads, and with `--frame` exports one frame to look at. After every step it checks that every other open project is still open and unsaved, and stops if not.
 
 ## Files
 

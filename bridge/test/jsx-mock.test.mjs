@@ -469,3 +469,142 @@ test("replace media: a relinked item and its clips named after the old file take
   assert.equal(pi.name, "R5_a.mov");
   assert.equal(a.name, "R5_a.mov");
 });
+
+// importMGT as Premiere 27 does it: overwrites the track for the template's own length, then the clip can be trimmed.
+function withImportMGT(w, natural, { failOn = -1 } = {}) {
+  let calls = 0;
+  w.seq.importMGT = (file, ticks, vi, ai) => {
+    if (calls++ === failOn) throw new Error("mock: import failed");
+    const t = w.seq._v[vi], s = Number(ticks), e = s + natural;
+    for (const c of t._clips.slice()) {
+      if (c._s >= s && c._e <= e) t._clips.splice(t._clips.indexOf(c), 1);
+      else if (c._s < s && c._e > s) c._e = s;
+      else if (c._s < e && c._e > e) c._s = e;
+    }
+    const c = { name: "Graphic", nodeId: "mgt" + calls, _s: s, _e: e, _t: t, isMGT: () => true,
+      get start() { return T(c._s); }, get end() { return T(c._e); }, set end(x) { c._e = x._t; },
+      remove: () => { t._clips.splice(t._clips.indexOf(c), 1); } };
+    t._clips.push(c);
+    t._clips.sort((a, b) => a._s - b._s);
+    return c;
+  };
+}
+
+test("add graphics: placed and trimmed on free room; refused when the template's own length would overwrite a clip", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video");
+  w.clip(w.seq, v2, "png", F(100), F(200), 0, "/m/t.png", null, "Video");
+  withImportMGT(w, F(118));
+  const items = [{ track: "V1", start: F(10), end: F(58) }, { track: "V1", start: F(60), end: F(90) }];
+  const r = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.result.placed.map((p) => [p.track, p.start / FT, p.end / FT]), [["V1", 10, 58], ["V1", 60, 90]]);
+  assert.deepEqual(layout(v1).map((x) => [x[0], x[1]]), [[10, 58], [60, 90]]);
+  // [40, 60) on V2 is free, but the template lands as 40-159 first and would cut into "png" at 100
+  const before = layout(v2);
+  const bad = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V2", start: F(40), end: F(60) }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /needs V2 free .*'png' is there.*Nothing was placed/);
+  assert.deepEqual(layout(v2), before);
+  // check_only places nothing
+  const chk = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), check_only: true, items: [{ track: "V2", start: F(300), end: F(320) }] });
+  assert.equal(chk.ok, true);
+  assert.equal(v2._clips.length, 1);
+  // items are placed in time order, so a later one never lands on an earlier one's untrimmed length...
+  const order = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V2", start: F(300), end: F(310) }, { track: "V2", start: F(250), end: F(260) }] });
+  assert.equal(order.ok, true, JSON.stringify(order));
+  assert.deepEqual(layout(v2).map((x) => [x[0], x[1]]), [[100, 200], [250, 260], [300, 310]]);
+  // ...but items that overlap each other are refused
+  const clash = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V2", start: F(500), end: F(510) }, { track: "V2", start: F(505), end: F(520) }] });
+  assert.equal(clash.ok, false);
+  assert.match(clash.error, /new graphic/);
+});
+
+test("add graphics: if a later placement fails, the ones already placed are taken back; remove takes back by start and name", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video");
+  w.track(w.seq, "video");
+  withImportMGT(w, F(118), { failOn: 1 });
+  const r = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V1", start: F(0), end: F(24) }, { track: "V2", start: F(0), end: F(24) }] });
+  assert.equal(r.ok, false);
+  assert.equal(v1._clips.length, 0);
+  withImportMGT(w, F(118));
+  const ok2 = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V1", start: F(0), end: F(24) }] });
+  assert.equal(ok2.ok, true);
+  w.clip(w.seq, v1, "keep me", F(30), F(40), 0, "/m/a.mov", null, "Video");
+  const rm = w.call("v2_remove_graphics", { sequence_id: w.seq.sequenceID, items: ok2.result.placed });
+  assert.equal(rm.result.removed, 1);
+  assert.deepEqual(v1._clips.map((c) => c.name), ["keep me"]);
+  // a locked track is refused before anything happens
+  v1._locked = true;
+  const locked = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, mogrt: "/t.mogrt", natural: F(119), items: [{ track: "V1", start: F(100), end: F(124) }] });
+  assert.equal(locked.ok, false);
+  assert.match(locked.error, /locked/);
+});
+
+// Premiere 27's save() and closeDocument() act on the project in FRONT, whichever Project object they are called on
+// (seen live: closing a project in the background saved and closed the editor's own project instead). This stand-in
+// does the same, so the close / reopen steps must bring their project to the front and check before acting.
+function projectsWorld(paths) {
+  let open = [];
+  const log = [];
+  const mk = (p) => {
+    const proj = {
+      path: p, name: path.basename(p), activeSequence: null, sequences: coll([], "numSequences"),
+      save() { log.push("save " + open[0].name); return true; },
+      closeDocument(saveFirst) { const f = open[0]; if (saveFirst) log.push("save " + f.name); log.push("close " + f.name); open = open.filter((x) => x !== f); return true; },
+      openSequence() { return true; }
+    };
+    return proj;
+  };
+  const app = {
+    get project() { return open[0] || null; },
+    get projects() { return coll(open, "numProjects"); },
+    // opening a project that is already open only brings it to the front
+    openDocument(p) { const x = open.find((o) => o.path === p) || mk(p); open = [x, ...open.filter((o) => o !== x)]; log.push("front " + x.name); return true; },
+    newProject(p) { return app.openDocument(p); },
+    enableQE() {}, version: "mock"
+  };
+  paths.slice().reverse().forEach((p) => app.openDocument(p));
+  log.length = 0;
+  const ctx = { __claudeBridge: { stringify: (x) => JSON.stringify(x) }, app, qe: {}, Time, $: { stack: "" }, File: function () { return { exists: true }; } };
+  vm.createContext(ctx);
+  vm.runInContext(SRC, ctx);
+  return { app, log, front: () => app.project && app.project.name, open: () => open.map((o) => o.name), call: (name, args) => JSON.parse(ctx.__claudeBridge.v2.call(name, args)) };
+}
+
+test("close for editing: a project in the background is brought to the front, saved and closed; the one in front is untouched and comes back to the front", () => {
+  const w = projectsWorld(["/work/editor.prproj", "/tmp/scratch.prproj"]);
+  assert.equal(w.front(), "editor.prproj");
+  const c = w.call("v2_project_close", { path: "/tmp/scratch.prproj", holder: "/h/holder.prproj" });
+  assert.equal(c.ok, true, JSON.stringify(c));
+  assert.deepEqual(w.open(), ["editor.prproj"]);
+  assert.ok(!w.log.some((l) => /editor/.test(l) && /save|close/.test(l)), w.log.join("; "));
+  assert.equal(c.result.holder, false);
+  assert.equal(c.result.front, "/work/editor.prproj");
+  const o = w.call("v2_project_open", { path: "/tmp/scratch.prproj", holder: null, front: c.result.front });
+  assert.equal(o.ok, true, JSON.stringify(o));
+  assert.deepEqual(w.open(), ["editor.prproj", "scratch.prproj"], "the editor's project is in front again");
+});
+
+test("close for editing: the only open project goes via the holder, and reopening closes the holder, not the project", () => {
+  const w = projectsWorld(["/tmp/scratch.prproj"]);
+  const c = w.call("v2_project_close", { path: "/tmp/scratch.prproj", holder: "/h/holder.prproj" });
+  assert.equal(c.ok, true, JSON.stringify(c));
+  assert.equal(c.result.holder, true);
+  assert.deepEqual(w.open(), ["holder.prproj"]);
+  const o = w.call("v2_project_open", { path: "/tmp/scratch.prproj", holder: "/h/holder.prproj", front: c.result.front });
+  assert.equal(o.ok, true, JSON.stringify(o));
+  assert.equal(o.result.holder_closed, true);
+  assert.deepEqual(w.open(), ["scratch.prproj"]);
+});
+
+test("close for editing: refuses, saving nothing, when the project can't be brought to the front", () => {
+  const w = projectsWorld(["/work/editor.prproj", "/tmp/scratch.prproj"]);
+  w.app.openDocument = () => true; // Premiere ignores the request
+  const c = w.call("v2_project_close", { path: "/tmp/scratch.prproj" });
+  assert.equal(c.ok, false);
+  assert.match(c.error, /Couldn't bring scratch\.prproj to the front.*editor\.prproj is in front.*nothing was saved or closed/);
+  assert.deepEqual(w.log, []);
+  assert.deepEqual(w.open(), ["editor.prproj", "scratch.prproj"]);
+});

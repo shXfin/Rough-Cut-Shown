@@ -1,5 +1,5 @@
 /*
- * Claude Bridge v2: Premiere Pro helpers.
+ * Premiere Bridge v2: Premiere Pro helpers.
  * Loaded on demand by the v2 MCP server ($.evalFile) on top of the panel's bridge.jsx, so it works with
  * any panel version. ExtendScript is ES3: no let/const/arrow functions, JSON, Array map/forEach/indexOf,
  * trailing commas, or String trim. Never name a variable `ok` (reserved in Premiere's eval).
@@ -11,7 +11,7 @@
 function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
 (function (B) {
-    if (!B) { throw new Error("Claude Bridge core (bridge.jsx) is not loaded."); }
+    if (!B) { throw new Error("Premiere Bridge core (bridge.jsx) is not loaded."); }
 
     var V = { version: "2.0.0", build: null, fns: {}, keyBase: null, moveForm: null, proj: null };
     var F = V.fns;
@@ -2220,13 +2220,50 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return { created: true, item: item.name, nodeId: String(item.nodeId) };
     };
 
+    // Premiere's save() and closeDocument() act on the project in FRONT, whichever Project object they are called
+    // on (Premiere 27: closing a project in the background saved and closed the one in front instead). So every
+    // save or close here first brings its project to the front and checks, in the same call, that it is.
+    function frontProject(path) {
+        var p = projectByPath(path);
+        if (!p) { return null; }
+        // openDocument on a project that is already open only brings it to the front
+        if (!app.project || !sameProject(app.project, p)) { app.openDocument(p.path, true, true, true); }
+        if (!app.project || !sameProject(app.project, p)) {
+            fail("Couldn't bring " + p.name + " to the front in Premiere (" + (app.project ? app.project.name : "no project") + " is in front), so nothing was saved or closed. Click its tab or window and try again.");
+        }
+        return app.project;
+    }
+
+    function openPaths() {
+        var ps = openProjects(), out = [];
+        for (var i = 0; i < ps.length; i++) { out.push(String(ps[i].path)); }
+        return out;
+    }
+
+    // Projects in `before` (paths) that are no longer open, apart from `except`.
+    function lostProjects(before, except) {
+        var out = [];
+        for (var i = 0; i < before.length; i++) {
+            if (normPath(before[i]) !== normPath(except) && !projectByPath(before[i])) { out.push(before[i]); }
+        }
+        return out;
+    }
+
+    function saveProject(path) {
+        var p = frontProject(path);
+        if (!p) { fail(path + " isn't open in Premiere, so it wasn't saved."); }
+        p.save();
+        return p;
+    }
+
     // Caption words live only in the .prproj (no scripting API reads or changes them), so the server edits the file
     // while the project is closed: save + close here, patch on disk, then reopen where the editor was.
     F.v2_project_close = function (a) {
         var p = projectByPath(a.path);
         if (!p) { return { open: false }; }
-        var seq = null;
+        var seq = null, front = null, before;
         try { if (p.activeSequence) { seq = String(p.activeSequence.sequenceID); } } catch (e) {}
+        try { if (app.project && !sameProject(app.project, p)) { front = String(app.project.path); } } catch (e1) {}
         // Premiere unloads every panel (this bridge too) when no project is open, so if this is the only one, open a
         // small empty holder project first; v2_project_open closes it again.
         var holder = false;
@@ -2234,13 +2271,15 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             if (new File(a.holder).exists) { app.openDocument(a.holder, true, true, true); } else { app.newProject(a.holder); }
             if (!projectByPath(a.holder)) { fail("Couldn't open the holder project that keeps the bridge running while " + p.name + " is closed. Nothing was changed."); }
             holder = true;
-            p = projectByPath(a.path);
         }
-        p.save();
+        before = openPaths();
+        p = saveProject(a.path);
         // saveFirst = 1 as well, so nothing unsaved can be lost even if the save above didn't take
         var r = p.closeDocument(1, 0);
+        var lost = lostProjects(before, a.path);
+        if (lost.length) { fail("Premiere closed " + lost.join(", ") + " as well (it saves before closing, so nothing is lost). Reopen it with File > Open Recent. " + a.path + (projectByPath(a.path) ? " is still open" : " was closed") + "; nothing was edited."); }
         if (projectByPath(a.path)) { fail("Premiere didn't close " + a.path + " (closeDocument returned " + r + "). Nothing was changed."); }
-        return { open: true, closed: true, active_sequence: seq, holder: holder };
+        return { open: true, closed: true, active_sequence: seq, holder: holder, front: front };
     };
 
     F.v2_project_open = function (a) {
@@ -2253,8 +2292,87 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         var opened = null;
         if (a.sequence_id) { try { p.openSequence(a.sequence_id); opened = a.sequence_id; } catch (e) {} }
         var holderClosed = false;
-        if (a.holder) { var h = projectByPath(a.holder); if (h) { try { h.closeDocument(0, 0); holderClosed = true; } catch (e2) {} } }
+        if (a.holder && projectByPath(a.holder)) {
+            var before = openPaths();
+            try { var h = frontProject(a.holder); h.closeDocument(0, 0); holderClosed = !projectByPath(a.holder); } catch (e2) {}
+            if (lostProjects(before, a.holder).length) { fail("Premiere closed " + lostProjects(before, a.holder).join(", ") + " while closing the holder project. Reopen it with File > Open Recent."); }
+        }
+        // put back the project that was in front before the edit (openDocument only brings an open project forward)
+        if (a.front && projectByPath(a.front) && !sameProject(app.project, projectByPath(a.front))) { try { app.openDocument(projectByPath(a.front).path, true, true, true); } catch (e3) {} }
         return { open: true, name: p.name, sequence_opened: opened, holder_closed: holderClosed };
+    };
+
+    // Text graphics: place a Premiere-made .mogrt (by default Premiere's own Basic Title) once per item and trim it
+    // to the item's length; the server then writes the words and look into the project file. importMGT overwrites
+    // whatever is on the track for the template's own length (a.natural ticks) before the trim, so each item needs
+    // its track free from start to the later of its end and start + natural. Everything is checked before the
+    // first clip is placed, and if any placement fails the ones already placed are removed again.
+    F.v2_add_graphics = function (a) {
+        var seq = getSeq(a.sequence_id);
+        var items = a.items || [], plan = [], busy = {}, i, k;
+        if (!items.length) { fail("Nothing to place."); }
+        for (i = 0; i < items.length; i++) {
+            var it = items[i], t = getTrack(seq, it.track), locked = false;
+            if (t.kind !== "video") { fail(it.track + " isn't a video track."); }
+            try { locked = !!t.track.isLocked(); } catch (e) {}
+            if (locked) { fail(label("video", t.index) + " is locked in '" + seq.name + "'."); }
+            if (!(it.end > it.start) || it.start < 0) { fail("Graphic " + (i + 1) + ": its end must come after its start."); }
+            if (!busy[t.index]) {
+                busy[t.index] = [];
+                var cl = t.track.clips;
+                for (k = 0; k < cl.numItems; k++) { busy[t.index].push({ s: tk(cl[k].start), e: tk(cl[k].end), name: String(cl[k].name) }); }
+            }
+            plan.push({ n: i, t: t, start: it.start, end: it.end });
+        }
+        plan.sort(function (x, y) { return x.start - y.start; });
+        for (i = 0; i < plan.length; i++) {
+            var P = plan[i], room = Math.max(P.end, P.start + num(a.natural, 0)), b = busy[P.t.index];
+            for (k = 0; k < b.length; k++) {
+                if (b[k].s < room && b[k].e > P.start) {
+                    fail("Graphic " + (P.n + 1) + " needs " + label("video", P.t.index) + " free from " + secs(P.start) + " s to " + secs(room) + " s" +
+                        (room > P.end ? " (Premiere places the template at its own length, " + secs(a.natural) + " s, before trimming it)" : "") +
+                        ", but '" + b[k].name + "' is there (" + secs(b[k].s) + " s to " + secs(b[k].e) + " s). Use an empty track or another time. Nothing was placed.");
+                }
+            }
+            b.push({ s: P.start, e: P.end, name: "new graphic " + (P.n + 1) });
+        }
+        if (a.check_only) { return { checked: plan.length }; }
+        var made = [], placed = [];
+        try {
+            for (i = 0; i < plan.length; i++) {
+                var Q = plan[i], before = newClipIds(seq);
+                seq.importMGT(a.mogrt, tstr(Q.start), Q.t.index, 0);
+                var fresh = clipsNotIn(seq, before), got = null;
+                for (k = 0; k < fresh.length; k++) {
+                    if (fresh[k].kind === "video" && fresh[k].ti === Q.t.index && !got) { got = fresh[k].clip; made.push(got); }
+                    else { try { fresh[k].clip.remove(false, false); } catch (e2) {} }
+                }
+                if (!got) { fail("Premiere didn't place graphic " + (Q.n + 1) + " from " + a.mogrt + "."); }
+                if (absf(tk(got.start) - Q.start) > TPS / 200) { fail("Graphic " + (Q.n + 1) + " landed at " + secs(tk(got.start)) + " s instead of " + secs(Q.start) + " s."); }
+                if (tk(got.end) !== Q.end) { got.end = mkTime(Q.end); }
+                if (absf(tk(got.end) - Q.end) > TPS / 200) { fail("Couldn't trim graphic " + (Q.n + 1) + " to end at " + secs(Q.end) + " s (it ends at " + secs(tk(got.end)) + " s)."); }
+                placed.push({ n: Q.n, track: label("video", Q.t.index), start: tk(got.start), end: tk(got.end), name: String(got.name) });
+            }
+        } catch (e3) {
+            for (k = 0; k < made.length; k++) { try { made[k].remove(false, false); } catch (e4) {} }
+            throw e3;
+        }
+        did("placed " + placed.length + " text graphic(s) in '" + seq.name + "'");
+        return { placed: placed };
+    };
+
+    // Take back graphics placed by v2_add_graphics after a later step failed: only clips that start at the given
+    // time on the given track and still carry the template's name.
+    F.v2_remove_graphics = function (a) {
+        var seq = getSeq(a.sequence_id), removed = 0, i, k;
+        for (i = 0; i < a.items.length; i++) {
+            var t = getTrack(seq, a.items[i].track), cl = t.track.clips;
+            for (k = cl.numItems - 1; k >= 0; k--) {
+                if (tk(cl[k].start) === a.items[i].start && String(cl[k].name) === a.items[i].name) { cl[k].remove(false, false); removed++; break; }
+            }
+        }
+        if (a.save && removed) { saveProject(project().path); }
+        return { removed: removed };
     };
 
     // Place pieces of one audio file (e.g. a bleep tone) at sequence times on one audio track.

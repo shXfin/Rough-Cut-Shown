@@ -31,7 +31,7 @@ It sets up three things:
 - **Take Finder** (`panel-takefinder/`): the Premiere panel for swapping takes.
 - **Debug mode** for unsigned panels (CSXS 9 to 12).
 
-Then add the bridge to Claude Code with the command the script prints, restart Premiere, and open Window > Extensions > Claude Bridge and Take Finder.
+Then add the bridge to Claude Code with the command the script prints, restart Premiere, and open Window > Extensions > Premiere Bridge and Take Finder.
 
 `./install.sh --bridge-only` upgrades only the bridge, and `./install.sh --rollback` puts back the previous install (every install is backed up first). What each bridge tool does, with examples, is in [bridge/README.md](bridge/README.md).
 

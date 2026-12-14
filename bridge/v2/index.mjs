@@ -14,6 +14,7 @@ import * as media from "./tools/media.mjs";
 import * as captions from "./tools/captions.mjs";
 import * as audio from "./tools/audio.mjs";
 import * as captionText from "./tools/caption-text.mjs";
+import * as graphicText from "./tools/graphic-text.mjs";
 
 export const V2_VERSION = "2.0.0";
 let ctxRef = null;
@@ -52,7 +53,7 @@ export function register(ctx) {
   const S = schemas(ctx.z);
   const def = (name, description, shape, handler) => ctx.tool(name, description, shape, wrap(ctx, handler));
   const c = { ...ctx, S };
-  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions, captionText]) mod.register(def, c);
+  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions, captionText, graphicText]) mod.register(def, c);
 }
 
 /** Extra fields for adobe_status. */
@@ -72,7 +73,7 @@ export async function statusInfo() {
     try {
       const d = await ctxRef.request("ppro", "GET", "/ping", null, 4000);
       info.premierePanel = d.bridgeVersion;
-      if (String(d.bridgeVersion).startsWith("1.")) info.panelNote = "Panel 1.x: all tools work; reopen the Claude Bridge panel (or restart Premiere) for the v2 status line and Cancel button.";
+      if (String(d.bridgeVersion).startsWith("1.")) info.panelNote = "Panel 1.x: all tools work; reopen the Premiere Bridge panel (or restart Premiere) for the v2 status line and Cancel button.";
       const v = await P.call("v2_info", {}, { timeoutMs: 8000 });
       info.proxiesOn = v.proxiesEnabled;
       info.openProjects = v.openProjects;

@@ -1,5 +1,5 @@
 /*
- * Claude Bridge panel: a localhost-only HTTP server inside Premiere Pro / After Effects.
+ * Premiere Bridge panel: a localhost-only HTTP server inside Premiere Pro / After Effects.
  * The Claude MCP server sends ExtendScript here; the panel runs it in the host app.
  *
  * Security: binds to 127.0.0.1 only, requires the secret token from ~/.claude-adobe-bridge/token,

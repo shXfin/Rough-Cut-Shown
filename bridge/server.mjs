@@ -36568,7 +36568,7 @@ function readToken() {
 function notReachable(host) {
   const h = HOSTS[host];
   return new BridgeError(
-    `${h.label} isn't reachable. Make sure ${h.label} is open and the Claude Bridge panel is running (Window \u2192 Extensions \u2192 Claude Bridge). If the panel isn't listed, re-run install.sh and restart ${h.label}.`
+    `${h.label} isn't reachable. Make sure ${h.label} is open and the Premiere Bridge panel is running (Window \u2192 Extensions \u2192 Premiere Bridge). If the panel isn't listed, re-run install.sh and restart ${h.label}.`
   );
 }
 async function request(host, method, route, body, timeoutMs = 6e4) {

@@ -1,5 +1,5 @@
 /*
- * Claude Bridge — Premiere Pro helpers. Requires bridge.jsx to be loaded first.
+ * Premiere Bridge — Premiere Pro helpers. Requires bridge.jsx to be loaded first.
  * Times exchanged with Claude are always in seconds.
  */
 (function (B) {

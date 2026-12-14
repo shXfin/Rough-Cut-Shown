@@ -2,6 +2,18 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-14
+
+### Added
+- Bridge: `premiere_read_graphics`, `premiere_edit_graphics` and `premiere_add_text_graphics` read, change and add Premiere text graphics (Type tool text, Essential Graphics text layers) as real graphics the editor can keep editing in Premiere, instead of PNG titles. Read lists each graphic's words, font, size, colours (per word when mixed), outline, alignment and position. Edit changes words (with line breaks), find/replace, colour of the whole layer or single words, font, size, outline and position. Add places Premiere's own Basic Title (or a `.mogrt` made in Premiere) and gives it words and a look, set directly or copied from an existing graphic with `like`. Premiere's scripting can't reach graphic text, so like the caption tools these work on the saved `.prproj`: dry run first, a check against the saved file before anything is closed, a backup, a full re-read of every graphic and caption before the file is replaced, and save, close and reopen only with `reopen: true`. Fonts this Mac doesn't have are flagged. `premiere_title_card` still makes PNG titles. Checked in Premiere 27 on a scratch project: two new graphics (one styled, one copying another's look), a single red word, a find/replace and a moved graphic all showed as written in a rendered frame, and read back the same after Premiere's own save.
+
+### Fixed
+- Bridge: saving and closing for a caption or graphic edit could hit the wrong project when two projects were open and the edited one wasn't in front. In Premiere 27, `save()` saves the project in front, whichever project it is called on. In a test, the project in front was saved and closed instead of the edited one (it was saved first, so nothing was lost). Every save and close now brings its project to the front and checks it first, refuses without saving if it can't, checks that no other project was closed, and puts the project that was in front back afterwards. `premiere_edit_captions` had the same step.
+- Bridge: when the closing step refuses, the error now says why, instead of "Premiere stopped answering".
+
+### Changed
+- Bridge: the panel is called "Premiere Bridge" (Window > Extensions > Premiere Bridge) instead of "Claude Bridge". The folder names next to projects (`Claude Bridge/...`) stay the same.
+
 ## 2026-12-10
 
 ### Changed
