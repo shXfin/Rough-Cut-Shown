@@ -38,6 +38,7 @@ On a project that already has a work folder, read its `STATUS.md` first and keep
 | Re-time words | `tools/align.py` | WhisperX forced alignment for Whisper output only; Whisper's word ends are ~80 ms early |
 | Sync | `tools/textsync.py` | Sync cameras to the recorder by matching spoken words (waveform sync can fail when cameras run long) |
 | Find takes | `tools/scrub.py` | Every take of every script line, using the slate to tell setups apart |
+| Check takes (optional) | `tools/take_check.py` | GPT-6.3 Astra, through your Codex sign-in, listens to every take (with the sound just before it) and flags any it hears as a flub, part, rehearsal, line feed or not the line when the transcript says otherwise: "FLUB?" on the scrub label. Changes nothing else |
 | Pick | `tools/pick.py` | Best take per line, keeping a running moment in one take |
 | Listen (optional) | `tools/listen.py` | GPT-6.3 Astra, through your Codex sign-in, listens to every take: a short note, a score and every problem it hears with its time (another voice, noise, bumps, stumbles, distortion, reworded lines), plus its two best options per line. The scrub labels and markers show them. It never changes the picks. Sends the takes' audio to OpenAI; `SHOWN_LISTEN_OFF=1` turns it off |
 | AI voice | `tools/fo_voice.py`, `tools/voice_takes.py` | Replace placeholder reads with the rendered AI-character voice files |
@@ -58,7 +59,7 @@ It sets up three things:
 
 Then add the bridge to Claude Code with the command the script prints, restart Premiere, and open Window > Extensions > Premiere Bridge and Take Finder. Run `tools/check_setup.sh` to see anything still missing, with its fix.
 
-Optional: the **ChatGPT app, signed in** with the editor's own account, for the listening pass (`tools/listen.py`, GPT-6.3 Astra through Codex). Nothing else needs it: without it the scrub builds as usual with no Astra notes, and Claude does Codex's jobs (see the rules).
+Optional: the **ChatGPT app, signed in** with the editor's own account, for Astra's take check and listening pass (`tools/take_check.py`, `tools/listen.py`, GPT-6.3 Astra through Codex). Nothing else needs it: without it the scrub builds as usual with no Astra flags or notes, and Claude does Codex's jobs (see the rules).
 
 Shared editor feedback (`tools/editor_memory.py`) is kept per Mac, outside the repo, and never goes to GitHub.
 

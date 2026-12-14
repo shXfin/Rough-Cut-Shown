@@ -67,7 +67,7 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 5. Footage goes on the fastest drive plugged straight into the Mac (not through a hub), never the internal disk.
 6. Optional:
    - `tools/setup_cohere.sh <folder on a fast drive>`: the better local transcription engine.
-   - The ChatGPT app, signed in with the editor's own account: the listening pass (step 8).
+   - The ChatGPT app, signed in with the editor's own account: Astra's take check (step 6) and listening pass (step 8).
    - The DNSMOS speech-quality model at `~/.shown/dnsmos/sig_bak_ovr.onnx`, plus `"$PY" -m pip install onnxruntime`:
      the audio check in step 11.
 
@@ -144,7 +144,13 @@ Then:
    `work/takes.json`.
 2. `stumble.py work`: stumbles no word covers, the cameraman's line feeds (`off_mic`) and part feeds; `fix_stretched.py`
    for words stretched over missed speech.
-3. Label rehearsals, flubs and parts; never merge restarts into one take.
+3. Astra's take check (optional, Codex): `take_check.py work`. Astra listens to every take, with 5 s of sound before
+   it, and says what each one is: full take, flub, part, rehearsal, line feed or not this line (`--doubtful` checks only
+   the doubtful takes when usage is tight; it misses more). Where it disagrees
+   with the transcript it prints the take and the scrub label shows its word with a question mark ("FLUB?"). It changes
+   nothing else: settle each flag from the transcript (the words around the take, a crew read, a swear or "sorry")
+   and put what you're sure of in `take_tags.json`; leave the rest for the editor. Without Codex, skip it and say so.
+4. Label rehearsals, flubs and parts; never merge restarts into one take.
 
 ## 7. Pick
 

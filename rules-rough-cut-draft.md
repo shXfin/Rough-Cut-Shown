@@ -188,6 +188,23 @@ Keep client details and private feedback out of Git.
   notes stay in the work folder. `SHOWN_LISTEN_OFF=1` turns it off everywhere. Codex can't watch video files from a
   script, so it judges sound only.
 
+## Astra's take check (2026-12-15)
+- **What it is:** `tools/take_check.py work_dir`, after `scrub.py` and `stumble.py`, before picking. Astra listens to
+  every take with 5 s of sound before it (to hear a crew read or an "action" call) and says what it is: full take,
+  flub, part, rehearsal, line feed or not this line. Answers go to `take_check.json`.
+- **Why:** the transcript matching calls anything that reads like the line a take. On 81 attempts from a past shoot,
+  labelled from a word-for-word transcript, Astra heard 50 of the 51 broken or partial attempts as not a full take
+  (40 of them sure) and called 27 of the 30 full takes full; only 1 full take got a sure flag. Its word for the kind
+  (flub, part, rehearsal) is looser than that yes or no.
+- **It flags, it never decides.** Where Astra is sure and disagrees with the transcript, the scrub label shows its word
+  with a question mark ("FLUB?", red; "PART?", orange) and the run prints the list. It never changes takes.json, the
+  picks or take_tags.json. Settle each flag from the transcript where you can (a swear, "sorry", a restart, a crew read
+  just before) and write what you're sure of in `take_tags.json`, which always wins over Astra's word; tell the
+  editor about the rest at the hand-over.
+- **Every take by default.** `--doubtful` sends only the doubtful ones to save usage, but on the test it would have sent
+  only 16 of the 29 broken attempts. Cost: about 1.3K tokens and 3 s per take on the editor's Codex plan; only the
+  takes' audio and script lines are sent, and the clips are deleted after each batch. Without Codex it is skipped and nothing else changes.
+
 ## Claude and Codex: who does what (2026-12-15)
 Measured with a blind benchmark (same files and prompts, answers hidden): take picking on 28 lines with an editor's
 own picks, 12 clips with planted sound problems, a code review with 6 planted bugs, a coding task with 15 hidden

@@ -164,6 +164,22 @@ _tg = os.path.join(W, "take_tags.json"); TAGS = json.load(open(_tg)) if os.path.
 _ls = os.path.join(W, "listen.json")
 LISTEN = json.load(open(_ls)).get("lines", {}) if os.path.exists(_ls) and not os.environ.get("SHOWN_LISTEN_OFF") else {}
 LISTEN_MT = os.path.getmtime(_ls) if LISTEN else 0
+# take_check.py: where Astra is sure a doubtful take is something else than the transcript says, the label shows its
+# word with a question mark ("FLUB?"). Only a suggestion: a hand tag in take_tags.json always wins, picks don't change.
+_tc = os.path.join(W, "take_check.json"); CHECK = {}
+if os.path.exists(_tc) and not os.environ.get("SHOWN_LISTEN_OFF"):
+    try: CHECK = json.load(open(_tc)).get("takes", {})
+    except (ValueError, AttributeError): print("take_check.json can't be read: the labels show no Astra flags")
+ASTRA_TAG = {"flub": "FLUB?", "part": "PART?", "rehearsal": "REHEARSAL?", "line_feed": "LINE FEED?",
+             "not_the_line": "NOT THIS LINE?", "take": "REAL TAKE?"}
+def checked(L, tnum, tk):   # Astra's word for this exact take, only where it is sure and disagrees with the transcript
+    c = CHECK.get(f"{L}|{tnum}")
+    if not isinstance(c, dict) or not c.get("sure") or c.get("kind") not in ASTRA_TAG: return ""
+    i = c.get("id") or []
+    if len(i) != 3 or i[0] != tk["src"] or abs(i[1] - tk["start"]) > 0.05 or abs(i[2] - tk["end"]) > 0.05: return ""   # rebuilt since
+    ours = "line_feed" if tk.get("off_mic") or tk.get("part_feed") else "take"   # a hand tag in take_tags.json wins before this
+    grp = lambda k: {"take": "full", "part": "part"}.get(k, "skip")
+    return ASTRA_TAG[c["kind"]] if grp(c["kind"]) != grp(ours) else ""
 def heard(L, tnum, tk=None):   # (note dict, option number) for this exact take, or (None, 0)
     rec = LISTEN.get(L, {}); h = rec.get("takes", {}).get(str(tnum))
     if h and tk and (h["id"][0] != tk["src"] or abs(h["id"][1] - tk["start"]) > 0.05): h = None   # takes rebuilt since
@@ -174,11 +190,11 @@ def label_png(L, tnum, have, pos=None, of=None, tk=None):
     plus a third line with Astra's note when listen.json has one ("OPTION 1" on its two best takes)"""
     from PIL import Image, ImageDraw, ImageFont
     d = os.path.join(W, "labels"); os.makedirs(d, exist_ok=True)
-    tag = TAGS.get(f"{L}|{tnum}", "")   # take_tags.json: "OWN WORDS"/"IMPROV" (orange) / "FLUB" (red), per project
+    tag = TAGS.get(f"{L}|{tnum}", "") or (checked(L, tnum, tk) if tk else "")   # take_tags.json: "OWN WORDS"/"IMPROV" (orange) / "FLUB" (red), per project
     badge = f"{pos}/{of}" if pos and of else ""
     h, opt = heard(L, tnum, tk)
     extra = (f"_OPTION{opt}" if opt else "") + (f"_Astra{h['score']}" if h else "")   # also shows in the Take Finder's list
-    out = os.path.join(d, f"{L}_take{tnum}_{''.join(sorted(have))}_{badge.replace('/', 'of')}{'_' + tag.replace(' ', '') if tag else ''}{extra}.png")
+    out = os.path.join(d, f"{L}_take{tnum}_{''.join(sorted(have))}_{badge.replace('/', 'of')}{'_' + tag.replace(' ', '').replace('?', '-astra') if tag else ''}{extra}.png")
     if os.path.exists(out) and not (h and os.path.getmtime(out) < LISTEN_MT): return out
     beat = LINES[L].get("beat", "") if L in LINES else ""
     sec = {"HOOKA": "HOOK 1", "HOOKB": "HOOK 2"}.get(beat) or SECTION.get(beat, beat.title() if beat.isupper() and len(beat) > 3 else beat)
@@ -188,7 +204,8 @@ def label_png(L, tnum, have, pos=None, of=None, tk=None):
     bf = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Black.ttf", 62)
     nf = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 24)
     note = f"Astra {h['score']}/10: {h['note']}" if h else ""
-    fill = {"IMPROV": (230, 120, 20, 225), "OWN WORDS": (230, 120, 20, 225), "FLUB": (200, 40, 40, 225)}.get(tag, (30, 30, 30, 200))
+    fill = {"IMPROV": (230, 120, 20, 225), "OWN WORDS": (230, 120, 20, 225), "FLUB": (200, 40, 40, 225), "PART": (230, 120, 20, 225),
+            "REHEARSAL": (200, 40, 40, 225), "LINE FEED": (200, 40, 40, 225), "NOT THIS LINE": (200, 40, 40, 225)}.get(tag.rstrip("?"), (30, 30, 30, 200))
     for k, (cam, _) in enumerate(CAMS):   # A on the left half, B on the right (ppro_grid.py); a missing camera gets no box
         if cam not in have: continue
         x = 28 + k * SW // 2
