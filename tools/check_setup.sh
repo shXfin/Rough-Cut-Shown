@@ -24,13 +24,13 @@ echo "Transcription engine"
 STTPY=$(python3 -c 'import json,os;print((json.load(open(os.path.expanduser("~/.claude-adobe-bridge/config.json"))).get("stt") or {}).get("python",""))' 2>/dev/null)
 if [ -n "$STTPY" ] && [ -x "$STTPY" ] && "$STTPY" -c "import mlx_audio" 2>/dev/null; then ok "Cohere Transcribe ($STTPY)"
 else echo "  NOTE     Cohere Transcribe not set up: transcribe.py uses Whisper. Better: tools/setup_cohere.sh <folder on a fast drive>"; fi
-echo "Optional: Astra take check and listening pass (tools/take_check.py, tools/listen.py)"
+echo "Optional: Astra take check, listening pass and cut check (tools/take_check.py, tools/listen.py, tools/cut_check.py --astra)"
 CX="${CODEX_BIN:-$(command -v codex)}"
 for c in /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex "$HOME/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex" \
          /Applications/Codex.app/Contents/Resources/codex /opt/homebrew/bin/codex /usr/local/bin/codex "$HOME/.npm-global/bin/codex"; do
   [ -z "$CX" ] && [ -x "$c" ] && CX="$c"
 done
-if [ -z "$CX" ]; then echo "  NOTE     Codex not found: take_check.py and listen.py are skipped and Claude covers their jobs. To add it: install the ChatGPT app and sign in"
+if [ -z "$CX" ]; then echo "  NOTE     Codex not found: take_check.py and listen.py are skipped and Claude covers their jobs; cut_check.py runs its sound check only. To add it: install the ChatGPT app and sign in"
 elif "$CX" login status 2>&1 | grep -qi "not logged in"; then echo "  NOTE     Codex found but not signed in: open the ChatGPT app and sign in (or run: \"$CX\" login)"
 else ok "Codex signed in ($CX)"; fi
 echo "Files"

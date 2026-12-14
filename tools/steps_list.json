@@ -12,7 +12,7 @@
     {"n": 7, "group": "Takes", "title": "Find every take (Astra checks each one, with Codex)"},
     {"n": 8, "group": "Takes", "title": "Pick the best takes (sound and eyeline)"},
     {"n": 9, "group": "Takes", "title": "Astra listens (only with Codex)"},
-    {"n": 10, "group": "Scrubs", "title": "Full scrub into Premiere"},
+    {"n": 10, "group": "Scrubs", "title": "Full scrub into Premiere (every cut checked by ear)"},
     {"n": 11, "group": "Scrubs", "title": "Clean sound"},
     {"n": 12, "group": "Scrubs", "title": "Best 3 scrub"},
     {"n": 13, "group": "Rough cut", "title": "Rough cut"},

@@ -233,7 +233,8 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
   new sequence exists and has clips, then replace the old one in that exact bin path. A failed import keeps the old.
   (A batch import once silently skipped the scrub after the old one was already deleted.)
 - Wind is measured on the worst half second of each take, not the average: one gust over "To prove it" ruins a line.
-- Each line keeps 0.4 s after its last word, so a falling last word ("...more info") finishes.
+- Each line keeps 0.4 s after its last word, so a falling last word ("...more info") finishes. (Since 2026-12-15 the
+  out point is set at the quiet after the voice instead: see "Cut points from the sound".)
 
 ## Take Finder (visual swap, 2026-11-04)
 - `take_finder.py work_dir 4310` (run in a Terminal, not the preview runner: it needs the T7). Opens a page with one
@@ -260,6 +261,25 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - **Take Finder v20 follows in real time, lightly** (Follow is on by default). The scrub is read once into the panel;
   each tick (3 a second) asks Premiere only where the playhead is, and the clips under it are read again only when the
   playhead reaches another clip, or every 3 s for edits. A full lookup on every move (v18/v19) is too heavy for playback.
+
+## Cut points from the sound, and Astra checks every cut (2026-12-15)
+- **A take's edges come from the sound, not the transcript.** The editor: "the word starts off of a clip being cut
+  off". On one shoot the transcript's last word ended 155 ms before the voice on a typical take, over 0.6 s on 1 in 10,
+  up to 1.3 s, so a fixed tail chopped long last words. `build_scrub.py` now puts each edge in the quiet around the
+  voice: out when the voice runs past it (at most 1.5 s past the transcript, never into the next take in the same file),
+  in when the fixed handle would run past the quiet into another sound (the director's cue, the next take, a bump).
+  On that shoot: takes ending on voice went from 17 to 3 of 134, and to 1 after one round of Astra's fixes; takes
+  starting on voice from 28 to 16, then 6. Moving starts at most 0.6 s chopped 6 first words (the transcript can start
+  a word 1.5 s late), so starts reach as far as ends.
+- **Starts that sound "cut" are mostly a breath or the director's cue**, not a chopped word, so the sound check only
+  lists starts for the editor's ear; on ends it's reliable.
+- **Astra checks every cut after each build** (`tools/cut_check.py --astra`). On a blind test it found 10 of 12 planted
+  cut problems with no false alarms; the sound check found 8 with 4 false alarms. It heard real chopped first words the
+  sound check missed. It gets only the edges (first and last 1.5 s of each take), so a full scrub is about 5 minutes.
+  On that shoot it heard 1 chopped first word, 7 chopped last words, 60 starts on another sound (mostly the director's
+  "action" or an "okay") and 7 ends running into the next word; after one round of its fixes, the recheck of those
+  takes heard 0, 4, 19 and 3. Run the loop until it stops finding fixes; the rest goes on the hand-over list. Without
+  Codex the sound check still runs.
 
 ## Take Finder panel (inside Premiere) and multicam review (2026-11-04)
 - Editors work in Premiere, not a browser. `panel-takefinder/` is our own CEP panel (separate from the Claude Adobe

@@ -10,8 +10,9 @@ What the agent does on a launch shoot, step by step, from a new Mac to a finishe
    (what it will download from Google Drive, how big, and which drive and folder it goes to).
 2. **Proxies.** From Aspect they already exist and are pulled down. Otherwise DaVinci Resolve makes them, for every
    camera format. Sound doesn't wait: transcription and sync start on the recorder files while proxies render.
-3. **Scrubs.** First the full scrub (every take of every line, A camera left and B right, labelled), then clean sound,
-   then the Best 3 scrub (the best three takes per line). Both go into Premiere so the editor can pick.
+3. **Scrubs.** First the full scrub (every take of every line, A camera left and B right, labelled, every cut checked
+   by ear), then clean sound, then the Best 3 scrub (the best three takes per line). Both go into Premiere so the
+   editor can pick.
 4. **Rough cut.** One take per line, in its own sequence, checked end to end, then handed over with the lines that need
    the editor's ear.
 5. **After the hand-over.** The editor's swaps through the Take Finder, fixes in place, review rounds, the 4K copy for
@@ -177,12 +178,19 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
    `panel_data.py work <Project>` (take data that `hand_edits.py` and the checks read). Build on the proxies, or on the
    originals with proxies attached. The bottom audio track is the main camera's own sound under every take, full length
    and switched off: the editor drags past the cut-up dialogue with it. Leave it there (the dialogue stays the lav).
-2. **Clean sound in the scrub too:** the scrub's sound should be production-ready for animation. Relink the takes to
+   Each take's in and out points come from the real quiet in the sound, not the transcript (`SNAP=0` for the old fixed
+   handles).
+2. **Check every cut:** `cut_check.py work <scrub>.xml --astra --write` before it goes into Premiere. Astra hears the
+   first and last 1.5 s of every take and names any first or last word that's cut, or a take that runs into the next
+   word; the sound check runs too, and alone when Codex isn't there. `--write` saves the fixes to `work/cut_fixes.json`:
+   rebuild with the same command (it applies them) and check again with `--recheck --write` (Astra hears only the
+   takes it fixed) until nothing new is fixed. What has no clean fix goes on the hand-over list.
+3. **Clean sound in the scrub too:** the scrub's sound should be production-ready for animation. Relink the takes to
    cleaned WAVs; never touch the originals.
-3. **Best 3 scrub:** `KEEP=work/top3.json build_scrub.py ...`, same steps.
-4. **No grade** in any scrub (camera-matching only if the editor asks). Render a frame of the labels and check it
+4. **Best 3 scrub:** `KEEP=work/top3.json build_scrub.py ...`, same steps.
+5. **No grade** in any scrub (camera-matching only if the editor asks). Render a frame of the labels and check it
    before the hand-over.
-5. Hand over: both scrubs, the lines that need the editor's ear, anything flagged.
+6. Hand over: both scrubs, the lines that need the editor's ear, anything flagged.
 
 ## 10. The rough cut
 
@@ -193,7 +201,8 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
 3. **Sound:** every edit gets a 2-frame Constant Power transition, never volume keyframes, and one flat level per clip.
    No Premiere denoise or sharpen (noise reduction happens on the final). Every clip sits on whole frames; flush cached
    frames after script edits.
-4. `script_check.py work <rc>.xml`: every line as it plays, against the script. Under 90% is listed.
+4. `script_check.py work <rc>.xml`: every line as it plays, against the script. Under 90% is listed. Then
+   `cut_check.py work <rc>.xml --astra --write` (same as the scrub, step 9): no first or last word cut.
 5. **Before any hand-over, the full check** ("checked" means all of it, never one frame per shot):
    - contact sheets of every used shot at 3 frames a second, looking at every frame (crew at the edges, the talent's
      mouth moving in a cutaway, the next line at a shot's head or tail);

@@ -326,6 +326,57 @@ def quiet_between(wav, t0, t1):   # the quietest 30 ms between two times (both l
     e = np.convolve((x[:m * 160].reshape(m, 160) ** 2).mean(1), np.ones(3) / 3, "same")
     return t0 + (int(np.argmin(e[1:-1])) + 1) * 0.01
 BREATH = 0.25   # quiet before the first word, so a line never starts on the syllable
+# Edges from the sound, not the transcript (the editor: words start or end cut off). On one shoot the voice ran on past
+# the transcript's last word by 155 ms on a typical take, over 0.6 s on 1 take in 10 and up to 1.3 s, so the fixed tail
+# chopped long last words. Each edge moves out to the real quiet before the first word / after the last one, plus air.
+# SNAP=0 builds with the old fixed handles. tools/cut_check.py listens afterwards and writes cut_fixes.json for the rest.
+SNAP = os.environ.get("SNAP", "1") == "1"
+AIR_IN, AIR_OUT, REACH = (0.15, 0.2, 1.5) if RC else (0.25, 0.3, 1.5)   # air kept past the quiet edge; how far an end may move
+START_REACH = REACH   # the transcript starts a first word up to 1.5 s late too (0.6 s chopped 6 first words of 134, 1.5 s one)
+_starts = {}
+for _t in TAKES: _starts.setdefault(_t["src"], []).append(_t["start"])
+def _level(wav, t0, d):   # speech-band level in 10 ms frames, and the quiet floor of that stretch
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t0):.3f}", "-t", f"{d:.3f}", "-i", wav, "-af", "highpass=f=250,lowpass=f=8000",
+                          "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+    import numpy as np
+    x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768; m = len(x) // 160
+    if m < 20: return None, None
+    e = 20 * np.log10(np.sqrt((x[:m * 160].reshape(m, 160) ** 2).mean(1)) + 1e-9)
+    return e, float(np.percentile(e, 10))
+def _quiet(e, floor, above=8.0, frames=12):   # runs of 120 ms or more near the floor, as (first, last+1) frame
+    runs, i = [], 0
+    while i < len(e):
+        if e[i] < floor + above:
+            j = i
+            while j < len(e) and e[j] < floor + above: j += 1
+            if j - i >= frames: runs.append((i, j))
+            i = j
+        else: i += 1
+    return runs
+def voice_edges(wav, tk, s0, s1):
+    """Puts s0 and s1 in the quiet around the voice. An edge moves out when the voice reaches past it: an end at most REACH
+    past the transcript and never into the next take in the same file; a start at most START_REACH and only after a clear
+    quiet (sound running further back is a cue or the take before, not the word). An edge moves in when the
+    fixed handle would run past the quiet into another sound (the director's cue, the next take, a bump)."""
+    st, en = tk["start"], tk["end"]
+    a = max(0.0, st - START_REACH - AIR_IN - 0.4); e, f = _level(wav, a, st + 0.1 - a)
+    if e is not None:
+        before = [r for r in _quiet(e, f) if a + r[1] * 0.01 <= st + 0.05]
+        if before:
+            p0, onset = a + before[-1][0] * 0.01, a + before[-1][1] * 0.01
+            if onset < s0 + AIR_IN:
+                if onset >= st - START_REACH: s0 = max(0.0, onset - AIR_IN)
+            elif before[-1][0] > 0 and p0 > s0: s0 = max(p0 + 0.03, onset - AIR_IN)   # another sound before the quiet: start in the quiet
+    b = en - 0.1; e, f = _level(wav, b, REACH + 0.6)
+    if e is not None:
+        after = [r for r in _quiet(e, f) if b + r[0] * 0.01 >= en - 0.05]
+        nxt = min([x for x in _starts.get(tk["src"], []) if x > en + 0.05] or [1e9])
+        if after:
+            off, q1 = b + after[0][0] * 0.01, b + after[0][1] * 0.01
+            if off > s1 - AIR_OUT: s1 = max(s1, min(off + AIR_OUT, q1 - 0.03, en + REACH, nxt - 0.4))
+            elif after[0][1] < len(e) and q1 < s1: s1 = max(off + 0.1, min(off + AIR_OUT, q1 - 0.03))   # another sound after: end in the quiet
+    return s0, s1
+_cf = os.path.join(W, "cut_fixes.json"); FIXES = json.load(open(_cf)) if os.path.exists(_cf) else {}   # from tools/cut_check.py
 def clean_edges(wav, ch, start, end, s0, s1):
     """Where the take's sound may start and stop. Whisper's start can be right, yet the 0.2 s handle before it can hold
     a click, a lip smack or the cameraman (Notch L16: a 70 ms tap 0.15 s before "Fifteen" opened the line). Anything loud
@@ -421,6 +472,9 @@ for L in order:
         if FO_ONLY: continue
     for k, tk in enumerate(ts, 1):
         s0, s1 = max(tk["start"] - HANDLE, 0), tk["end"] + max(HANDLE, TAIL)
+        if SNAP and SRC.get(tk["src"]): s0, s1 = voice_edges(SRC[tk["src"]], tk, s0, s1)   # the real quiet, not the transcript
+        fx = FIXES.get(f'{L}|{tk["take"]}|{tk["src"]}')   # what the cut check heard on the last build
+        if fx: s0, s1 = max(0.0, s0 + fx.get("in", 0.0)), max(s0 + 0.5, s1 + fx.get("out", 0.0))
         if RC:   # lines that run on in one take join at the gap between them: no word plays twice
             if L in JOIN_IN: s0 = JOIN_IN[L]
             if L in JOIN_OUT: s1 = JOIN_OUT[L]
