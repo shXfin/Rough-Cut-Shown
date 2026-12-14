@@ -83,7 +83,10 @@ Every v2 tool accepts a time in any of these forms:
 - **Saving and closing hit the right project.** Premiere's `save()` saves the project in front, whichever project it is called on. Every v2 step that saves or closes a project (the caption and graphic edits) first brings that project to the front and checks, in the same call, that it is in front. Otherwise it refuses without saving anything. It also checks that no other project was closed, and puts the project that was in front back afterwards.
 - **No automatic undo.** On Premiere 27 some script changes never reach the undo stack (a clip's enabled state), and one `undo()` can step back two actions. Undoing automatically could therefore revert your own last edit, so the bridge never does it. Edits check everything they can before changing anything. If one still fails partway, the error lists what was already done and names the snapshot.
 - **Errors say where.** A script error gives the file, the line number and the line of code, plus what had already happened.
-- **Claude is editing.** While Claude edits or runs a job, the panel shows "Claude is editing: …" with a progress bar and a **Cancel** button.
+- **The panel shows the work, sized for a small panel.** One header line ("Ready"), a project card (the project, "6/15", one
+  bar piece per step, the step that's on), what is running (how far, minutes left, "Editing: …", **Cancel** for jobs), then
+  **Activity** (plain words, repeats folded; **More** adds how long each call took) or **Steps** (six groups, a dot per step;
+  a new user sees every step before a project starts). Steps come from `tools/steps.py` (RUNBOOK.md, "On every step").
 - **Long work runs as jobs.** Long work (renders over 30 s, bleep passes, long script lists) runs in short steps with pauses, so Premiere stays usable. Cancelling stops it before the next step.
 
 ## Tools

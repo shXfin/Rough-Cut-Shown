@@ -40,16 +40,16 @@
     " $.evalFile(" + JSON.stringify(CORE_JSX) + ");" +
     " $.evalFile(" + JSON.stringify(HOST_JSX) + "); }\n";
 
-  // ---------- UI ----------
+  // ---------- UI (drawing is in ui.js; this part gathers what to show) ----------
   var doc = typeof document !== "undefined" ? document : null;
   function $(id) { return doc ? doc.getElementById(id) : null; }
+  var STEPS_POINTER = path.join(os.homedir(), ".shown", "agent_steps.json");   // written by tools/steps.py
+  var CONFIG_FILE = path.join(BRIDGE_HOME, "config.json");
 
-  var lastStatus = { state: "", text: "" };
-  function setStatus(state, text) {
-    lastStatus = { state: state, text: text };
-    var dot = $("dot"), st = $("status");
-    if (dot) dot.className = "dot " + (state || "");
-    if (st) st.textContent = text;
+  var lastStatus = { state: "", text: "", detail: "" };
+  function setStatus(state, text, detail) {
+    lastStatus = { state: state, text: text, detail: detail || "" };
+    redraw();
   }
 
   // ---------- "Claude is editing" + jobs (written by the MCP server, one file per Claude session) ----------
@@ -74,51 +74,37 @@
     return out;
   }
 
-  function renderActivity() {
-    var box = $("activity");
-    if (!box) return;
-    var acts = readActivity();
-    while (box.firstChild) box.removeChild(box.firstChild);
-    var busy = false;
-    for (var i = 0; i < acts.length; i++) {
-      var a = acts[i];
-      if (a.editing) {
-        busy = true;
-        var e = doc.createElement("div");
-        e.className = "editing";
-        e.textContent = "Claude is editing: " + a.editing.label;
-        box.appendChild(e);
-      }
-      var jobs = a.jobs || [];
-      for (var j = 0; j < jobs.length; j++) {
-        busy = true;
-        var job = jobs[j], p = job.progress || {};
-        var row = doc.createElement("div");
-        row.className = "job";
-        var label = doc.createElement("span");
-        label.className = "joblabel";
-        label.textContent = job.label + (p.total ? "  " + (p.done || 0) + "/" + p.total : "") + (p.message ? "  " + p.message : "");
-        var bar = doc.createElement("div");
-        bar.className = "bar";
-        var fill = doc.createElement("div");
-        fill.style.width = (p.total ? Math.round(100 * (p.done || 0) / p.total) : 5) + "%";
-        bar.appendChild(fill);
-        var cancel = doc.createElement("button");
-        cancel.textContent = "Cancel";
-        cancel.setAttribute("data-job", job.id);
-        cancel.addEventListener("click", function (ev) {
-          var id = ev.target.getAttribute("data-job");
-          try { fs.mkdirSync(JOB_DIR, { recursive: true }); fs.writeFileSync(path.join(JOB_DIR, id + ".cancel"), "cancel"); ev.target.textContent = "Cancelling…"; } catch (e4) { log("cancel failed: " + e4.message, true); }
-        });
-        row.appendChild(label);
-        row.appendChild(cancel);
-        row.appendChild(bar);
-        box.appendChild(row);
-      }
+  // The project's steps (tools/steps.py) and the full step list (from the rough-cut repo install.sh came from).
+  function readJSON(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return null; } }
+  var stepList = null;
+  function readSteps() {
+    if (!stepList) {
+      var cfg = readJSON(CONFIG_FILE);
+      if (cfg && typeof cfg.roughcut_repo === "string") stepList = readJSON(path.join(cfg.roughcut_repo, "tools", "steps_list.json"));
     }
-    box.style.display = busy ? "block" : "none";
-    var dot = $("dot");
-    if (dot && lastStatus.state === "ok") dot.className = "dot " + (busy ? "busy" : "ok");
+    var ptr = readJSON(STEPS_POINTER), proj = ptr && typeof ptr.work === "string" ? readJSON(path.join(ptr.work, "steps.json")) : null;
+    return { list: stepList, project: proj && Object.prototype.toString.call(proj.steps) === "[object Array]" ? proj : null };
+  }
+
+  var events = [];   // bridge calls, newest last
+  function cancelJob(id) {
+    try { fs.mkdirSync(JOB_DIR, { recursive: true }); fs.writeFileSync(path.join(JOB_DIR, id + ".cancel"), "cancel"); }
+    catch (e4) { log("cancel failed: " + e4.message, true); }
+  }
+
+  // Never throws: it runs inside the /eval handler (through log), so a bad file must not stop a reply to Claude.
+  function redraw() {
+    if (!doc || !window.PanelUI) return;
+    try {
+      var acts = readActivity(), editing = [], jobs = [];
+      for (var i = 0; i < acts.length; i++) {
+        if (acts[i].editing && acts[i].editing.label) editing.push(String(acts[i].editing.label));
+        if (Object.prototype.toString.call(acts[i].jobs) === "[object Array]") jobs = jobs.concat(acts[i].jobs);
+      }
+      var st = readSteps();
+      window.PanelUI.render({ status: lastStatus, project: st.project, list: st.list, editing: editing, jobs: jobs, events: events },
+                            { cancel: cancelJob, redraw: redraw });
+    } catch (e) { console.error("panel draw failed: " + e.message); }
   }
 
   var actTimer = null;
@@ -127,21 +113,25 @@
     try {
       fs.watch(ACT_DIR, function () {
         if (actTimer) return;
-        actTimer = setTimeout(function () { actTimer = null; renderActivity(); }, 150);
+        actTimer = setTimeout(function () { actTimer = null; redraw(); }, 150);
       });
     } catch (e2) { log("activity watch unavailable: " + e2.message, true); }
-    renderActivity();
+    setInterval(redraw, 2000);   // steps, progress and time left
+    redraw();
   }
 
-  function log(msg, isErr) {
-    var el = $("log");
+  // Bridge calls arrive as "label  123ms" (from the /eval handler): shown in plain words, repeats folded together.
+  function log(msg, isErr, detail) {
     var line = new Date().toTimeString().slice(0, 8) + "  " + msg;
-    if (!el) { if (isErr) console.error(line); else console.log(line); return; }
-    var d = doc.createElement("div");
-    d.textContent = line;
-    if (isErr) d.className = "err";
-    el.insertBefore(d, el.firstChild);
-    while (el.childNodes.length > 60) el.removeChild(el.lastChild);
+    if (isErr) console.error(line); else console.log(line);
+    if (!doc) return;
+    var m = /^(.*?)  (\d+)ms(  ERROR)?$/.exec(msg), text = msg;
+    if (m) { text = window.PanelUI ? window.PanelUI.plain(m[1]) : m[1]; if (m[3]) { text += " failed"; isErr = true; } detail = m[2] + " ms"; }
+    var last = events[events.length - 1], now = Date.now();
+    if (last && last.text === text && !last.err && !isErr && now - last.t < 60000) { last.count++; last.t = now; last.detail = detail; }
+    else events.push({ t: now, text: text, count: 1, err: !!isErr, detail: detail || "" });
+    if (events.length > 60) events.shift();
+    redraw();
   }
 
   // ---------- auth ----------
@@ -270,11 +260,11 @@
       log(msg, true);
     });
     server.listen(PORT, "127.0.0.1", function () {
-      setStatus("ok", "Ready · " + APP_LABEL + " " + env.appVersion + " · bridge " + BRIDGE_VERSION + " · port " + PORT + ". Keep this panel open (docked is fine).");
+      setStatus("ok", "Ready. Keep this panel open (docked is fine).", APP_LABEL + " " + env.appVersion + ", bridge " + BRIDGE_VERSION + ", port " + PORT);
       log("bridge " + BRIDGE_VERSION + " ready");
     });
     evalScript(LOADER + '"loaded " + __claudeBridge.hostLoaded', 15000).then(
-      function (r) { log(r); },
+      function (r) { log("Premiere scripts loaded", false, r); },
       function (e) { log("script load failed: " + e.message, true); }
     );
   }

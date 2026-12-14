@@ -47,6 +47,11 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 - **Low-RAM Macs:** one heavy media job at a time, check swap before a heavy job, and save the Premiere project before
   a heavy local job.
 - **`<project>/STATUS.md` is updated after every step** (see "Picking up a project" at the end).
+- **The Premiere Bridge panel shows the steps** (numbered 1 to 20 in `tools/steps_list.json`; `"$PY" tools/steps.py show`).
+  New project: `steps.py start "<Project>" <work_dir> <project.prproj>`; picking one up: `steps.py use <work_dir>`.
+  Before each step `steps.py now <n>` (`skip <n>` for one that doesn't apply, such as the listening pass without Codex).
+  During anything long `steps.py progress "<what>" <done> <total> [seconds left]`, then `steps.py progress clear`.
+  After something the editor should know, one plain line: `steps.py say "Transcribed 43 clips"`.
 
 ## 0. Once per Mac
 
@@ -239,6 +244,8 @@ The agent keeps `<project>/STATUS.md` current after every step, so no hand-off f
 
 The next agent reads it first, checks it against the folder (`progress.py`) and the Premiere project, and carries on.
 Paths in it may differ on the new Mac (another drive name): find the same folder, don't guess.
+The panel's steps travel the same way, in `<project>/steps.json`: `steps.py use <work_dir>` and the panel shows where
+the project stands.
 
 ## Claude and Codex
 

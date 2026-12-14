@@ -1,0 +1,27 @@
+{
+  "about": "The agent's steps as the Premiere Bridge panel shows them (tools/steps.py moves through them). RUNBOOK.md says how to do each one.",
+  "groups": ["Prep", "Footage", "Takes", "Scrubs", "Rough cut", "After the rough cut"],
+  "handover_step": 15,
+  "steps": [
+    {"n": 1, "group": "Prep", "title": "Ask the editor: final script tab, unapproved lines, hook versions, AI lines"},
+    {"n": 2, "group": "Prep", "title": "Check the script against what was shot, list missing footage"},
+    {"n": 3, "group": "Footage", "title": "Get the footage (Aspect, or Drive after the editor says yes)"},
+    {"n": 4, "group": "Footage", "title": "Proxies (Aspect, or DaVinci Resolve)"},
+    {"n": 5, "group": "Takes", "title": "Transcribe"},
+    {"n": 6, "group": "Takes", "title": "Sync the cameras and check coverage"},
+    {"n": 7, "group": "Takes", "title": "Find every take"},
+    {"n": 8, "group": "Takes", "title": "Pick the best takes (sound and eyeline)"},
+    {"n": 9, "group": "Takes", "title": "Astra listens (only with Codex)"},
+    {"n": 10, "group": "Scrubs", "title": "Full scrub into Premiere"},
+    {"n": 11, "group": "Scrubs", "title": "Clean sound"},
+    {"n": 12, "group": "Scrubs", "title": "Best 3 scrub"},
+    {"n": 13, "group": "Rough cut", "title": "Rough cut"},
+    {"n": 14, "group": "Rough cut", "title": "Final check: frames, lav under cutaways, read the render"},
+    {"n": 15, "group": "Rough cut", "title": "Give the rough cut to the editor"},
+    {"n": 16, "group": "After the rough cut", "title": "Editor's swaps (Take Finder rebuilds)"},
+    {"n": 17, "group": "After the rough cut", "title": "Review rounds"},
+    {"n": 18, "group": "After the rough cut", "title": "4K copy for the grade"},
+    {"n": 19, "group": "After the rough cut", "title": "Export"},
+    {"n": 20, "group": "After the rough cut", "title": "Clean up"}
+  ]
+}

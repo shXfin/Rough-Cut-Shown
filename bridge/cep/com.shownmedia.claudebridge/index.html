@@ -4,37 +4,127 @@
   <meta charset="utf-8">
   <title>Premiere Bridge</title>
   <style>
-    :root { --bg: #232323; --fg: #d6d6d6; --muted: #8a8a8a; --ok: #4cc38a; --bad: #e5675e; --busy: #e8a33d; --line: #383838; }
+    :root {
+      --bg: #232323; --card: #2b2b2b; --fg: #d6d6d6; --strong: #f2f2f2; --dim: #8e8e8e; --faint: #6c6c6c;
+      --track: #3b3b3b; --fill: #7ea6d6; --fill-hi: #b3cbea; --ok: #62b98d; --bad: #e5675e;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 10px; background: var(--bg); color: var(--fg); font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    html, body { height: 100%; }
+    body { margin: 0; padding: 9px 10px 8px; background: var(--bg); color: var(--fg); display: flex; flex-direction: column;
+           font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
     .row { display: flex; align-items: center; gap: 8px; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
-    .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.busy { background: var(--busy); }
-    h1 { font-size: 13px; margin: 0; font-weight: 600; }
-    #status { color: var(--muted); margin: 6px 0 10px; line-height: 1.4; }
-    button { background: #3a3a3a; color: var(--fg); border: 1px solid #4a4a4a; border-radius: 4px; padding: 4px 8px; font-size: 11px; cursor: pointer; }
-    button:hover { background: #454545; }
-    #log { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; font: 11px Menlo, monospace; color: var(--muted); max-height: calc(100vh - 120px); overflow-y: auto; }
-    #log div { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #log .err { color: var(--bad); }
-    #activity { display: none; margin: 0 0 10px; padding: 6px 8px; border: 1px solid #5a4520; border-radius: 4px; background: #2d2618; }
-    #activity .editing { color: var(--busy); font-weight: 600; margin: 2px 0; }
-    #activity .job { margin: 4px 0; }
-    #activity .joblabel { display: inline-block; max-width: calc(100% - 70px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-    #activity .job button { float: right; padding: 1px 6px; }
-    #activity .bar { clear: both; height: 3px; background: #3a3a3a; border-radius: 2px; margin-top: 4px; }
-    #activity .bar div { height: 3px; background: var(--busy); border-radius: 2px; }
+    .between { justify-content: space-between; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    @keyframes slide { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+    .meta { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11px; }
+    button.link { background: none; border: 0; padding: 0; color: var(--dim); font-size: 11px; cursor: pointer; }
+    button.link:hover { color: var(--fg); }
+
+    /* header: one line */
+    h1 { font-size: 12px; margin: 0; font-weight: 600; color: var(--strong); }
+    #statusword { color: var(--dim); font-size: 11px; cursor: default; }
+    #statusword.bad, #status { color: var(--bad); }
+    #status { font-size: 11px; margin-top: 3px; }
+    #status:empty { display: none; }
+
+    /* project card */
+    .card { background: var(--card); border-radius: 7px; padding: 8px 10px 9px; margin-top: 8px; flex: none; }
+    #pname { font-size: 13px; font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .big { font-size: 18px; font-weight: 600; line-height: 1; color: var(--strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .big small { font-size: 11px; font-weight: 400; color: var(--dim); margin-left: 1px; }
+    .segs { display: flex; gap: 2px; margin-top: 8px; }
+    .seg { flex: 1; height: 4px; border-radius: 2px; background: var(--track); }
+    .seg.gap { margin-left: 5px; }
+    .seg.done { background: var(--fill); } .seg.skip { background: #4e5f74; }
+    .seg.now { background: var(--fill); animation: pulse 1.6s ease-in-out infinite; }
+    .hint { margin-top: 6px; color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hint:empty { display: none; }
+    .hint b { color: var(--fg); font-weight: 600; }
+
+    /* now */
+    #now { margin-top: 9px; flex: none; }
+    .nowitem + .nowitem, .editing + .nowitem, .nowitem + .editing { margin-top: 7px; }
+    .nowitem .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--strong); min-width: 0; }
+    .bar { height: 3px; background: var(--track); border-radius: 2px; overflow: hidden; margin-top: 5px; }
+    .bar > div { height: 100%; background: var(--fill); border-radius: 2px; transition: width 0.5s ease; }
+    .bar.live > div { background-image: linear-gradient(90deg, var(--fill) 0%, var(--fill-hi) 50%, var(--fill) 100%);
+                      background-size: 200% 100%; animation: slide 2.6s linear infinite; }
+    .editing { color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .editing span { color: var(--dim); }
+
+    /* bottom area: Activity or Steps */
+    #lower { margin-top: 10px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .tabs { display: flex; gap: 14px; }
+    .tab { background: none; border: 0; padding: 0 0 3px; font: 600 11px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--faint); cursor: pointer; }
+    .tab:hover { color: var(--fg); }
+    .tab.on { color: var(--strong); box-shadow: inset 0 -1.5px 0 var(--fill); }
+    #lowerlist { margin-top: 5px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #555; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    .empty { color: var(--faint); padding: 3px 0; }
+
+    .grp { display: flex; align-items: center; gap: 8px; padding: 3px 5px; margin: 0; border-radius: 4px; cursor: pointer; }
+    .grp:hover { background: #2a2a2a; }
+    .grp .mark { width: 10px; flex: none; text-align: center; font-size: 11px; line-height: 1; }
+    .grp .gname { flex: 1; }
+    .grp.done .mark { color: var(--ok); } .grp.done .gname { color: var(--dim); }
+    .grp.now .mark { color: var(--fill); } .grp.now .gname { color: var(--strong); font-weight: 600; }
+    .grp.todo .mark { color: var(--faint); } .grp.todo .gname { color: var(--fg); }
+    .chev { display: inline-block; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+            transform: translateY(-2px) rotate(-45deg); transition: transform 0.15s ease; }
+    .chev.open { transform: translateY(-3px) rotate(45deg); }
+    .pips { display: flex; gap: 3px; }
+    .pip { width: 5px; height: 5px; border-radius: 50%; background: var(--track); }
+    .pip.done { background: var(--ok); } .pip.skip { background: transparent; box-shadow: inset 0 0 0 1px #5a5a5a; }
+    .pip.now { background: var(--fill); animation: pulse 1.6s ease-in-out infinite; }
+    .gbody { margin: 1px 0 4px 4px; padding-left: 11px; border-left: 1px solid #333; }
+    .st { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; }
+    .badge { width: 16px; height: 16px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+             font-size: 9px; font-variant-numeric: tabular-nums; color: var(--faint); background: #2c2c2c; }
+    .st .title { flex: 1; color: var(--dim); font-size: 11px; padding-top: 1px; }
+    .st.done .badge { color: var(--ok); background: #2a3530; }
+    .st.now .badge { color: #16202c; background: var(--fill); font-weight: 700; } .st.now .title { color: var(--strong); }
+    .st.skip .title { color: var(--faint); font-style: italic; }
+
+    .ev { position: relative; display: flex; gap: 8px; padding: 2px 0 2px 14px; }
+    .ev::before { content: ""; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: #333; }
+    .ev:first-child::before { top: 9px; } .ev:last-child::before { bottom: calc(100% - 9px); }
+    .ev::after { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: #565656; }
+    .ev .what { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+    .ev .ms, .ev .t { color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11px; padding-top: 1px; }
+    .ev.agent .what { color: var(--fg); } .ev.agent::after { background: var(--fg); }
+    .ev.err .what { color: var(--bad); } .ev.err::after { background: var(--bad); }
+
+    footer { border-top: 1px solid #2e2e2e; margin-top: 8px; padding-top: 6px; display: flex; gap: 14px; flex: none; }
   </style>
 </head>
 <body>
-  <div class="row"><span id="dot" class="dot"></span><h1>Premiere Bridge</h1></div>
-  <div id="status">Starting…</div>
-  <div id="activity"></div>
-  <div class="row">
-    <button id="restart">Restart</button>
-    <button id="reload">Reload scripts</button>
+  <div class="row between"><h1>Premiere Bridge</h1><span id="statusword">Starting</span></div>
+  <div id="status"></div>
+
+  <div id="project" class="card">
+    <div class="row between"><span id="pname">No project yet</span><span id="pstep" class="big"></span></div>
+    <div id="psegs" class="segs"></div>
+    <div id="phint" class="hint"></div>
   </div>
-  <div id="log"></div>
+
+  <div id="now" style="display:none"><div id="nowlist"></div></div>
+
+  <div id="lower">
+    <div class="row between">
+      <div class="tabs"><button id="tab-activity" class="tab on">Activity</button><button id="tab-steps" class="tab">Steps</button></div>
+      <button id="more" class="link">More</button>
+    </div>
+    <div id="lowerlist"></div>
+  </div>
+
+  <footer>
+    <button id="restart" class="link">Restart</button>
+    <button id="reload" class="link">Reload scripts</button>
+  </footer>
+  <script src="ui.js"></script>
   <script src="main.js"></script>
 </body>
 </html>
