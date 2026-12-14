@@ -13,5 +13,9 @@ reference/
 .DS_Store
 __pycache__/
 
+# Shared editor feedback (tools/editor_memory.py) is private and never goes to GitHub
+.shown-editor/
+*.sqlite3
+
 # CEP panel manifests are code, not client timelines
 !**/CSXS/manifest.xml

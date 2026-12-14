@@ -2,6 +2,14 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-15
+
+### Added
+- Shared editor feedback for agents using the same local checkout (`tools/editor_memory.py`, `EDITOR_MEMORY.md`, `CLAUDE.md`, `AGENTS.md`). Agents read the editor's notes before editing and record the editor's corrections, so Claude and Codex learn from the same feedback. When the editor swaps a take, `pick.py` records which take was replaced by which and how they differ (pace, longest pause, wording). Preferences repeated across at least two other projects add up to 2 points to close calls; editor overrides always win. The data is a SQLite file outside the repository and never goes to GitHub (`.shown-editor/` and `*.sqlite3` are ignored). `SHOWN_MEMORY_OFF=1` turns it off. Checked on copies of a real project: with no feedback the picks are identical to before, a swap is recorded once, and six consistent votes moved ranks by at most 1 point and changed no pick.
+
+### Fixed
+- `pick.py` stopped with an error when a line had been deleted in Premiere (a `drop` entry in overrides.json). It now skips it.
+
 ## 2026-12-14
 
 ### Added

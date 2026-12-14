@@ -31,6 +31,14 @@ for t in T: lines.setdefault(t["line"], []).append(t)
 import os
 _ov = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "overrides.json")
 OVR = json.load(open(_ov)) if os.path.exists(_ov) else {}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # finds editor_memory.py under python -I too
+import editor_memory
+import sqlite3
+try:
+    preferences = editor_memory.learn(os.path.dirname(_ov), lines, OVR, sys.argv[2])
+except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+    print("Shared feedback unavailable, using standard ranks:", exc, file=sys.stderr)
+    preferences = {}
 for L, ts in lines.items():
     m = st.median(t["rms"] for t in ts)
     for t in ts: t["rank"] = rate(t, m)
@@ -41,7 +49,8 @@ for L, ts in lines.items():
         if t.get("off_mic"): t["rank"] -= 1000   # stumble.py: someone off-mic (cameraman feeding the line) is never a pick
         if t.get("part_feed"): t["rank"] -= 1000   # stumble.py: the cameraman reads PART of the line inside the take (Notch L07 T2)
         o = OVR.get(L)
-        if o and t["take"] == o["take"] and t["src"] == o["src"]: t["rank"] += 100000; t["override"] = "editor"
+        if o and not o.get("drop") and t["take"] == o["take"] and t["src"] == o["src"]: t["rank"] += 100000; t["override"] = "editor"
+    editor_memory.adjust(ts, {} if OVR.get(L) else preferences)
     ts.sort(key=lambda t: -t["rank"])
 
 # Keep a running moment in one take. Picking each line's best take on its own stitched Wajo's hook from
@@ -79,6 +88,8 @@ for L in sorted(lines):
                       runner_up=(f"T{ts[1]['take']} ({ts[1]['rank']})" if len(ts) > 1 else "-"),
                       close_call=len(ts) > 1 and ts[0]["rank"]-ts[1]["rank"] < 3,
                       for_continuity=b is not ts[0]))   # not the best take on its own, chosen to keep the moment whole
+    if b.get("memory_adjustment"):
+        picks[-1]["memory_adjustment"] = b["memory_adjustment"]
 json.dump(picks, open(sys.argv[2], "w"), indent=1)
 json.dump(T, open(sys.argv[1], "w"), indent=1)   # takes now carry their rank
 for p in picks: print(f'{p["line"]} {p["beat"]:6} T{p["take"]}/{p["of"]} {p["rank"]:6} ru={p["runner_up"]:12} {"CLOSE" if p["close_call"] else ""} {p["src"]} {p["text"][:60]}')
