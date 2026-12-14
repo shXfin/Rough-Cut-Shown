@@ -35,9 +35,7 @@ elif "$CX" login status 2>&1 | grep -qi "not logged in"; then echo "  NOTE     C
 else ok "Codex signed in ($CX)"; fi
 echo "Files"
 [ -s "$HERE/models/face_landmarker.task" ] && ok "face model (eyeline)" || miss "face model" "git pull (it ships in models/)"
-[ -f "$HOME/.claude-adobe-bridge/server.mjs" ] && ok "Premiere bridge installed" || miss "Premiere bridge" "./install.sh"
-if [ -f "$HOME/.claude-adobe-bridge/server.mjs" ] && ! cmp -s "$HERE/bridge/server.mjs" "$HOME/.claude-adobe-bridge/server.mjs"; then
-  echo "  NOTE     installed bridge differs from this repo: run the v1 check, then ./install.sh (see bridge/README.md)"; fi
+"$HERE/tools/check_bridge.sh" || bad=$((bad+1))   # the bridge, its panel and Take Finder against this repo's last commit
 if [ -n "$PROJ" ]; then
   mkdir -p "$PROJ" 2>/dev/null
   free=$(df -k "$PROJ" | awk 'NR==2{print int($4/1048576)}'); echo "Space"

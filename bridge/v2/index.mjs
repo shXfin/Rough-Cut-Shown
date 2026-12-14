@@ -5,6 +5,7 @@ import * as P from "./lib/premiere.mjs";
 import { schemas } from "./lib/common.mjs";
 import { findTool, BRIDGE_HOME } from "./lib/files.mjs";
 import { waitForJobs as wait } from "./lib/jobs.mjs";
+import { updateCheck } from "./lib/update.mjs";
 import * as timeline from "./tools/timeline.mjs";
 import * as render from "./tools/render.mjs";
 import * as jobs from "./tools/jobs.mjs";
@@ -82,6 +83,10 @@ export async function statusInfo() {
     }
   }
   info.home = BRIDGE_HOME;
+  try {   // an out-of-date bridge, panel or Take Finder: the session tells the editor before anything else
+    const update = updateCheck(BRIDGE_HOME, info.premierePanel);
+    if (update.length) { info.update = update; info.updateNote = "Tell the editor about this first, word for word, before any other work."; }
+  } catch {}
   return info;
 }
 

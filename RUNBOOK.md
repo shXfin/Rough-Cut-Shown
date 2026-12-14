@@ -76,7 +76,8 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 
 ## 1. Every session
 
-1. `git pull --ff-only` in the repo, so tools and rules match GitHub. Then `. tools/_env.sh` in the shell, and run every
+1. `git pull --ff-only` in the repo, so tools and rules match GitHub, then `tools/check_bridge.sh`: tell the editor
+   about any UPDATE line first, with its command (the bridge's `adobe_status` says the same). Then `. tools/_env.sh` in the shell, and run every
    Python tool below with this Mac's Python: `"$PY" tools/<name>.py ...` (plain `python3` only has the standard library).
 2. Read the rules and run `python3 tools/editor_memory.py show <work folder>` for the editor's past corrections.
 3. If the project already has a work folder, read its `STATUS.md` first.

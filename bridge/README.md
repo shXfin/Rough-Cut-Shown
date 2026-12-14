@@ -51,7 +51,7 @@ Puts back the most recent backup. `./install.sh --list-backups` lists them, and 
 - **Claude:** sessions that are already running keep the old server. Restart Claude Code (or start a new session) to get the new tools.
 - **Panel:** the panel that's open keeps running the old version until you reopen it (Window > Extensions > Premiere Bridge) or restart Premiere. The v2 tools work with the old panel too; reopening adds the "Claude is editing" line and the Cancel button.
 
-`adobe_status` shows the server version, whether the v2 tools loaded, the panel version, ffmpeg, and whether proxies are on.
+`adobe_status` shows the server version, whether the v2 tools loaded, the panel version, ffmpeg, and whether proxies are on. When the bridge, its panel or Take Finder is older than the rough-cut repo's last commit (or Premiere still runs an older panel than the one installed), it lists `update` lines for the editor; `tools/check_bridge.sh` checks the same from a terminal.
 
 From a terminal, `~/.claude-adobe-bridge/bin/adobe-bridge` gives:
 - `ping`, `version` and `tools`;

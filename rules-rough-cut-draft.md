@@ -244,6 +244,10 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
   line with all its takes.
 
 ## Camera sound under every take, and Take Finder on any sequence (2026-12-15)
+- **Tell the editor when their bridge is old.** Not every editor updates. At the start of every session run
+  `tools/check_bridge.sh` (after `git pull --ff-only`); `adobe_status` lists the same under `update`. Any UPDATE line
+  goes to the editor first, word for word, with its command: `./install.sh`, then restart Claude Code or reopen the
+  panel. It compares the install with the repo's last commit, so it's only as new as the last pull.
 - **Every scrub and rough cut carries the main camera's own sound** on the bottom audio track: under every take, the
   same length as the picture, switched off and linked to the take. The editor: dragging the cut-up dialogue stops at
   the end of its piece; the camera's track runs through the whole recording. `build_scrub.py` adds it (the camera's
