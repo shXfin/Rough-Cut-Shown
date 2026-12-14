@@ -71,7 +71,7 @@ Works on any project and any sequence, with nothing to set up or rebuild per pro
 - **Takes from:** the full scrub, every take of every line, with line/take labels on a top track (PNG stills named like `L13_take2_AB.png`). Found by itself (the sequence with the most labels); **Change** picks another, remembered per project.
 - **Your cut:** whatever sequence you have open: a Best 3 scrub, the rough cut, a new sequence or a snapshot.
 - **Show all takes:** select a clip in your cut (or park the playhead on it). The panel matches it to the full scrub by media file and source time, so trims, slips and moves don't break it. It jumps the scrub to that exact spot and lists every take of that line; click one to jump to it. **Back to my cut** returns to where you were.
-- **Follow:** keeps the list updated as you play your cut.
+- **Follow** (on by default): keeps up in real time as you play, scrub or switch sequences, and scrolls the list to the take playing. It stays light: the scrub is read once, and while you play the panel only asks Premiere where the playhead is (the clips under it are read again when the playhead reaches another clip).
 
 The old project-data panel (flags, rebuild button) is kept in `panel-takefinder/legacy/`.
 

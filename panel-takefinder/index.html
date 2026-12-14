@@ -44,7 +44,7 @@ button.on{color:var(--pick);border-color:var(--pick)}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v19</span></h1>
+  <h1>Take Finder<span class="v">v20</span></h1>
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
   <div class="src"><span class="k">Your cut</span><b id="cname" class="dim">the sequence you have open</b></div>
@@ -61,7 +61,10 @@ button.on{color:var(--pick);border-color:var(--pick)}
   <div id="list"></div>
 </div>
 <script>
-// Take Finder v19. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v20. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
+// read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
+// when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
 // "Your cut" is whatever sequence the editor has open: a new sequence, a duplicate or a snapshot works the moment it's
 // open (v18 remembered one child sequence by its ID, so in a new sequence it quietly read the old one).
 // "Takes from" is the full scrub, found by itself: the sequence with the most take labels (PNG stills); Change picks another.
@@ -70,7 +73,8 @@ button.on{color:var(--pick);border-color:var(--pick)}
 const CEP = window.__adobe_cep__;
 const $ = id => document.getElementById(id);
 const ev = src => new Promise(r => { if (!CEP) { r("__nocep"); return; } CEP.evalScript(src, r); setTimeout(() => r("__timeout"), 8000); });
-let projKey = "", seqs = [], parent = "", back = null, following = false, lastSig = "";
+let projKey = "", seqs = [], parent = "", back = null, following = localStorage.getItem("tf.follow") !== "0", lastSig = "";
+let IDX = null, IDXfor = "", IDXat = 0, cur = null, lastFull = 0, shownSig = "";
 function status(m){ $("status").textContent = m; clearTimeout(status.t); status.t = setTimeout(() => $("status").textContent = "", 6000); }
 const fmt = s => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return m + ":" + (x < 10 ? "0" : "") + x.toFixed(1); };
 
@@ -92,7 +96,7 @@ function tf_under(s, t){
   if(sel && sel.length){
     for(var i=0;i<sel.length;i++){ var k=sel[i]; if(!k.projectItem || tf_isLabel(k.name)) continue;
       if(!(t>=k.start.seconds-0.001 && t<k.end.seconds)) continue;   // a leftover selection away from the playhead doesn't count
-      out.push([tf_media(k), tf_inSrc(k)+(t-k.start.seconds)*tf_speed(k), k.mediaType=="Video", k.name]); }
+      out.push([tf_media(k), tf_inSrc(k)+(t-k.start.seconds)*tf_speed(k), k.mediaType=="Video", k.name, k.start.seconds, k.end.seconds, tf_inSrc(k), tf_speed(k)]); }
     if(out.length) return out;
   }
   // top visible video first, then lower video, then audio; switched-off clips and hidden tracks are skipped
@@ -101,7 +105,7 @@ function tf_under(s, t){
     if(hid) continue;
     for(var c=0;c<tr.clips.numItems;c++){ var k=tr.clips[c], off=false; try{ off=k.disabled; }catch(e){}
       if(!off && k.start.seconds<=t+0.001 && k.end.seconds>t+0.001 && k.projectItem && !tf_isLabel(k.name))
-        out.push([tf_media(k), tf_inSrc(k)+(t-k.start.seconds)*tf_speed(k), g==0, k.name]); } }
+        out.push([tf_media(k), tf_inSrc(k)+(t-k.start.seconds)*tf_speed(k), g==0, k.name, k.start.seconds, k.end.seconds, tf_inSrc(k), tf_speed(k)]); } }
   return out;
 }
 // where the child's clip lives in the parent: same media file, source time inside the parent clip (else nearest)
@@ -137,6 +141,17 @@ function tf_go(id, sec){ var s=tf_seq(id); if(!s) return "no seq"; app.project.o
 function tf_list(){ var p=app.project, o=[]; for(var i=0;i<p.sequences.numSequences;i++) o.push({id:p.sequences[i].sequenceID, name:p.sequences[i].name});
   var a=p.activeSequence; return tf_json({proj:p.path, seqs:o, active:a?a.sequenceID:"", activeName:a?a.name:""}); }
 function tf_pos(){ var a=app.project.activeSequence; return a? tf_json({id:a.sequenceID, name:a.name, t:a.getPlayerPosition().seconds}) : "{}"; }
+// the scrub once, for following in the panel: every clip's media, source range and place, and the take labels
+function tf_index(pid){ var P=tf_seq(pid); if(!P) return "{}"; var clips=[], labels=[], g=[P.videoTracks,P.audioTracks];
+  for(var k=0;k<2;k++) for(var i=0;i<g[k].numTracks;i++){ var tr=g[k][i];
+    for(var c=0;c<tr.clips.numItems;c++){ var x=tr.clips[c];
+      if(tf_isLabel(x.name)){ if(k==0) labels.push([x.name.replace(/\\.[^.]+$/,""), x.start.seconds, x.end.seconds]); continue; }
+      var m=tf_media(x); if(!m) continue; var sp=tf_speed(x), a=tf_inSrc(x);
+      clips.push([m, a, a+(x.end.seconds-x.start.seconds)*sp, x.start.seconds, sp, k]); } }
+  return tf_json({clips:clips, labels:labels}); }
+// the sequence in front and the clips under its playhead (top visible first), with their ranges
+function tf_here(){ var s=app.project.activeSequence; if(!s) return "{}"; var t=s.getPlayerPosition().seconds;
+  return tf_json({id:s.sequenceID, name:s.name, t:t, under:tf_under(s,t)}); }
 // the full scrub: the sequence with the most take labels (every take of every line has one)
 function tf_findParent(){ var p=app.project, best=null, bn=0;
   for(var i=0;i<p.sequences.numSequences;i++){ var s=p.sequences[i], n=0;
@@ -173,16 +188,18 @@ async function loadSeqs(){
 function drawPicker(){
   const box = $("plist");
   box.innerHTML = seqs.map(s => `<div data-id="${s.id}" class="${s.id === parent ? "cur" : ""}">${s.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</div>`).join("");
-  box.querySelectorAll("div").forEach(el => el.onclick = async () => { parent = el.dataset.id; saveChoice(); box.style.display = "none"; await loadSeqs(); status("Takes from " + seqName(parent) + "."); });
+  box.querySelectorAll("div").forEach(el => el.onclick = async () => { parent = el.dataset.id; IDX = null; cur = null; saveChoice(); box.style.display = "none"; await loadSeqs(); status("Takes from " + seqName(parent) + "."); });
 }
 $("pchange").onclick = () => { const box = $("plist"); if (box.style.display === "block") { box.style.display = "none"; return; } drawPicker(); box.style.display = "block"; };
 function drawResult(r){
   if (r.cid) showNames(r.cid, r.cname);
   if (r.err) { $("here").innerHTML = `<div id="hint">${r.err.replace(/</g, "&lt;")}</div>`; $("list").innerHTML = ""; return; }
   const near = r.dist > 0.05 ? ` (nearest, ${r.dist.toFixed(1)} s off)` : "";
-  $("here").innerHTML = `<div class="t">${r.label ? r.label.replace(/_/g, "  ") : r.name}</div><div class="s">In ${seqName(parent).replace(/</g, "&lt;")} at ${fmt(r.at)}${near}. Your clip: ${String(r.child).replace(/</g, "&lt;")}</div>`;
+  const sub = r.inScrub ? `You're in the full scrub at ${fmt(r.at)}.` : `In ${seqName(parent).replace(/</g, "&lt;")} at ${fmt(r.at)}${near}. Your clip: ${String(r.child).replace(/</g, "&lt;")}`;
+  $("here").innerHTML = `<div class="t">${r.label ? r.label.replace(/_/g, "  ") : r.name}</div><div class="s">${sub}</div>`;
   $("list").innerHTML = (r.takes || []).map(x => `<div class="it ${r.label === x[0] ? "cur" : ""}" data-at="${x[1]}"><b>${x[0].replace(/_/g, "  ")}</b><span>${fmt(x[1])}</span></div>`).join("");
   document.querySelectorAll("#list .it").forEach(el => el.onclick = () => goParent(+el.dataset.at));
+  const c = document.querySelector("#list .it.cur"); if (c) c.scrollIntoView({block: "nearest"});
 }
 async function lookup(){
   if (!parent) { await loadSeqs(); if (!parent) { status("Press Change and pick the full scrub."); return null; } }
@@ -195,21 +212,70 @@ async function goParent(at){
   if (pos.id && pos.id !== parent) back = pos;   // remember where in your cut you were
   await jsx(`tf_go(${JSON.stringify(parent)},${at})`); status("In " + seqName(parent) + " at " + fmt(at));
 }
-$("find").onclick = async () => { const r = await lookup(); if (r && !r.err) goParent(r.at); };
+$("find").onclick = async () => { IDX = null; const r = await lookup(); if (r && !r.err) goParent(r.at); };
 $("back").onclick = async () => {
   if (!back || !seqs.some(s => s.id === back.id)) { status("Nothing to go back to yet."); return; }
   await jsx(`tf_go(${JSON.stringify(back.id)},${back.t})`); status("Back in " + back.name + ".");
 };
-$("follow").onclick = () => { following = !following; $("follow").classList.toggle("on", following); status(following ? "Following your cut's playhead." : "Follow off."); if (following) poll(); };
-// no background work: Premiere is only asked for something while Follow is on, or when you come back to the panel
-async function poll(){
-  if (!following) return;
-  const pos = JSON.parse(await jsx("tf_pos()") || "{}");
-  const sig = pos.id + ":" + (pos.t || 0).toFixed(1);
-  if (pos.id && pos.id !== parent && sig !== lastSig) { lastSig = sig; await lookup(); }
-  setTimeout(poll, 700);
+function setFollow(on){ following = on; $("follow").classList.toggle("on", on); try { localStorage.setItem("tf.follow", on ? "1" : "0"); } catch (e) {} }
+$("follow").onclick = () => { setFollow(!following); status(following ? "Following as you play." : "Follow off."); if (following) tick(); };
+const keyOf = p => { let n = String(p); n = n.substring(Math.max(n.lastIndexOf("/"), n.lastIndexOf("\\")) + 1); const d = n.lastIndexOf("."); return (d > 0 ? n.substring(0, d) : n).toLowerCase(); };
+async function loadIndex(){   // the scrub, once: every clip by file name, and the take labels in time order
+  let d = {}; try { d = JSON.parse(await jsx(`tf_index(${JSON.stringify(parent)})`) || "{}"); } catch (e) {}
+  const byKey = new Map();
+  for (const c of d.clips || []) { const k = keyOf(c[0]); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(c); }
+  IDX = {byKey, labels: (d.labels || []).sort((a, b) => a[1] - b[1])}; IDXfor = parent; IDXat = Date.now();
 }
-loadSeqs(); window.addEventListener("focus", loadSeqs);   // new sequences appear when you click into the panel
+function takesAt(at){   // the label at a spot in the scrub, and every take of that line
+  const L = IDX.labels; let here = L.find(x => x[1] <= at + 0.01 && x[2] > at + 0.01) || null;
+  if (!here) for (const x of L) if (x[1] <= at + 0.5 && at - x[2] < 1.5) here = x;
+  const key = here ? here[0].split("_")[0] : null;
+  return {label: here ? here[0] : null, line: key, takes: key ? L.filter(x => x[0].split("_")[0] === key) : L.filter(x => Math.abs(x[1] - at) < 45)};
+}
+function matchHere(under){   // same rule as Show all takes: exact file first, the top clip wins unless over 1 s further off
+  let best = null;
+  under.forEach((u, ui) => { if (!u[0]) return; const src = u[1];
+    for (const c of IDX.byKey.get(keyOf(u[0])) || []) { const same = c[0] === u[0], a = c[1], b = c[2];
+      const d = src < a ? a - src : (src > b ? src - b : 0), score = d + ui + (c[5] === 0 ? 0 : 0.0005) + (same ? 0 : 0.0001);
+      if (!best || score < best.score) best = {score, dist: d, at: c[3] + (Math.min(Math.max(src, a), b) - a) / c[4], child: u[3]}; } });
+  return best ? Object.assign(best, takesAt(best.at)) : null;
+}
+function drawFollow(r){   // redraw the list only when the take changes; otherwise just the time
+  const sig = (r.err || "") + "|" + r.label + "|" + r.line + "|" + (r.child || "");
+  if (sig !== shownSig) { shownSig = sig; drawResult(r); return; }
+  const s = document.querySelector("#here .s"); if (s && !r.err && r.at !== undefined) s.textContent = r.inScrub ? `You're in the full scrub at ${fmt(r.at)}.` : `In ${seqName(parent)} at ${fmt(r.at)}${r.dist > 0.05 ? ` (nearest, ${r.dist.toFixed(1)} s off)` : ""}. Your clip: ${r.child}`;
+}
+async function follow(pos){
+  if (!parent) return;
+  if (!IDX || IDXfor !== parent || Date.now() - IDXat > 120000) await loadIndex();   // the scrub rarely changes: re-read every 2 min at most
+  if (pos.id === parent) {   // in the scrub itself: the take under its playhead
+    showNames(pos.id, pos.name); cur = null;
+    const r = takesAt(pos.t); drawFollow(r.label ? Object.assign(r, {at: pos.t, dist: 0, inScrub: true, child: ""}) : {err: "You're in the full scrub, between takes."}); return;
+  }
+  let under; const now = Date.now();
+  if (cur && cur.id === pos.id && pos.t >= cur.a - 0.001 && pos.t < cur.b && now - lastFull < 3000) {
+    under = cur.under.map(u => [u[0], u[6] + (pos.t - u[4]) * u[7], u[2], u[3], u[4], u[5], u[6], u[7]]);   // still on the same clips: no need to ask Premiere
+  } else {
+    let h = {}; try { h = JSON.parse(await jsx("tf_here()") || "{}"); } catch (e) {}
+    if (!h.id) return;
+    lastFull = now; under = h.under || []; showNames(h.id, h.name);
+    cur = under.length ? {id: h.id, a: Math.max(...under.map(u => u[4])), b: Math.min(...under.map(u => u[5])), under} : null;
+  }
+  if (!under.length) { drawFollow({err: "No clip under the playhead."}); return; }
+  const r = matchHere(under);
+  if (!r && Date.now() - IDXat > 10000) IDX = null;   // the scrub may have changed: read it again next tick
+  drawFollow(r || {err: "That clip's footage isn't in " + seqName(parent) + "."});
+}
+// light polling, only while Follow is on: where the playhead is, 3 times a second (slower while the panel is hidden)
+async function tick(){
+  if (!following) return;
+  let pos = {}; try { pos = JSON.parse(await jsx("tf_pos()") || "{}"); } catch (e) {}
+  const sig = pos.id + ":" + (pos.t || 0).toFixed(2);
+  if (pos.id && sig !== lastSig) { lastSig = sig; try { await follow(pos); } catch (e) {} }
+  setTimeout(tick, document.hidden ? 2000 : 330);
+}
+setFollow(following);
+loadSeqs().then(() => { if (following) tick(); }); window.addEventListener("focus", loadSeqs);   // new sequences appear when you click into the panel
 </script>
 </body>
 </html>

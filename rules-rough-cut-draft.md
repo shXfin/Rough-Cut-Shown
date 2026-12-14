@@ -257,6 +257,9 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
   new sequence or a snapshot it quietly read the old one. Now "Your cut" is the sequence in front and "Takes from" (the
   full scrub) is found by its take labels; Change picks another. Nothing per project for Claude to build except the
   full scrub with its labels.
+- **Take Finder v20 follows in real time, lightly** (Follow is on by default). The scrub is read once into the panel;
+  each tick (3 a second) asks Premiere only where the playhead is, and the clips under it are read again only when the
+  playhead reaches another clip, or every 3 s for edits. A full lookup on every move (v18/v19) is too heavy for playback.
 
 ## Take Finder panel (inside Premiere) and multicam review (2026-11-04)
 - Editors work in Premiere, not a browser. `panel-takefinder/` is our own CEP panel (separate from the Claude Adobe
