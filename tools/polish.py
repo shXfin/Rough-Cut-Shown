@@ -13,7 +13,7 @@ def _read(path, af=None):
 def _ramp(g, n):   # smooth a per-window gain curve to samples, with ~40 ms ramps
     k = int(0.04 * SR); x = np.repeat(g, n)
     return np.convolve(x, np.ones(k) / k, "same")
-def dewind(path, out, over_db=4.0, depth=0.9):   # v4: Mateus still heard wind at 7/0.75
+def dewind(path, out, over_db=4.0, depth=0.9):   # v4: the reviewer still heard wind at 7/0.75
     # a gust = the band under ~350 Hz jumping while the voice band (0.8-3 kHz) does not (Notch L30 at 1.3 s: low +14 dB,
     # voice +4). Measured against the piece's own usual balance, since male voices also live at 100-300 Hz.
     x = _read(path); hi = _read(path, "highpass=f=350:poles=2,highpass=f=350:poles=2")

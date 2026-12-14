@@ -4,6 +4,9 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 
 ## 2026-12-15
 
+### Changed
+- Public repo clean-up: people's names in tool comments replaced by their role (the editor, a reviewer, the founder), a client's funding line in an example replaced, and the no-names rule now says what it means: project names are fine; people's names and client business details are not. Comments only: every tool's code is unchanged.
+
 ### Added
 - Every Claude session that connects through the Premiere bridge is now told where to start: how to target Premiere safely (project by .prproj path, sequences by ID), and where the rough-cut repo and its runbook are on that Mac (`install.sh` records the repo folder in the bridge config). The bridge must be re-installed (`./install.sh --bridge-only`) and Claude Code restarted to pick it up. Every v1 tool is unchanged.
 - README and the bridge README: "New to the agent? Start here". The runbook got the full review from real projects: what to ask the editor before the download finishes, DaVinci Resolve proxies for every camera format, clean sound between the full scrub and the Best 3, the rough cut layout and sound, colour labels and bins, the full check before any hand-over, review-round order and the export presets.

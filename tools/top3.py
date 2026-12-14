@@ -1,4 +1,4 @@
-# top3.py work_dir [N]   -> top3.json + top3.txt: the N best takes per script line, for Sam's short scrub
+# top3.py work_dir [N]   -> top3.json + top3.txt: the N best takes per script line, for the short (Best 3) scrub
 # A take is ranked on its sound (pick.py's rank: wording, stumbles, pauses, wind, cameraman/no-voice excluded) PLUS
 # eyeline (eyeline.py: share of the spoken line where every founder looks at the lens). Eyeline is a must: a take
 # under EYE_MIN is only used when a line has no better ones, and is flagged so the editor knows.

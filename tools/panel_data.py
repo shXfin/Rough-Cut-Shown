@@ -7,7 +7,7 @@ TH = os.path.join(W, "finder", "thumbs"); os.makedirs(TH, exist_ok=True)
 LINES = {l["line"]: l for l in json.load(open(os.path.join(W, "lines.json")))}
 SCRUB = json.load(open(os.path.join(W, os.environ.get("SCRUB_REPORT", f"{PJ}_SCRUB_grid.takes.json"))))
 # every scrub of the project (work/scrubs.json: [{seq, report, xml}], the full one first). Each take carries where it
-# sits in EACH scrub, so the panel can jump to and follow any of them (Sam's 3-take scrub, the full one, the next one).
+# sits in EACH scrub, so the panel can jump to and follow any of them (the 3-take scrub, the full one, the next one).
 _reg = os.path.join(W, "scrubs.json")
 SCRUBS = json.load(open(_reg)) if os.path.exists(_reg) else [dict(seq=f"{CLIENT.upper()} REVIEW 2 - Scrub (every take, A and B side by side)", report=f"{PJ}_SCRUB_grid.takes.json", xml=f"{PJ}_SCRUB_grid.xml")]
 AT = {}   # (line, take, src) -> {scrub seq: second}

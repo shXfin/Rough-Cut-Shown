@@ -2,7 +2,7 @@
 # Lip sync check on the LIVE edit (your hand edits included): for every picture clip, the camera's own scratch audio is
 # cross-correlated with the lav sound playing under it on A1. The lag is how far picture and sound are apart.
 # The dump is lines "TRACK|name|start|end|inPoint|DIS|mediaPath" (V tracks and A1), made by the Premiere dump snippet.
-# Concurrence 2026-11-10: text-sync said every line was within 40 ms, yet Shafin saw L18 off. Measure, don't trust the pairing.
+# Concurrence 2026-11-10: text-sync said every line was within 40 ms, yet the editor saw L18 off. Measure, don't trust the pairing.
 import json, os, sys, glob, subprocess
 import numpy as np
 W = sys.argv[1]; DUMP = sys.argv[2]; REC = sys.argv[3] if len(sys.argv) > 3 else None

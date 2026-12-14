@@ -1,7 +1,7 @@
 # fo_voice.py lines.json voice_dir out.json   -> which official voice file(s) replace each AI-character line
 # On Wajo, Fo's lines were read off-mic by crew as placeholders (noise floor only ~8 dB under the voice).
 # The real Fo voice was rendered later as separate files listed in LINES.txt. A script line can need
-# more than one file ("My pleasure, Shivani." + "Hi, I'm Fo ..."), so files are matched by containment.
+# more than one file ("My pleasure, <founder>." + "Hi, I'm Fo ..."), so files are matched by containment.
 import json, os, re, sys, glob
 from rapidfuzz import fuzz
 LINES = json.load(open(sys.argv[1])); VDIR = sys.argv[2]; OUT = sys.argv[3]

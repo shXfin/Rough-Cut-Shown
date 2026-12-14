@@ -1,5 +1,5 @@
 # build_scrub.py work_dir out.xml   -> the SCRUB: every take of every script line, in script order, labelled,
-# with every synced camera stacked over the recorder sound (Socrates' SELECTS tab, Mateus's day-2 deliverable).
+# with every synced camera stacked over the recorder sound (Socrates' SELECTS tab, a reviewer's day-2 deliverable).
 # Reviewers pick takes from it; the rough cut is built from the picks afterwards.
 # Inputs in work_dir: lines.json, takes.json, sources.json, sync_a_ok.jsonl / sync_b_ok.jsonl
 # (verified syncs: cam_time = recorder_time + offset_s). Cameras without a verified sync for a take are left off.
@@ -11,12 +11,12 @@ RC = len(sys.argv) > 3 and sys.argv[3] == "--rough-cut"   # rough cut: only the 
 J = lambda n: json.load(open(os.path.join(W, n)))
 LINES = {l["line"]: l for l in J("lines.json")}
 TAKES = J("takes.json")
-# the scrub is ALWAYS multicam (Shafin: one scrub, eagle eye on every camera): every camera on, then ppro_grid.py
+# the scrub is ALWAYS multicam (the editor: one scrub, eagle eye on every camera): every camera on, then ppro_grid.py
 # tiles them side by side. GRID=0 builds a single-camera scrub; the rough cut and per-line builds stay single-camera.
 GRID = os.environ.get("GRID", "1") == "1" and not RC and not os.environ.get("LINE")
 SRC = {os.path.basename(p): p for p in J("sources.json")}
 FPS = 24000/1001; fr = lambda s: int(round(s * FPS))
-GAP_TAKE, GAP_LINE, HANDLE = 0.0, 1.0, 0.5   # Mateus: no black between takes, the take number resetting shows a new line
+GAP_TAKE, GAP_LINE, HANDLE = 0.0, 1.0, 0.5   # reviewer: no black between takes, the take number resetting shows a new line
 TAIL = 0.5   # after the last word: Whisper ends words early, and a falling last word ("...more info") needs room to finish
 if RC: GAP_TAKE, GAP_LINE, HANDLE, TAIL = 0.0, 0.0, 0.2, 0.4   # seconds between takes / between lines; air kept around each take
 REC_TRACK = 1                                 # unbaked scrub only; baked pieces pick the speaker's own channel (best_channel)
@@ -42,7 +42,7 @@ def size(p):
                            capture_output=True, text=True).stdout.strip().split(",")
         _size[p] = (int(o[0]), int(o[1])) if len(o) == 2 else (1920, 1080)
     return _size[p]
-BAKE = os.environ.get("BAKE") == "1"   # clean each piece (Mateus: noise, hum, sibilance)
+BAKE = os.environ.get("BAKE") == "1"   # clean each piece (reviewer: noise, hum, sibilance)
 VO = os.path.abspath(os.path.join(W, "vo_RC" if RC else (f"vo_line_{os.environ['LINE']}" if os.environ.get("LINE") else "vo_SCRUB"))); 
 CLEAN = ("highpass=f=90:poles=2,highpass=f=90:poles=2,lowshelf=f=180:g=-4:t=s:width=0.7,"   # steady outdoor rumble under the voice, gently                 # wind and rumble: steep 24 dB/oct under the voice
          "equalizer=f=60:t=q:w=10:g=-18,equalizer=f=120:t=q:w=10:g=-10,equalizer=f=180:t=q:w=10:g=-6,"   # 60 Hz hum (US mains)
@@ -77,7 +77,7 @@ def EQREF():
     if not _ref: _ref.append(matcheq.project_ref(W, SRC, lambda w, a, d: best_channel(w, a, d)[0]))
     return _ref[0]
 FILE_HANDLE = float(os.environ.get("FILE_HANDLE", "2.0"))   # seconds of extra sound kept in each piece file, both sides
-# Shafin: "if I see anything cut off, I should be able to drag the audio" - like camera footage, every piece carries
+# The editor: "if I see anything cut off, I should be able to drag the audio" - like camera footage, every piece carries
 # handles. The clip in the sequence plays only the edit; dragging its edge out reveals the real sound around it.
 LAST_PRE = [0.0]   # how far into the file the edit starts (s0 - file start), for the clip's in point
 def bake(wav, s0, s1, n, fin=0.012, fout=0.012, mute_in=0.0, mute_out=0.0, handle=None):
@@ -92,7 +92,7 @@ def bake(wav, s0, s1, n, fin=0.012, fout=0.012, mute_in=0.0, mute_out=0.0, handl
     import polish   # gust-only wind cut, then pops/bumps turned down to speech level (hand clip-gain work)
     polish.dewind(tmp, tmp + ".w.wav"); os.replace(tmp + ".w.wav", tmp)
     polish.despike(tmp, tmp + ".s.wav"); os.replace(tmp + ".s.wav", tmp)
-    polish.detick(tmp, tmp + ".t.wav"); os.replace(tmp + ".t.wav", tmp)   # Mateus: the ticking under everything
+    polish.detick(tmp, tmp + ".t.wav"); os.replace(tmp + ".t.wav", tmp)   # reviewer: the ticking under everything
     polish.unmuffle(tmp, tmp + ".u.wav"); os.replace(tmp + ".u.wav", tmp)   # lav going dull when he moves (Concurrence L24)
     polish.desibilance(tmp, tmp + ".d.wav"); os.replace(tmp + ".d.wav", tmp)   # s sounds lifted with the top end: pulled back per frame
     # loudness measured on the EDIT only, so handles never change the level of what plays
@@ -157,7 +157,7 @@ def clip(cid, path, kind, start, inp, length, enabled=True, fin=0, fout=0, punch
     return (f'<clipitem id="{cid}"><name>{escape(os.path.basename(path))}</name>{en}<duration>{fr(dur(path))}</duration>{RATE}'
             f'<start>{start}</start><end>{start+length}</end><in>{inp}</in><out>{inp+length}</out>{file_el(path, kind)}{st}{fx}</clipitem>')
 
-LBL = []   # burned-in labels for the multicam scrub export (Mateus): "CAM A - Take 1", take numbers restart every line
+LBL = []   # burned-in labels for the multicam scrub export (for a reviewer): "CAM A - Take 1", take numbers restart every line
 LN = lambda L: L[1:].lstrip("0") or "0"   # line id -> label number (L07b -> 7b)
 _tg = os.path.join(W, "take_tags.json"); TAGS = json.load(open(_tg)) if os.path.exists(_tg) else {}
 # listen.py: Astra's note, score and two options per line, shown on the labels (suggestions to check by ear)
@@ -241,7 +241,7 @@ def tc(x):
     f = int(round(x * FPS)); return f"{f // (24*3600):02d}:{f // (24*60) % 60:02d}:{f // 24 % 60:02d}:{f % 24:02d}"
 ONLY = os.environ.get("LINE")   # takes-by-line: one short sequence per script line, every take of it back to back
 if ONLY: by_line = {ONLY: by_line.get(ONLY, [])}
-if os.environ.get("KEEP"):   # top3.json: only the chosen takes per line (Sam: 3 best takes, not 16-19)
+if os.environ.get("KEEP"):   # top3.json: only the chosen takes per line (reviewers: 3 best takes, not 16-19)
     _k = json.load(open(os.environ["KEEP"]))
     by_line = {L: [dict(t, **({"end": k["end"]} if "end" in k else {})) for t in ts for k in _k.get(L, [])
                    if t["take"] == k["take"] and t["src"] == k["src"]] for L, ts in by_line.items()}

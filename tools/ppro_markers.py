@@ -1,6 +1,6 @@
 # ppro_markers.py work_dir "Scrub sequence name"   -> editor-friendly markers on the scrub, inside Premiere
 # 1. One RANGE marker per script line spanning all its takes, alternating green / blue, named
-#    "Line 1: We raised $8M to build Notch (19 takes)": where one line's takes end and the next begins is obvious.
+#    "Line 1: <first words of the line> (19 takes)": where one line's takes end and the next begins is obvious.
 # 2. A CLIP marker on every take's own audio piece: "PICKED, take 6 of 19" or "ALT, take 3 of 19" (red if it's the
 #    cameraman reading the line). The pieces are scrub-only files, so these never show up in the rough cut.
 # 3. With listen.py's notes (listen.json): Astra's score, note and option number on each take's tag, the problems it

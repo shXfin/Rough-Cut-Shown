@@ -5,7 +5,7 @@
 #   SIG    DNSMOS speech quality 1-5 (Microsoft, no reference)    -> how natural/clean the VOICE sounds (coloration, distortion)
 #   BAK    DNSMOS background quality 1-5                          -> noise/hiss/room under the voice
 #   dSIG   SIG of the mix minus SIG of the untouched recorder at the same moment -> < -0.2 means our processing HURT the voice
-# Concurrence 2026-11-10: Shafin heard "some parts good, some parts bad" after effects were stacked on the raw lav.
+# Concurrence 2026-11-10: the editor heard "some parts good, some parts bad" after effects were stacked on the raw lav.
 import json, os, sys, glob, subprocess
 import numpy as np, onnxruntime as ort
 if len(sys.argv) < 4: sys.exit("usage: audio_ear.py mix.wav timeline_dump.txt recorder_dir")

@@ -57,7 +57,7 @@ def file_el(path, kind):
             f'<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate><duration>{fr(dur(path))}</duration><media>{media}</media></file>')
 
 RATE = '<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>'
-# Recorder tracks: 1 = mix, 4 = lav (on Shivani, ~10 dB cleaner). The lav only hears the person wearing it:
+# Recorder tracks: 1 = mix, 4 = lav (on the founder, ~10 dB cleaner). The lav only hears the person wearing it:
 # Fo's lines were read off-mic by crew and came out silent on the lav in v05, so other speakers use the mix.
 LAV, MIX = 4, 1
 WHO = {l["line"]: l.get("who", "SHIVANI") for l in json.load(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "lines.json")))}
@@ -125,7 +125,7 @@ FOV_LEN = {k: sum(_vlen(f) for f in fs) + FO_GAP * (len(fs) - 1) for k, fs in FO
 # Section holds (learned from Shown's own rough cuts: tight 0.2-0.5 s pauses inside a section, one
 # deliberate breath at a section change). The last line of every section keeps HOLD seconds of air
 # after it: picture runs on, sound is room tone. A "trim point" marker sits where a tight cut would be.
-HOLD = float(os.environ.get("SECTION_HOLD", "2.0"))   # Shafin: 2 s, so the next editor has room (editors use ~1 s)
+HOLD = float(os.environ.get("SECTION_HOLD", "2.0"))   # editor: 2 s, so the next editor has room (editors use ~1 s)
 hold_of, trim_at = {}, {}
 
 cuts = []; blk = -1
@@ -218,7 +218,7 @@ def _bake(src, ch, ss, d, b, fade=0.02, target_db=-20.0, line=None, out_suffix="
 
 SECTION = {"HOOK": "Hook", "HOOK1": "Alt hook", "AHA": "Demo 1", "AHA2": "Demo 2", "AHA3": "Demo 3",
            "CLOSE": "Closing", "CTA": "Call to action"}
-ANGLE_TRACKS = ["B", "C", "A"]   # V1 phone, V2 BTS, V3 Shivani (top)
+ANGLE_TRACKS = ["B", "C", "A"]   # V1 phone, V2 BTS, V3 founder (top)
 
 # A cam has no audio, so it is placed from camera timecode (the originals' Sony XML sidecars, read once
 # into originals.json). Unverified: A and B clocks may not be jammed, so every A shot is labelled
@@ -241,7 +241,7 @@ def chair_empty(path, at, half):
         _empty = frame(ref, 30.0) if ref else False
     f = frame(path, at + half)
     if _empty is False or f is None: return False
-    return float(np.abs(f - _empty).mean()) < 15.0   # Wajo: empty chair 8-9, Shivani seated 21-25
+    return float(np.abs(f - _empty).mean()) < 15.0   # Wajo: empty chair 8-9, founder seated 21-25
 def a_from_b(bclip):   # -> (A proxy path, seconds A started after B)
     n = bclip[4:8]; b_orig = bclip.replace("_proxy.mp4", ".MP4")
     a_orig = next((k for k in ORIG if k.startswith("B029" + n)), None)
@@ -265,8 +265,8 @@ for n, p in enumerate(PICKS):
     else:   # camera-only take (or unsynced recorder take): picture and sound from the same file
         audio = (SRC[p["src"]], s_in)
         if p["src"].endswith(".mp4"): angles["C" if "C_CAM" in SRC[p["src"]] else "A"] = (SRC[p["src"]], s_in)
-    # Cameras by role, not by letter (Wajo: A = Shivani, B = the phone that is Fo, C = roaming BTS).
-    # Shivani's lines show her; everyone else's lines show the phone. C is the alternate underneath.
+    # Cameras by role, not by letter (Wajo: A = the founder, B = the phone that is Fo, C = roaming BTS).
+    # The founder's lines show her; everyone else's lines show the phone. C is the alternate underneath.
     founder = WHO.get(p["line"]) == "SHIVANI"
     if founder:
         pref = ["A", "C", "B"]

@@ -1,4 +1,4 @@
-# Changes from Sam's Socrates agent
+# Changes from the Socrates agent
 
 Running list for the daily sync: what we changed from Socrates (the starting point), why, and the proof.
 Newest first. Each line: what changed · why · how we know it worked.
@@ -6,7 +6,7 @@ Newest first. Each line: what changed · why · how we know it worked.
 ## Nov 3, 2026
 
 **Tools and setup**
-- **Pushed the pipeline to GitHub** (`shXfin/Rough-Cut-Shown`, private, Sam added). Code and rules only; no client footage, audio, scripts or transcripts.
+- **Pushed the pipeline to GitHub** (`shXfin/Rough-Cut-Shown`, private at the time, shared with the team). Code and rules only; no client footage, audio, scripts or transcripts.
 - **Proxies straight from Aspect, shrunk to 540p** (`tools/fetch_proxies.sh`). The test project: 43 clips, 2 h of footage, 208 MB instead of 270 GB of originals. Nothing is created or changed on Aspect.
 - **Recorder audio read straight from Aspect originals,** never copied, never proxies.
 - **Installing (not used yet):** CrisperWhisper (catches "um"s and stumbles for take scoring), active speaker detection (who is talking on screen, for two-person shoots), MediaPipe (face, eyes, blinks). Will be added one at a time and measured.

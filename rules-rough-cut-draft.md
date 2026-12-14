@@ -594,7 +594,7 @@ Vision
 - Result on one review version: line spread 5.4 dB down to 3.3 dB, the whole mix at -18.2 LUFS with -6 dBFS peaks (dialogue best practice: peaks -6 to -10, deliver about -16 LUFS / -1 dBTP once music is in). Two lines were still flagged PROCESSING HURTS (1:44, 1:50): offer to strip the Dialogue preset from just those lines.
 
 ## Changelog is mandatory (2026-11-10)
-- Every change to tools, panel or rules gets an entry in CHANGELOG.md (date, Added/Changed/Fixed), in the same commit, before pushing. No client, project or person names: the repo is public.
+- Every change to tools, panel or rules gets an entry in CHANGELOG.md (date, Added/Changed/Fixed), in the same commit, before pushing. No people's names and no client business details: the repo is public.
 
 ## Review labels: the approved design (2026-11-16)
 Every shot in a review scrub (full scrub or Best 3) carries a burned-in label on its own top track (PNG stills on V3). The editor can switch the track off for the clean cut.
@@ -730,5 +730,7 @@ A previz is a quick 3D render (example: headless Blender, EEVEE) used as the mot
 
 ## How to write these rules (hard rule)
 - Every rule must make sense on any project. Write the general principle; a project's specifics (a character's name, "the phone", one camera's numbers) can only appear as a labelled example.
-- No client, project or person names: the repo is public.
+- The repo is public. Project names are fine (as labelled examples). Never people's names (founders, crew, editors,
+  reviewers: write the role instead) and never client business details (funding, valuations, unannounced plans,
+  lines the client hasn't approved).
 - Before every push, reread the new rules and the changelog entry against this section.
