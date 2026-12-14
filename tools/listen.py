@@ -13,7 +13,9 @@
 # can judge the same take differently on another run, so its notes are suggestions ("Astra heard..."), not facts.
 #
 # Cost: 1 to 2K tokens per take when the takes go in batches (20 to 40K per call of about 20 takes, 1 to 2 minutes).
-# It sends the takes' audio (only the takes) to OpenAI. The notes stay in work_dir, which is never committed.
+# It sends the takes' audio (only the takes) to OpenAI. The notes stay in work_dir, which is never committed. Codex runs
+# read-only with every MCP server off, in a temp folder holding only the clips; its read-only sandbox could still read
+# other files, so the prompt tells it not to, and it never has a reason to.
 # Audio: the recorder file from sources.json (AUDIO_DIR=folder if the recorder files moved), else the synced camera's
 # audio (sync_a_ok.jsonl / sync_b_ok.jsonl, or work_dir/audio_A/<camera clip>.wav). Each take is cut with 0.3 s of air,
 # from the speaker's own channel (the loudest), at the same level for every take.
@@ -26,8 +28,14 @@ if os.environ.get("SHOWN_LISTEN_OFF"): print("Listening pass is off (SHOWN_LISTE
 args = sys.argv[1:]
 if not args or args[0].startswith("-"): sys.exit(USAGE)
 W = os.path.abspath(args[0]); REDO = "--redo" in args
-ONLY = set(args[args.index("--lines") + 1].split(",")) if "--lines" in args else None
-BATCH = int(args[args.index("--batch") + 1]) if "--batch" in args else 24
+def opt(name, default):
+    if name not in args: return default
+    i = args.index(name) + 1
+    if i >= len(args) or args[i].startswith("-"): sys.exit(USAGE)
+    return args[i]
+ONLY = set(opt("--lines", "").split(",")) - {""} or None
+try: BATCH = max(1, int(opt("--batch", "24")))
+except ValueError: sys.exit(USAGE)
 MODEL = os.environ.get("LISTEN_MODEL", "gpt-6.3-astra"); EFFORT = os.environ.get("LISTEN_EFFORT", "medium")
 PAD, SR = 0.3, 16000
 OUT = os.path.join(W, "listen.json")
@@ -43,8 +51,9 @@ def codex_bin():
 
 def no_tools():   # listening needs no tools: switch off every MCP server in the Codex config (Premiere bridge included)
     cfg = os.path.join(os.environ.get("CODEX_HOME", os.path.expanduser("~/.codex")), "config.toml")
-    names = re.findall(r"^\[mcp_servers\.([A-Za-z0-9_-]+)\]\s*$", open(cfg).read(), re.M) if os.path.exists(cfg) else []
-    return [x for n in names for x in ("-c", f"mcp_servers.{n}.enabled=false")]
+    heads = re.findall(r'^\s*\[mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\]', open(cfg).read(), re.M) if os.path.exists(cfg) else []
+    names = {q or b for q, b in heads}
+    return [x for n in sorted(names) for x in ("-c", f"mcp_servers.{n if re.fullmatch(r'[A-Za-z0-9_-]+', n) else json.dumps(n)}.enabled=false")]
 
 _dur, _chn = {}, {}
 def probe(p):
@@ -79,7 +88,7 @@ def cut(tk, out):   # the take, 0.3 s of air each side, speaker's own (loudest) 
     path, off = audio_for(tk)
     if not path: return None
     _, ch = probe(path); s0 = max(0.0, tk["start"] + off - PAD); du = tk["end"] - tk["start"] + 2 * PAD
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{s0:.3f}", "-t", f"{du:.3f}", "-i", path, "-vn", "-ar", str(SR),
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{s0:.3f}", "-t", f"{du:.3f}", "-i", path, "-map", "0:a:0", "-ar", str(SR),
                           "-f", "s16le", "-"], capture_output=True).stdout
     if not raw or not ch: return None
     x = np.frombuffer(raw[: len(raw) // (2 * ch) * 2 * ch], np.int16).reshape(-1, ch).astype(np.float64)
@@ -104,10 +113,11 @@ PROMPT = ("This folder has {n} subfolders, {qs}. Each holds recorded takes (A.wa
           "every problem you hear, with at_s = seconds from the start of that file and a few words on what it is. Look for "
           "background noise, another voice, stumble or hesitation, wording change, cut off, mic bump or handling noise, wind, "
           "distortion or clipping, dropout, hum, flat or wrong energy, or anything else. An empty list if the take is clean. "
-          "Then options: the best two takes for the editor to choose from, best first (one if there is only one take). "
+          "Name each take by its file name without .wav (take = \"A\"). Then options: the best two takes for the editor to choose from, best first (one if there is only one take). "
           "Do not open any files outside this folder.")
 
 def ident(tk): return [tk["src"], round(tk["start"], 2), round(tk["end"], 2)]
+def label(i): return chr(65 + i) if i < 26 else chr(65 + i // 26 - 1) + chr(65 + i % 26)   # A..Z, then AA, AB, ...
 
 def main():
     takes = J("takes.json")
@@ -122,7 +132,8 @@ def main():
     todo = []
     for L in sorted(by):
         have = done["lines"].get(L, {}).get("takes", {})
-        if REDO or any(have.get(str(t["take"]), {}).get("id") != ident(t) for t in by[L]): todo.append(L)
+        silent = done["lines"].get(L, {}).get("no_audio", [])
+        if REDO or any(have.get(str(t["take"]), {}).get("id") != ident(t) and ident(t) not in silent for t in by[L]): todo.append(L)
     if not todo: print("Every take already has notes (--redo to listen again)."); return
     batches, cur, n = [], [], 0
     for L in todo:
@@ -132,13 +143,14 @@ def main():
     C = codex_bin(); tools_off = no_tools()
     print(f"{sum(len(by[L]) for L in todo)} takes on {len(todo)} lines, {len(batches)} call(s) to {MODEL}")
     for bi, lines in enumerate(batches, 1):
-        tmp = tempfile.mkdtemp(prefix="listen_"); key = {}
+        tmp = tempfile.mkdtemp(prefix="listen_"); key = {}; noaudio = {}
         try:
             for qi, L in enumerate(lines, 1):
                 q = f"q{qi}"; os.makedirs(os.path.join(tmp, "takes", q)); ts = list(by[L]); random.Random(L).shuffle(ts); key[q] = (L, {})
                 for i, tk in enumerate(ts):
-                    lab = chr(65 + i); at = cut(tk, os.path.join(tmp, "takes", q, lab + ".wav"))
-                    if at is None: print(f"  {L} take {tk['take']}: no audio found for {tk['src']}, skipped"); continue
+                    lab = label(i); at = cut(tk, os.path.join(tmp, "takes", q, lab + ".wav"))
+                    if at is None:
+                        print(f"  {L} take {tk['take']}: no audio found for {tk['src']}, skipped"); noaudio.setdefault(L, []).append(ident(tk)); continue
                     key[q][1][lab] = (tk, at)
             key = {q: v for q, v in key.items() if v[1]}
             if not key: continue
@@ -156,7 +168,7 @@ def main():
                 print(f"  call {bi}: no answer from Codex (exit {r.returncode}): {(r.stderr or '').strip().splitlines()[-1:]}"); continue
             for ln in ans.get("lines", []):
                 if ln.get("q") not in key: continue
-                L, m = key[ln["q"]]; rec = done["lines"].setdefault(L, {"takes": {}})
+                L, m = key[ln["q"]]; rec = done["lines"][L] = {"takes": {}, "no_audio": noaudio.get(L, [])}
                 for tkn in ln.get("takes", []):
                     if tkn.get("take") not in m: continue
                     tk, at = m[tkn["take"]]; dur = tk["end"] - tk["start"] + 2 * PAD
@@ -164,10 +176,10 @@ def main():
                         problems=[dict(type=p["type"], t=round(at + min(max(p["at_s"], 0), dur) - tk["start"], 2), what=p["what"].strip())
                                   for p in tkn.get("problems", [])])
                 good = lambda k: rec["takes"].get(str(k), {}).get("score", 0) >= 6   # no "OPTION 2" on a take it scored 1/10
-                rec["options"] = [m[o][0]["take"] for o in ln.get("options", []) if o in m and good(m[o][0]["take"])][:2]
+                rec["options"] = list(dict.fromkeys(m[o][0]["take"] for o in ln.get("options", []) if o in m and good(m[o][0]["take"])))[:2]
                 print(f"  {L}: options {', '.join('take %d' % k for k in rec['options'])}")
             done["model"] = MODEL; done["made"] = time.strftime("%Y-%m-%d %H:%M")
-            json.dump(done, open(OUT, "w"), indent=1)
+            json.dump(done, open(OUT + ".tmp", "w"), indent=1); os.replace(OUT + ".tmp", OUT)
             print(f"  call {bi}/{len(batches)}: {sum(len(v[1]) for v in key.values())} takes, {time.time() - t0:.0f} s, {tok.group(1) if tok else '?'} tokens")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)   # the clips are copies of client audio: never left behind

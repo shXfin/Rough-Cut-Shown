@@ -188,6 +188,21 @@ Keep client details and private feedback out of Git.
   notes stay in the work folder. `SHOWN_LISTEN_OFF=1` turns it off everywhere. Codex can't watch video files from a
   script, so it judges sound only.
 
+## Claude and Codex: who does what (2026-12-15)
+Measured with a blind benchmark (same files and prompts, answers hidden): take picking on 28 lines with an editor's
+own picks, 12 clips with planted sound problems, a code review with 6 planted bugs, a coding task with 15 hidden
+tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; take picking differed by 1 to 3 lines.
+- **Listening is Codex's job** (GPT-6.3 Astra hears audio; Claude can't). Use `tools/listen.py`.
+- **The scrub card shows pick.py's top two plus Astra's two options.** Together they held the editor's take on 22 of
+  28 lines. A vote between agents for one best take did worse than any single opinion, so never auto-pick by vote.
+- **Small self-contained scripts and fixes: Codex** (same correctness, about 2.5 times faster). **The Premiere
+  bridge, multi-file pipeline changes and anything touching the safety rules: Claude**, which owns that code and its tests.
+- **Cross-review before a push:** each agent reviews the other's change. Both found every planted bug, and each found
+  different real issues.
+- **Eyeline from small frames is unreliable for both** (13 of 20). Use the face-tracking measurement.
+- **One agent in Premiere at a time.** Whoever started a job finishes it, and leaves a short note in the project's work
+  folder when handing over.
+
 ## Premiere safety
 - Sequences go into Premiere ONLY through `ppro_swap.py "<Client>/Sequences" "name" file.xml`: import first, confirm the
   new sequence exists and has clips, then replace the old one in that exact bin path. A failed import keeps the old.
