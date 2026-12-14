@@ -202,6 +202,10 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - **Eyeline from small frames is unreliable for both** (13 of 20). Use the face-tracking measurement.
 - **One agent in Premiere at a time.** Whoever started a job finishes it, and leaves a short note in the project's work
   folder when handing over.
+- **When Codex isn't available** (not installed, signed out, out of usage or offline), Claude does its jobs and
+  nothing waits for it: skip `listen.py` (the scrub and markers build exactly as before, with no Astra line; run it
+  later and it fills in only the missing lines), write the scripts itself, and get the second review from a fresh
+  Claude agent that hasn't seen the change. Say on the scrub hand-off that this round has no listening notes.
 
 ## Premiere safety
 - Sequences go into Premiere ONLY through `ppro_swap.py "<Client>/Sequences" "name" file.xml`: import first, confirm the

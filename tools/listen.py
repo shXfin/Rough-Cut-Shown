@@ -141,7 +141,7 @@ def main():
         cur.append(L); n += len(by[L])
     if cur: batches.append(cur)
     C = codex_bin(); tools_off = no_tools()
-    print(f"{sum(len(by[L]) for L in todo)} takes on {len(todo)} lines, {len(batches)} call(s) to {MODEL}")
+    print(f"{sum(len(by[L]) for L in todo)} takes on {len(todo)} lines, {len(batches)} call(s) to {MODEL}"); answered = 0
     for bi, lines in enumerate(batches, 1):
         tmp = tempfile.mkdtemp(prefix="listen_"); key = {}; noaudio = {}
         try:
@@ -178,11 +178,14 @@ def main():
                 good = lambda k: rec["takes"].get(str(k), {}).get("score", 0) >= 6   # no "OPTION 2" on a take it scored 1/10
                 rec["options"] = list(dict.fromkeys(m[o][0]["take"] for o in ln.get("options", []) if o in m and good(m[o][0]["take"])))[:2]
                 print(f"  {L}: options {', '.join('take %d' % k for k in rec['options'])}")
-            done["model"] = MODEL; done["made"] = time.strftime("%Y-%m-%d %H:%M")
+            answered += 1; done["model"] = MODEL; done["made"] = time.strftime("%Y-%m-%d %H:%M")
             json.dump(done, open(OUT + ".tmp", "w"), indent=1); os.replace(OUT + ".tmp", OUT)
             print(f"  call {bi}/{len(batches)}: {sum(len(v[1]) for v in key.values())} takes, {time.time() - t0:.0f} s, {tok.group(1) if tok else '?'} tokens")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)   # the clips are copies of client audio: never left behind
+    if not answered:   # signed out, out of usage or offline: nothing breaks, the scrub just has no Astra notes this time
+        sys.exit("No notes this time: Codex didn't answer (signed out, out of usage or offline). The scrub builds without "
+                 "them; run listen.py again later and it listens only to the lines still missing notes.")
     print(f"Notes in {OUT}")
 
 if __name__ == "__main__":
