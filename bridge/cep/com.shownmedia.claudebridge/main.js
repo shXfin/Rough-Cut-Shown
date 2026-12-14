@@ -6,10 +6,10 @@
  * rejects any request carrying a browser Origin header, and checks the Host header
  * (blocks web pages and DNS-rebinding attacks from reaching the app).
  */
-(function () {
+function bootBridgePanel() {
   "use strict";
 
-  var BRIDGE_VERSION = "2.1.0";
+  var BRIDGE_VERSION = "2.1.1";
   var PORTS = { PPRO: 47811, AEFT: 47812 };
   var MAX_BODY = 8 * 1024 * 1024;
 
@@ -293,10 +293,12 @@
       setStatus("ok", "Ready. Keep this panel open (docked is fine).", APP_LABEL + " " + env.appVersion + ", bridge " + BRIDGE_VERSION + ", port " + PORT);
       log("bridge " + BRIDGE_VERSION + " ready");
     });
-    evalScript(LOADER + '"loaded " + __claudeBridge.hostLoaded', 15000).then(
-      function (r) { log("Premiere scripts loaded", false, r); },
-      function (e) { log("script load failed: " + e.message, true); }
-    );
+    setTimeout(function () {   // a warm-up only (every /eval loads them too), so it waits until the panel shows and Premiere settles
+      evalScript(LOADER + '"loaded " + __claudeBridge.hostLoaded', 15000).then(
+        function (r) { log("Premiere scripts loaded", false, r); },
+        function (e) { log("script load failed: " + e.message, true); }
+      );
+    }, 1500);
   }
 
   function restart() {
@@ -316,4 +318,8 @@
 
   start();
   if (doc) watchActivity();
-})();
+}
+// The panel draws first and starts after: its page shows at once, and Node, the server and Premiere's scripts come a frame
+// later (the editor saw a black panel for its first seconds).
+if (typeof requestAnimationFrame === "function") requestAnimationFrame(function () { setTimeout(bootBridgePanel, 0); });
+else bootBridgePanel();
