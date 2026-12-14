@@ -23,6 +23,7 @@ Keep client details and private feedback out of Git.
 | Sync | `tools/textsync.py` | Sync cameras to the recorder by matching spoken words (waveform sync can fail when cameras run long) |
 | Find takes | `tools/scrub.py` | Every take of every script line, using the slate to tell setups apart |
 | Pick | `tools/pick.py` | Best take per line, keeping a running moment in one take |
+| Listen (optional) | `tools/listen.py` | GPT-6.3 Astra, through your Codex sign-in, listens to every take: a short note, a score and every problem it hears with its time (another voice, noise, bumps, stumbles, distortion, reworded lines), plus its two best options per line. The scrub labels and markers show them. It never changes the picks. Sends the takes' audio to OpenAI; `SHOWN_LISTEN_OFF=1` turns it off |
 | AI voice | `tools/fo_voice.py`, `tools/voice_takes.py` | Replace placeholder reads with the rendered AI-character voice files |
 | Build | `tools/build_xml.py` | FCP XML for Premiere: cameras by role, clean per-line audio, room tone, section holds, markers. `CONFORM=1` builds it on the camera originals |
 | Preview | `tools/render_preview.py` | Quick MP4 with plain-English labels |

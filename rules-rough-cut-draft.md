@@ -169,6 +169,25 @@ Keep client details and private feedback out of Git.
 - Visual problems the sound can't show (the other founder coughing, looking away) are the editor's call; flag them
   and they get added to the list.
 
+## Astra listening pass for the scrub card (2026-12-15)
+- **What it is:** `tools/listen.py work_dir`, after `pick.py` and before `build_scrub.py`. GPT-6.3 Astra (Codex) listens
+  to every take and writes a note, a 1-10 score, the problems it hears with their times, and its two best options per
+  line, into `listen.json`. The labels get a third line ("Astra 9/10: Warm, clear, naturally grateful") and
+  "OPTION 1" / "OPTION 2"; `ppro_markers.py` puts the notes on each take's tag and an orange marker on each moment
+  (another voice, bump, distortion, dropout, wording change, cut off). Steady room noise stays in the tag's comments.
+- **The editor still decides.** The notes are suggestions to check by ear. Never swap a pick because of them alone, and
+  never feed them into the shared editor feedback: only the editor's own choices teach the agents.
+- **Show both opinions.** Blind on 22 lines with an editor's own picks, the editor's take was in Astra's two options on
+  14 and in pick.py's top two on 15, and in one or the other on 17. They miss different lines, so the card shows both.
+- **What it hears well:** someone else talking (the crew's guide read mixed in with the founder's takes, chatter
+  before a read), stumbles, reworded or wrong lines, clipped words, distortion, dropouts and mic bumps, timed to
+  within half a second. **What it misses:** quiet steady sounds (a phone ring under speech, a passing car); it once
+  heard a knock that wasn't there, and a second run can judge a take differently.
+- **Cost and privacy:** 1 to 2K tokens per take in batches of about 20 takes (1 to 2 minutes a batch), on the
+  editor's own Codex plan. Only the takes' audio is sent to OpenAI; the clips are deleted after each batch and the
+  notes stay in the work folder. `SHOWN_LISTEN_OFF=1` turns it off everywhere. Codex can't watch video files from a
+  script, so it judges sound only.
+
 ## Premiere safety
 - Sequences go into Premiere ONLY through `ppro_swap.py "<Client>/Sequences" "name" file.xml`: import first, confirm the
   new sequence exists and has clips, then replace the old one in that exact bin path. A failed import keeps the old.

@@ -160,20 +160,34 @@ def clip(cid, path, kind, start, inp, length, enabled=True, fin=0, fout=0, punch
 LBL = []   # burned-in labels for the multicam scrub export (Mateus): "CAM A - Take 1", take numbers restart every line
 LN = lambda L: L[1:].lstrip("0") or "0"   # line id -> label number (L07b -> 7b)
 _tg = os.path.join(W, "take_tags.json"); TAGS = json.load(open(_tg)) if os.path.exists(_tg) else {}
-def label_png(L, tnum, have, pos=None, of=None):
-    """approved review label (Wajo 2.0, 2026-11-16): yellow pick badge "2/3" + two-line box per camera half"""
+# listen.py: Astra's note, score and two options per line, shown on the labels (suggestions to check by ear)
+_ls = os.path.join(W, "listen.json")
+LISTEN = json.load(open(_ls)).get("lines", {}) if os.path.exists(_ls) and not os.environ.get("SHOWN_LISTEN_OFF") else {}
+LISTEN_MT = os.path.getmtime(_ls) if LISTEN else 0
+def heard(L, tnum, tk=None):   # (note dict, option number) for this exact take, or (None, 0)
+    rec = LISTEN.get(L, {}); h = rec.get("takes", {}).get(str(tnum))
+    if h and tk and (h["id"][0] != tk["src"] or abs(h["id"][1] - tk["start"]) > 0.05): h = None   # takes rebuilt since
+    opts = rec.get("options") or []
+    return h, (opts.index(tnum) + 1 if h and tnum in opts else 0)
+def label_png(L, tnum, have, pos=None, of=None, tk=None):
+    """approved review label (Wajo 2.0, 2026-11-16): yellow pick badge "2/3" + two-line box per camera half,
+    plus a third line with Astra's note when listen.json has one ("OPTION 1" on its two best takes)"""
     from PIL import Image, ImageDraw, ImageFont
     d = os.path.join(W, "labels"); os.makedirs(d, exist_ok=True)
     tag = TAGS.get(f"{L}|{tnum}", "")   # take_tags.json: "OWN WORDS"/"IMPROV" (orange) / "FLUB" (red), per project
     badge = f"{pos}/{of}" if pos and of else ""
-    out = os.path.join(d, f"{L}_take{tnum}_{''.join(sorted(have))}_{badge.replace('/', 'of')}{'_' + tag.replace(' ', '') if tag else ''}.png")
-    if os.path.exists(out): return out
+    h, opt = heard(L, tnum, tk)
+    extra = (f"_OPTION{opt}" if opt else "") + (f"_Astra{h['score']}" if h else "")   # also shows in the Take Finder's list
+    out = os.path.join(d, f"{L}_take{tnum}_{''.join(sorted(have))}_{badge.replace('/', 'of')}{'_' + tag.replace(' ', '') if tag else ''}{extra}.png")
+    if os.path.exists(out) and not (h and os.path.getmtime(out) < LISTEN_MT): return out
     beat = LINES[L].get("beat", "") if L in LINES else ""
     sec = {"HOOKA": "HOOK 1", "HOOKB": "HOOK 2"}.get(beat) or SECTION.get(beat, beat.title() if beat.isupper() and len(beat) > 3 else beat)
     im = Image.new("RGBA", (SW, SH), (0, 0, 0, 0)); g = ImageDraw.Draw(im)
     big = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 44)
     small = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 28)
     bf = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Black.ttf", 62)
+    nf = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 24)
+    note = f"Astra {h['score']}/10: {h['note']}" if h else ""
     fill = {"IMPROV": (230, 120, 20, 225), "OWN WORDS": (230, 120, 20, 225), "FLUB": (200, 40, 40, 225)}.get(tag, (30, 30, 30, 200))
     for k, (cam, _) in enumerate(CAMS):   # A on the left half, B on the right (ppro_grid.py); a missing camera gets no box
         if cam not in have: continue
@@ -182,10 +196,14 @@ def label_png(L, tnum, have, pos=None, of=None):
             bw = g.textlength(badge, font=bf) + 40
             g.rounded_rectangle([x, 22, x + bw, 136], 14, fill=(255, 214, 0, 255)); g.text((x + 20, 30), badge, font=bf, fill=(0, 0, 0, 255)); x += bw + 12
         top = f"CAM {cam} - {sec}" if k == 0 and sec else f"CAM {cam}"
-        sub = "   ".join(p for p in (f"Line {LN(L)}", f"take {tnum}", tag) if p)
-        w = min(max(g.textlength(top, font=big), g.textlength(sub, font=small)) + 36, SW // 2 - (x - k * SW // 2) - 28)
-        g.rounded_rectangle([x, 26, x + w, 132], 10, fill=fill)
+        sub = "   ".join(p for p in (f"Line {LN(L)}", f"take {tnum}", tag, f"OPTION {opt}" if opt else "") if p)
+        room = SW // 2 - (x - k * SW // 2) - 28
+        nt = note
+        while nt and g.textlength(nt, font=nf) + 36 > room: nt = nt[:-5].rstrip() + "..."   # long notes end in "..."
+        w = min(max(g.textlength(top, font=big), g.textlength(sub, font=small), g.textlength(nt, font=nf) if nt else 0) + 36, room)
+        g.rounded_rectangle([x, 26, x + w, 170 if nt else 132], 10, fill=fill)
         g.text((x + 18, 32), top, font=big, fill=(255, 255, 255, 255)); g.text((x + 18, 88), sub, font=small, fill=(255, 214, 102, 255))
+        if nt: g.text((x + 18, 132), nt, font=nf, fill=(225, 225, 225, 255))
     im.save(out); return out
 FO_DIR = os.environ.get("FO_DIR", ""); FO_ONLY = bool(os.environ.get("FO_ONLY"))   # FO_ONLY: Top 3 shows only the Fo voice, not the set reads
 def label_fo(L):
@@ -405,7 +423,7 @@ for L in order:
             if piece: aud.append(clip(f"a{cid}", piece, "audio", t, fr(PRE + a0), sl, fin=fi, fout=fo))
             elif wav: aud.append(clip(f"a{cid}", wav, "audio", t, fr(s0 + a0), sl))
             t += sl; length += sl
-        if GRID and length: LBL.append(label_clip(f"lbl{n}", label_png(L, tk.get("take", k), have, k, len(ts)), t_start, length))
+        if GRID and length: LBL.append(label_clip(f"lbl{n}", label_png(L, tk.get("take", k), have, k, len(ts), tk), t_start, length))
         t = t_start
         if len(segs) > 1: TIGHT.append((L, len(segs) - 1, round((s1 - s0) - sum(b - a for a, b in segs), 2)))
         flag = "" if tk.get("flag") == "green" else ", reworded or rough"
@@ -440,7 +458,7 @@ for L in order:
         report.append(dict(line=L, take=tnum, of=tof, src=tk["src"], at=round(t / FPS, 2), dur=round(length / FPS, 2), cams=cams,
                            frames={c: [pth, round(at + mid, 2)] for c, (pth, at) in have.items()}, text=tk.get("text", ""),
                            feed=bool(tk.get("off_mic") or tk.get("part_feed")), part_feed=tk.get("part_feed", ""),
-                           start=tk["start"], wind=tk.get("wind_db"), check=why))
+                           start=tk["start"], s0=round(s0, 3), wind=tk.get("wind_db"), check=why))
         t += length + fr(GAP_TAKE if k < len(ts) else GAP_LINE); n += 1
 
 tone = ""
