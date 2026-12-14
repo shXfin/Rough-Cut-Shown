@@ -12,6 +12,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Bridge: when the closing step refuses, the error now says why, instead of "Premiere stopped answering".
 
 ### Changed
+- `tools/fetch_drive.sh` downloads 8 files at once with 8 streams per big file (was 4 and 4). With 4, a 300 GB shoot came down at about 12 MB/s while the line still had about 100 Mbps spare. `TRANSFERS` and `STREAMS` override it.
 - Bridge: the panel is called "Premiere Bridge" (Window > Extensions > Premiere Bridge) instead of "Claude Bridge". The folder names next to projects (`Claude Bridge/...`) stay the same.
 
 ## 2026-12-10
