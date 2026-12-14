@@ -9,7 +9,7 @@
     {"n": 4, "group": "Footage", "title": "Proxies (Aspect, or DaVinci Resolve)"},
     {"n": 5, "group": "Takes", "title": "Transcribe"},
     {"n": 6, "group": "Takes", "title": "Sync the cameras and check coverage"},
-    {"n": 7, "group": "Takes", "title": "Find every take"},
+    {"n": 7, "group": "Takes", "title": "Find every take (Astra checks each one, with Codex)"},
     {"n": 8, "group": "Takes", "title": "Pick the best takes (sound and eyeline)"},
     {"n": 9, "group": "Takes", "title": "Astra listens (only with Codex)"},
     {"n": 10, "group": "Scrubs", "title": "Full scrub into Premiere"},

@@ -5,6 +5,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 ## 2026-12-15
 
 ### Changed
+- The panel's step 7 now reads "Find every take (Astra checks each one, with Codex)", to match Astra's take check.
 - Public repo clean-up: people's names in tool comments replaced by their role (the editor, a reviewer, the founder), a client's funding line in an example replaced, and the no-names rule now says what it means: project names are fine; people's names and client business details are not. Comments only: every tool's code is unchanged.
 
 ### Added
