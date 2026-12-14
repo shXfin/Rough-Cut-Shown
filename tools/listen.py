@@ -20,7 +20,7 @@
 # audio (sync_a_ok.jsonl / sync_b_ok.jsonl, or work_dir/audio_A/<camera clip>.wav). Each take is cut with 0.3 s of air,
 # from the speaker's own channel (the loudest), at the same level for every take.
 # SHOWN_LISTEN_OFF=1 turns it off. CODEX_BIN=path picks the Codex program, LISTEN_MODEL / LISTEN_EFFORT the model.
-import json, os, random, re, shutil, subprocess, sys, tempfile, time, wave
+import glob, json, os, random, re, shutil, subprocess, sys, tempfile, time, wave
 import numpy as np
 
 USAGE = "usage: listen.py work_dir [--lines L01,L07] [--redo] [--batch 24]"
@@ -43,11 +43,21 @@ J = lambda n: json.load(open(os.path.join(W, n)))
 TYPES = ["background_noise", "other_voice", "stumble", "wording_change", "cut_off", "mic_bump", "wind", "distortion",
          "dropout", "hum", "energy", "other"]
 
-def codex_bin():
-    for c in (os.environ.get("CODEX_BIN"), shutil.which("codex"),
-              "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/Applications/Codex.app/Contents/Resources/codex"):
-        if c and os.path.exists(c): return c
-    sys.exit("Codex isn't installed here (set CODEX_BIN=path). Nothing was sent.")
+def codex_bin():   # any Mac: the ChatGPT app's own copy, the Codex app, or the Codex CLI from Homebrew or npm
+    home = os.path.expanduser("~"); cands = [os.environ.get("CODEX_BIN"), shutil.which("codex")]
+    for apps in ("/Applications", home + "/Applications"):
+        cands += [apps + "/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", apps + "/Codex.app/Contents/Resources/codex"]
+        cands += sorted(glob.glob(apps + "/ChatGPT.app/Contents/Resources/*/bin/codex"))
+    cands += ["/opt/homebrew/bin/codex", "/usr/local/bin/codex", home + "/.npm-global/bin/codex", home + "/.local/bin/codex"]
+    for c in cands:
+        if c and os.path.isfile(c) and os.access(c, os.X_OK): return c
+    sys.exit("Codex isn't on this Mac, so there are no Astra notes this time (the scrub builds without them). To add them: "
+             "install the ChatGPT app and sign in, or set CODEX_BIN=path. Nothing was sent.")
+
+def signed_out(c):   # True only when Codex says so; if it can't tell, the call below reports what went wrong
+    try: o = subprocess.run([c, "login", "status"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError): return False
+    return "not logged in" in (o.stdout + o.stderr).lower()
 
 def no_tools():   # listening needs no tools: switch off every MCP server in the Codex config (Premiere bridge included)
     cfg = os.path.join(os.environ.get("CODEX_HOME", os.path.expanduser("~/.codex")), "config.toml")
@@ -141,6 +151,8 @@ def main():
         cur.append(L); n += len(by[L])
     if cur: batches.append(cur)
     C = codex_bin(); tools_off = no_tools()
+    if signed_out(C): sys.exit("Codex is on this Mac but not signed in, so there are no Astra notes this time (the scrub builds "
+                               f"without them). Open the ChatGPT app and sign in, or run: \"{C}\" login. Nothing was sent.")
     print(f"{sum(len(by[L]) for L in todo)} takes on {len(todo)} lines, {len(batches)} call(s) to {MODEL}"); answered = 0
     for bi, lines in enumerate(batches, 1):
         tmp = tempfile.mkdtemp(prefix="listen_"); key = {}; noaudio = {}
@@ -184,8 +196,9 @@ def main():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)   # the clips are copies of client audio: never left behind
     if not answered:   # signed out, out of usage or offline: nothing breaks, the scrub just has no Astra notes this time
-        sys.exit("No notes this time: Codex didn't answer (signed out, out of usage or offline). The scrub builds without "
-                 "them; run listen.py again later and it listens only to the lines still missing notes.")
+        sys.exit("No notes this time: Codex didn't answer (the reason is above: usually out of usage, offline, or the model "
+                 f"isn't on this account; LISTEN_MODEL= picks another). The scrub builds without them; run listen.py again "
+                 "later and it listens only to the lines still missing notes.")
     print(f"Notes in {OUT}")
 
 if __name__ == "__main__":

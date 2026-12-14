@@ -6,7 +6,7 @@
 # 540p is enough to find takes, sync and pick cameras; the final export always conforms to the originals.
 set -u
 SRC="$1"; CAM="$2"; PROJ="$3"
-FF="${FF:-$(command -v ffmpeg || echo /Volumes/T7/work/ffbin/bin/ffmpeg)}"
+. "$(dirname "$0")/_env.sh"; FF="${FF:-$(command -v ffmpeg || echo ffmpeg)}"
 OUT="$PROJ/proxies/$CAM"; mkdir -p "$OUT"
 LIST=$(find "$SRC" -type f \( -iname "*.mxf" -o -iname "*.mp4" -o -iname "*.mov" \) ! -name "._*" | sort)
 N=$(printf "%s\n" "$LIST" | grep -c .); i=0

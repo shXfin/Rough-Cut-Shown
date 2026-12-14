@@ -8,8 +8,11 @@
 # Concurrence 2026-11-10: Shafin heard "some parts good, some parts bad" after effects were stacked on the raw lav.
 import json, os, sys, glob, subprocess
 import numpy as np, onnxruntime as ort
-MIX, DUMP = sys.argv[1], sys.argv[2]; REC = sys.argv[3] if len(sys.argv) > 3 else "/Volumes/Sandisk1TB/Concurrence/Audio"
-MODEL = os.environ.get("DNSMOS_MODEL", "/Volumes/T7/work/tools/dnsmos/sig_bak_ovr.onnx")   # set DNSMOS_MODEL on other machines
+if len(sys.argv) < 4: sys.exit("usage: audio_ear.py mix.wav timeline_dump.txt recorder_dir")
+MIX, DUMP, REC = sys.argv[1], sys.argv[2], sys.argv[3]
+MODEL = os.path.expanduser(os.environ.get("DNSMOS_MODEL", "~/.shown/dnsmos/sig_bak_ovr.onnx"))
+if not os.path.exists(MODEL): sys.exit(f"DNSMOS model missing: put sig_bak_ovr.onnx (Microsoft's DNS Challenge repo, DNSMOS folder) "
+                                       f"at {MODEL}, or set DNSMOS_MODEL=path")
 sess = ort.InferenceSession(MODEL, providers=["CPUExecutionProvider"])
 P_SIG = np.poly1d([-0.08397278, 1.22083953, 0.0052439]); P_BAK = np.poly1d([-0.13166888, 1.60915514, -0.39604546])
 def load(path, ss, t, sr=16000, extra=""):

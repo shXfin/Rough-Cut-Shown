@@ -200,8 +200,10 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - **Cross-review before a push:** each agent reviews the other's change. Both found every planted bug, and each found
   different real issues.
 - **Eyeline from small frames is unreliable for both** (13 of 20). Use the face-tracking measurement.
-- **One agent in Premiere at a time.** Whoever started a job finishes it, and leaves a short note in the project's work
-  folder when handing over.
+- **One agent in Premiere at a time.** Whoever started a job finishes it.
+- **`<project>/STATUS.md` is kept current after every step** (where things are, what's done and next, open flags, the
+  editor's decisions), so any editor's agent on any Mac can pick the project up without a hand-off file. The format is
+  in RUNBOOK.md.
 - **When Codex isn't available** (not installed, signed out, out of usage or offline), Claude does its jobs and
   nothing waits for it: skip `listen.py` (the scrub and markers build exactly as before, with no Astra line; run it
   later and it fills in only the missing lines), write the scripts itself, and get the second review from a fresh
@@ -587,7 +589,7 @@ Vision
 
 ## Audio: measure with an "ear", fix in Premiere, measure again (2026-11-10)
 - Don't judge dialogue by eye on waveforms, and don't trust one pass. Loop: export the sequence as WAV from Premiere (`premiere_export` with the "Waveform Audio 48kHz 16-bit" preset; it includes the editor's clip effects), run `tools/audio_ear.py mix.wav dump.txt recorder_dir`, fix, export, run it again.
-- audio_ear reports per line: loudness (LUFS), peak, and DNSMOS (Microsoft's speech quality model, `/Volumes/T7/work/tools/dnsmos/sig_bak_ovr.onnx`, onnxruntime in whisperx-env). SIG is how natural and clean the voice is (1-5), BAK is how clean the background is, and dSIG compares the mix with the untouched recorder at the same moment. A dSIG below -0.2 means the processing made that line WORSE than raw. Flags: LOUD/QUIET (more than 2 dB from the median line), HOT PEAK (over -3 dBFS), PROCESSING HURTS, POOR VOICE (SIG under 3).
+- audio_ear reports per line: loudness (LUFS), peak, and DNSMOS (Microsoft's speech quality model `sig_bak_ovr.onnx`, kept per Mac at `~/.shown/dnsmos/` or `DNSMOS_MODEL`, run with onnxruntime). SIG is how natural and clean the voice is (1-5), BAK is how clean the background is, and dSIG compares the mix with the untouched recorder at the same moment. A dSIG below -0.2 means the processing made that line WORSE than raw. Flags: LOUD/QUIET (more than 2 dB from the median line), HOT PEAK (over -3 dBFS), PROCESSING HURTS, POOR VOICE (SIG under 3).
 - Order of fixes that worked: (1) raw lav, (2) one clip-volume number per line from the MEASURED mix (target -18 LUFS per line, peak at -3 or below), (3) a Hard Limiter as the LAST effect on every line, because the editor's Essential Sound Dialogue chain (Vocal Enhancer, Dynamics, etc.) runs after clip volume and brings peaks back. Add it through QE: `qe.project.getAudioEffectByName("Hard Limiter")`, then `qeClip.addAudioEffect(fx)`. Its "Maximum Amplitude" is a 0-1 slider: 0.97 measured as a -6 dBFS ceiling. Turn on "Limit True Peak".
 - Result on one review version: line spread 5.4 dB down to 3.3 dB, the whole mix at -18.2 LUFS with -6 dBFS peaks (dialogue best practice: peaks -6 to -10, deliver about -16 LUFS / -1 dBTP once music is in). Two lines were still flagged PROCESSING HURTS (1:44, 1:50): offer to strip the Dialogue preset from just those lines.
 

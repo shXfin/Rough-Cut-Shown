@@ -119,8 +119,9 @@ FF="$(command -v ffmpeg || true)"; FP="$(command -v ffprobe || true)"
   let c = {}; try { c = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
   if (process.argv[2]) c.ffmpeg = process.argv[2];
   if (process.argv[3]) c.ffprobe = process.argv[3];
+  if (process.argv[4]) c.roughcut_repo = process.argv[4];   // the bridge tells every Claude session where the runbook is
   fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n");
-' "$BR/config.json" "$FF" "$FP"
+' "$BR/config.json" "$FF" "$FP" "$HERE"
 [ -n "$FF" ] || say "Note: ffmpeg not found. Frames, WAV, bleeps and title cards need it (brew install ffmpeg), then re-run this."
 
 # 2. CEP panels: the bridge (runs the scripts inside the app) and Take Finder

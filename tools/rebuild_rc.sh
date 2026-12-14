@@ -3,8 +3,7 @@
 # Run by "Rebuild rough cut" in the Take Finder panel (through <work>/Rebuild rough cut.command). Keeps the scrub as is.
 set -e
 W="$1"; C="${2:?usage: rebuild_rc.sh work_dir ProjectName}"; c=$(echo "$C" | tr '[:upper:]' '[:lower:]'); CU=$(echo "$C" | tr '[:lower:]' '[:upper:]')
-T="$(cd "$(dirname "$0")" && pwd)"; PY=/Volumes/T7/work/whisperx-env/bin/python
-export PATH=/Volumes/T7/work/irl-retrenchment/_tools:$PATH
+T="$(cd "$(dirname "$0")" && pwd)"; . "$T/_env.sh"   # this Mac's Python and ffmpeg (~/.shown/python, ~/.shown/path)
 RCSEQ="$CU REVIEW 1 - Rough cut (picked takes)"; SCSEQ="$CU REVIEW 2 - Scrub (every take, A and B side by side)"
 cd "$W"
 # the Take Finder shows a red "rebuilding, hold your edits" banner while this file exists

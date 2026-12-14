@@ -35,7 +35,8 @@ def dur(p):
 # for its original on the mounted Aspect drive (same name minus "_proxy", same length), at 3840x2160.
 # Sound is unchanged: it already comes from the full-quality recorder files.
 CONFORM = os.environ.get("CONFORM") == "1"
-ORIG_ROOT = os.environ.get("ORIG_ROOT", "/Volumes/Home Project/Wajo/RAW FOOTAGE")
+ORIG_ROOT = os.environ.get("ORIG_ROOT", "")   # the folder holding A_CAM/, B_CAM/... originals, e.g. "/Volumes/Home Project/<Client>/RAW FOOTAGE"
+if CONFORM and not ORIG_ROOT: raise SystemExit("CONFORM=1 needs ORIG_ROOT=<folder holding the camera originals' A_CAM, B_CAM...>")
 W_, H_ = (3840, 2160) if CONFORM else (1920, 1080)
 def original(path):
     if not CONFORM or not path.endswith("_proxy.mp4"): return path

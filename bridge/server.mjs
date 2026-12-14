@@ -36749,8 +36749,22 @@ var layerRef = {
   layer_name: external_exports.string().optional()
 };
 var JSX_NOTES = "ExtendScript is ES3: use var and function(){} (no let/const/arrow functions, no JSON, no Array.map/forEach/indexOf). The value of the last expression is returned to you, so end with a plain object/array/string/number, e.g. `var s = app.project.activeSequence; ({name: s.name, tracks: s.videoTracks.numTracks})`. Host objects are returned only as their type name, so copy the fields you need into a plain object.";
+// What every Claude session that connects is told first, on any Mac: how to work in Premiere safely, and where the
+// rough-cut agent's runbook is (install.sh writes roughcut_repo into config.json).
+function bridgeInstructions() {
+  let repo = "";
+  try {
+    repo = JSON.parse(fs.readFileSync(path.join(HOME_DIR, "config.json"), "utf8")).roughcut_repo || "";
+  } catch {
+  }
+  return [
+    "Claude Adobe bridge: runs scripts inside Premiere Pro and After Effects. The app must be open with the Premiere Bridge panel running (Window > Extensions > Premiere Bridge). Call adobe_status first.",
+    "In Premiere, target the project by its .prproj path and each sequence by its ID, never the project or sequence that happens to be in front: the editor may switch projects while you work, and never has to open a sequence for you. Never change a sequence the editor is working in without saying so first, and ask before any render, export, panel reload or Premiere restart.",
+    "Shown rough-cut work (a launch shoot into a Premiere scrub and rough cut): the tools, rules and step-by-step runbook are in the rough-cut repo" + (repo ? ` at ${repo}` : "") + " (GitHub: shXfin/Rough-Cut-Shown). Run git pull --ff-only there, then follow RUNBOOK.md and rules-rough-cut-draft.md. New person or new Mac: RUNBOOK.md step 0. A project someone already started: read its STATUS.md first."
+  ].join("\n\n");
+}
 function buildServer() {
-  const server = new McpServer({ name: "adobe-bridge", version: VERSION });
+  const server = new McpServer({ name: "adobe-bridge", version: VERSION }, { instructions: bridgeInstructions() });
   const tool = (name, description, inputSchema, handler) => {
     HANDLERS.set(name, safe(handler));
     return server.registerTool(name, { description, inputSchema }, safe(handler));

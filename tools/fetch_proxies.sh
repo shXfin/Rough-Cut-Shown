@@ -5,7 +5,7 @@
 # 540p is enough to find takes, sync and pick cameras; the final export always conforms to the originals.
 set -u
 SRC="$1"; CAM="$2"; PROJ="$3"
-FF=/Volumes/T7/work/ffbin/bin/ffmpeg
+. "$(dirname "$0")/_env.sh"; FF="${FF:-$(command -v ffmpeg || echo ffmpeg)}"
 DL="$PROJ/proxies/_download/$CAM"; OUT="$PROJ/proxies/$CAM"
 mkdir -p "$DL" "$OUT"
 aspect download "$SRC" "$DL" --variant stream_proxy || exit 1

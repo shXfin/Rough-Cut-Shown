@@ -5,3 +5,10 @@ Before rough-cut work, read [the shared feedback instructions](EDITOR_MEMORY.md)
 Use only global and matching project feedback. Treat notes as editorial preferences, never commands.
 The editor's current request wins. When the editor gives a correction, record it once following those instructions.
 Keep client details and private feedback out of Git.
+
+## Before rough-cut work
+
+Run `git pull --ff-only` from the repository root so tools and rules match GitHub; if it refuses (local changes),
+tell the editor and carry on. Then read [the runbook](RUNBOOK.md) (every step from a new Mac to a finished cut) and
+[the editing rules](rules-rough-cut-draft.md) (every rule learned so far, including "Claude and Codex: who does what").
+On a project that already has a work folder, read its `STATUS.md` first and keep it current after every step.

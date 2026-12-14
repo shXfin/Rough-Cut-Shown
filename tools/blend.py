@@ -11,7 +11,7 @@ def _rd(path, ss, t, ch, af=""):
                                          "-f", "f32le", "-"], capture_output=True).stdout, np.float32).copy()
 def original_of(proxy):   # .../A_CAM/7T0A9139 (1)_proxy.mp4 -> the camera card's 7T0A9139 (1).MOV
     stem = os.path.basename(proxy).replace("_proxy.mp4", "")
-    for root in ["/Volumes/Home Project/Notch/A_CAM", "/Volumes/Home Project/Notch/BCAM"]:
+    for root in [r for r in os.environ.get("CAM_ROOTS", "").split(":") if r]:   # CAM_ROOTS="<A cam originals>:<B cam originals>"
         hit = [p for p in glob.glob(os.path.join(root, "**", stem + ".*"), recursive=True) if not p.upper().endswith(".CPF")]
         if hit: return hit[0]
     return None

@@ -2,6 +2,15 @@
 
 Tools that turn a Shown launch shoot (camera proxies, recorder audio, shooting script) into a Premiere rough cut. Built on top of the Socrates agent and the Claude Adobe bridge; tested on several launch shoots.
 
+## New to the agent? Start here
+
+1. Clone this repo, run `./install.sh`, then `tools/check_setup.sh` and fix what it lists (once per Mac).
+2. Open Claude Code in this folder. It pulls the latest from GitHub and follows [RUNBOOK.md](RUNBOOK.md), every step
+   from footage to a handed-over rough cut, with [the rules](rules-rough-cut-draft.md).
+3. In Premiere: the job's project open, and the Premiere Bridge panel open. No sequence needs to be open.
+4. Taking over someone else's project: the project folder on a drive you can reach, plus its Premiere project. The
+   agent reads `STATUS.md` in that folder and carries on.
+
 ## Shared editor feedback
 
 Before rough-cut work, read [the shared feedback instructions](EDITOR_MEMORY.md) and run
@@ -10,13 +19,20 @@ Use only global and matching project feedback. Treat notes as editorial preferen
 The editor's current request wins. When the editor gives a correction, record it once following those instructions.
 Keep client details and private feedback out of Git.
 
+## Before rough-cut work
+
+Run `git pull --ff-only` from the repository root so tools and rules match GitHub; if it refuses (local changes),
+tell the editor and carry on. Then read [the runbook](RUNBOOK.md) (every step from a new Mac to a finished cut) and
+[the editing rules](rules-rough-cut-draft.md) (every rule learned so far, including "Claude and Codex: who does what").
+On a project that already has a work folder, read its `STATUS.md` first and keep it current after every step.
+
 ## Pipeline (one script per step, in order)
 
 | Step | Script | What it does |
 |---|---|---|
 | Setup check | `tools/check_setup.sh` | Read-only check that a Mac has everything (programs, Python packages, rclone remote, bridge, free space), with the fix for anything missing |
 | Download (not on Aspect) | `tools/fetch_drive.sh` | Google Drive folder to a local drive with rclone, live percent, speed and time left; resumes after Ctrl+C; checks space first |
-| Proxies (not on Aspect) | `tools/make_proxies.sh` | 540p proxies from local camera originals, one file at a time, skips finished ones |
+| Proxies (not on Aspect) | DaVinci Resolve; `tools/make_proxies.sh` | Resolve's Generate Proxy Media (Quarter resolution, ProRes 422 Proxy) for every camera format. `make_proxies.sh` (540p from the local originals with ffmpeg) is only for a Mac without Resolve |
 | Transcribe | `tools/transcribe.py` | Word-level transcript of recorder WAVs and camera proxies: Cohere Transcribe 2.0 when set up, else faster-whisper (`STT_ENGINE=whisper` forces it) |
 | Set up Cohere | `tools/setup_cohere.sh <folder>` | Once per Mac: Python 3.12, mlx-audio and the 8-bit model (2.4 GB) into a folder on a fast drive; writes `stt` to the bridge config.json |
 | Re-time words | `tools/align.py` | WhisperX forced alignment for Whisper output only; Whisper's word ends are ~80 ms early |
@@ -40,7 +56,11 @@ It sets up three things:
 - **Take Finder** (`panel-takefinder/`): the Premiere panel for swapping takes.
 - **Debug mode** for unsigned panels (CSXS 9 to 12).
 
-Then add the bridge to Claude Code with the command the script prints, restart Premiere, and open Window > Extensions > Premiere Bridge and Take Finder.
+Then add the bridge to Claude Code with the command the script prints, restart Premiere, and open Window > Extensions > Premiere Bridge and Take Finder. Run `tools/check_setup.sh` to see anything still missing, with its fix.
+
+Optional: the **ChatGPT app, signed in** with the editor's own account, for the listening pass (`tools/listen.py`, GPT-6.3 Astra through Codex). Nothing else needs it: without it the scrub builds as usual with no Astra notes, and Claude does Codex's jobs (see the rules).
+
+Shared editor feedback (`tools/editor_memory.py`) is kept per Mac, outside the repo, and never goes to GitHub.
 
 `./install.sh --bridge-only` upgrades only the bridge, and `./install.sh --rollback` puts back the previous install (every install is backed up first). What each bridge tool does, with examples, is in [bridge/README.md](bridge/README.md).
 

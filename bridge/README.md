@@ -2,6 +2,13 @@
 
 Lets Claude (Claude Code or the desktop app) read and edit Premiere Pro and After Effects projects on your Mac.
 
+## New to the agent?
+
+Every Claude session that connects through the bridge is told where to start: the rough-cut repo's
+[RUNBOOK.md](../RUNBOOK.md) (from a new Mac to a finished cut) and its rules. A new editor needs, once per Mac:
+`./install.sh` in the repo, then `tools/check_setup.sh` and the fixes it lists. In Premiere: the job's project open and
+this panel open. No sequence needs to be open.
+
 ## How it works
 
 ```
