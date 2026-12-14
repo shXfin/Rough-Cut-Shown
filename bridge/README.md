@@ -87,6 +87,8 @@ Every v2 tool accepts a time in any of these forms:
   bar piece per step, the step that's on), what is running (how far, minutes left, "Editing: …", **Cancel** for jobs), then
   **Activity** (plain words, repeats folded; **More** adds how long each call took) or **Steps** (six groups, a dot per step;
   a new user sees every step before a project starts). Steps come from `tools/steps.py` (RUNBOOK.md, "On every step").
+  The version is next to the name. The steps show only while Premiere has that rough cut's project in front; for any
+  other editing the panel is just the bridge and its activity.
 - **Long work runs as jobs.** Long work (renders over 30 s, bleep passes, long script lists) runs in short steps with pauses, so Premiere stays usable. Cancelling stops it before the next step.
 
 ## Tools

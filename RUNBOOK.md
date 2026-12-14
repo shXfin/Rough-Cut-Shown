@@ -49,6 +49,9 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 - **`<project>/STATUS.md` is updated after every step** (see "Picking up a project" at the end).
 - **The Premiere Bridge panel shows the steps** (numbered 1 to 20 in `tools/steps_list.json`; `"$PY" tools/steps.py show`).
   New project: `steps.py start "<Project>" <work_dir> <project.prproj>`; picking one up: `steps.py use <work_dir>`.
+  No .prproj yet at the start? Add it once it exists: `steps.py project <project.prproj>`. The panel shows the steps
+  only while that project (or one in its folder, or inside the project folder) is in front, so it stays plain when the
+  editor uses the bridge for other work.
   Before each step `steps.py now <n>` (`skip <n>` for one that doesn't apply, such as the listening pass without Codex).
   During anything long `steps.py progress "<what>" <done> <total> [seconds left]`, then `steps.py progress clear`.
   After something the editor should know, one plain line: `steps.py say "Transcribed 43 clips"`.
@@ -170,7 +173,9 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
 1. **Full scrub:** `build_scrub.py work <scrub>.xml` (every take of every line, every camera, labels), `link_takes.py`
    on it, into Premiere with `ppro_swap.py "<Project>/Sequences" "<scrub name>" <scrub>.xml`, then `ppro_grid.py`
    (A left, B right), `ppro_markers.py work "<scrub name>"` (line ranges, PICKED/ALT tags, Astra notes) and
-   `panel_data.py work <Project>` (the Take Finder). Build on the proxies, or on the originals with proxies attached.
+   `panel_data.py work <Project>` (take data that `hand_edits.py` and the checks read). Build on the proxies, or on the
+   originals with proxies attached. The bottom audio track is the main camera's own sound under every take, full length
+   and switched off: the editor drags past the cut-up dialogue with it. Leave it there (the dialogue stays the lav).
 2. **Clean sound in the scrub too:** the scrub's sound should be production-ready for animation. Relink the takes to
    cleaned WAVs; never touch the originals.
 3. **Best 3 scrub:** `KEEP=work/top3.json build_scrub.py ...`, same steps.
@@ -198,7 +203,9 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
 
 ## 11. The editor's pass
 
-- The editor swaps takes in the Take Finder panel; **Rebuild rough cut** runs `rebuild_rc.sh`. Before any rebuild, run
+- The editor finds other takes with the Take Finder and drags the one they want into the cut. It looks up whatever
+  sequence is open (new sequences and snapshots included) and finds the full scrub by its take labels, so nothing is
+  set up or rebuilt per project. A rebuild (`rebuild_rc.sh`) is Claude's job: before any rebuild, run
   `hand_edits.py` and tell the editor what carries over (swaps, trims, deleted lines) and what doesn't (extra clips,
   effects, keyframes).
 - Once the editor has worked on a cut, fix it **in place**, never by rebuilding and never by an XML round-trip (that

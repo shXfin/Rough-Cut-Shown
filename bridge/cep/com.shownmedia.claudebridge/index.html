@@ -22,6 +22,7 @@
 
     /* header: one line */
     h1 { font-size: 12px; margin: 0; font-weight: 600; color: var(--strong); }
+    #ver { color: var(--dim); font-weight: 400; font-size: 11px; margin-left: 4px; }
     #statusword { color: var(--dim); font-size: 11px; cursor: default; }
     #statusword.bad, #status { color: var(--bad); }
     #status { font-size: 11px; margin-top: 3px; }
@@ -101,11 +102,11 @@
   </style>
 </head>
 <body>
-  <div class="row between"><h1>Premiere Bridge</h1><span id="statusword">Starting</span></div>
+  <div class="row between"><h1>Premiere Bridge<span id="ver"></span></h1><span id="statusword">Starting</span></div>
   <div id="status"></div>
 
-  <div id="project" class="card">
-    <div class="row between"><span id="pname">No project yet</span><span id="pstep" class="big"></span></div>
+  <div id="project" class="card" style="display:none">
+    <div class="row between"><span id="pname"></span><span id="pstep" class="big"></span></div>
     <div id="psegs" class="segs"></div>
     <div id="phint" class="hint"></div>
   </div>

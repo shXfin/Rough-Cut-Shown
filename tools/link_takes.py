@@ -1,7 +1,7 @@
-# link_takes.py in.xml [out.xml]   -> links each take's clips (A cam, B cam, recorder sound) in a build_scrub.py XML
+# link_takes.py in.xml [out.xml]   -> links each take's clips (A cam, B cam, recorder sound, camera sound) in a build_scrub.py XML
 # Editors need every piece of a take to lead back to its full source: select one and the others come with it, Match
 # Frame on the sound opens the whole recorder file, and dragging an edge reveals the real footage around the take.
-# build_scrub.py names a take's clips vA<n>, vB<n> and a<n> (n or n_j for a tightened piece); labels (lbl..), the FO
+# build_scrub.py names a take's clips vA<n>, vB<n>, a<n> and c<n> (n or n_j for a tightened piece); labels (lbl..), the FO
 # voice and room tone are left unlinked. Works on any project: nothing project-specific in here.
 import re, sys
 from xml.etree import ElementTree as ET
@@ -18,7 +18,7 @@ for kind in ("video", "audio"):
             pos[c.get("id")] = (kind, ti, ci, c)
 groups = {}
 for cid, (kind, ti, ci, c) in pos.items():
-    m = re.fullmatch(r"(?:v[A-Z]|a)(\d+(?:_\d+)?)", cid)
+    m = re.fullmatch(r"(?:v[A-Z]|a|c)(\d+(?:_\d+)?)", cid)
     if m: groups.setdefault(m.group(1), []).append(cid)
 linked = 0
 for key, ids in groups.items():

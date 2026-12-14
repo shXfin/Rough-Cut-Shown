@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  var BRIDGE_VERSION = "2.0.0";
+  var BRIDGE_VERSION = "2.1.0";
   var PORTS = { PPRO: 47811, AEFT: 47812 };
   var MAX_BODY = 8 * 1024 * 1024;
 
@@ -83,7 +83,37 @@
       if (cfg && typeof cfg.roughcut_repo === "string") stepList = readJSON(path.join(cfg.roughcut_repo, "tools", "steps_list.json"));
     }
     var ptr = readJSON(STEPS_POINTER), proj = ptr && typeof ptr.work === "string" ? readJSON(path.join(ptr.work, "steps.json")) : null;
-    return { list: stepList, project: proj && Object.prototype.toString.call(proj.steps) === "[object Array]" ? proj : null };
+    if (!proj || Object.prototype.toString.call(proj.steps) !== "[object Array]") return { list: stepList, project: null };
+    askFrontProject();
+    return { list: stepList, project: belongsHere(proj, ptr.work) ? proj : null };
+  }
+
+  // The steps are one rough cut's. The editor uses this panel for other editing too, so they show only while Premiere has
+  // that project in front (its .prproj, a project in the same folder, or one inside the project folder above work/).
+  // Premiere is asked which project is in front only while a rough cut is being followed: one tiny script every 4 s at most.
+  var front = { known: false, path: "" }, frontSent = 0, frontDone = 0;
+  function askFrontProject() {
+    if (APP !== "PPRO" || !cep) return;
+    var t = Date.now();
+    if ((frontSent && t - frontSent < 60000) || t - frontDone < 4000) return;   // one at a time, never piling up behind a long script
+    frontSent = t;
+    cep.evalScript('app.project ? String(app.project.path) : ""', function (r) {
+      frontSent = 0; frontDone = Date.now();
+      if (typeof r !== "string" || r === "EvalScript error.") return;
+      var changed = !front.known || front.path !== r;
+      front = { known: true, path: r };
+      if (changed) redraw();   // switching projects shows or hides the steps within a few seconds
+    });
+  }
+  function samePath(p) { return path.resolve(String(p)).toLowerCase(); }
+  function belongsHere(proj, work) {
+    if (!front.known || !front.path) return false;
+    var open = samePath(front.path);
+    if (typeof proj.prproj === "string" && proj.prproj) {
+      var want = samePath(proj.prproj);
+      if (open === want || path.dirname(open) === path.dirname(want)) return true;
+    }
+    return typeof work === "string" && open.indexOf(samePath(path.dirname(work)) + path.sep) === 0;
   }
 
   var events = [];   // bridge calls, newest last
@@ -102,7 +132,7 @@
         if (Object.prototype.toString.call(acts[i].jobs) === "[object Array]") jobs = jobs.concat(acts[i].jobs);
       }
       var st = readSteps();
-      window.PanelUI.render({ status: lastStatus, project: st.project, list: st.list, editing: editing, jobs: jobs, events: events },
+      window.PanelUI.render({ status: lastStatus, version: BRIDGE_VERSION, project: st.project, list: st.list, editing: editing, jobs: jobs, events: events },
                             { cancel: cancelJob, redraw: redraw });
     } catch (e) { console.error("panel draw failed: " + e.message); }
   }

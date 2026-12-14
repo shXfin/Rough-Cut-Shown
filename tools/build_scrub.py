@@ -36,6 +36,28 @@ def dur(p):
                                        capture_output=True, text=True).stdout.strip() or 0)
     return _dur[p]
 _size = {}
+_snd = {}
+def cam_sound(p):
+    """The camera's own sound, for the switched-off track under the dialogue: which audio track has the camera's mic
+    (1-based, as Premiere numbers a clip's audio tracks) and how many tracks the file has. One A cam here records 8 mono
+    channels, sound on 1-4 and silence on 5-8; a stereo pair is one track. (0, n) when the file has no sound."""
+    if p not in _snd:
+        o = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=channels", "-of", "csv=p=0", p],
+                           capture_output=True, text=True).stdout.split()
+        chans = [int(x) for x in o if x.isdigit()]
+        if not chans: _snd[p] = (0, 0)
+        elif len(chans) == 1 and chans[0] <= 2: _snd[p] = (1, 1)   # one stereo (or mono) clip
+        else:   # several streams: one track each; one stream of 3+ channels: one mono track per channel
+            parts = [(0, f"pan=mono|c0=c{c},") for c in range(chans[0])] if len(chans) == 1 else [(s, "") for s in range(len(chans))]
+            at = min(30.0, dur(p) / 3); lv = []
+            for s, pan in parts:
+                e = subprocess.run(["ffmpeg", "-hide_banner", "-ss", f"{at:.2f}", "-t", "10", "-i", p, "-map", f"0:a:{s}", "-vn",
+                                    "-af", pan + "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+                m = [l for l in e.splitlines() if "mean_volume" in l]
+                lv.append(float(m[0].split(":")[1].split()[0]) if m else -99)
+            top = max(lv); k = next(i for i, x in enumerate(lv) if x >= top - 3)   # the first live track: the same one on every clip
+            _snd[p] = (k + 1 if top > -80 else 0, len(lv))
+    return _snd[p]
 def size(p):
     if p not in _size:
         o = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", p],
@@ -135,13 +157,13 @@ def file_el(path, kind):
     seen.add(fid)
     if kind == "video":   # each camera's real frame size: declaring one size for all squeezed Notch's cinema-width A cam
         w, h = size(path)
-        media = f'<video><samplecharacteristics><width>{w}</width><height>{h}</height></samplecharacteristics></video><audio><channelcount>2</channelcount></audio>'
+        media = f'<video><samplecharacteristics><width>{w}</width><height>{h}</height></samplecharacteristics></video><audio><channelcount>{max(2, cam_sound(path)[1])}</channelcount></audio>'
     else:
         media = f'<audio><channelcount>{2 if (path.startswith(VO) or "/fo_wav/" in path) else 4}</channelcount></audio>'
     return (f'<file id="{fid}"><name>{escape(os.path.basename(path))}</name><pathurl>file://localhost{urllib.parse.quote(path)}</pathurl>'
             f'{RATE}<duration>{fr(dur(path))}</duration><media>{media}</media></file>')
-def clip(cid, path, kind, start, inp, length, enabled=True, fin=0, fout=0, punch=1.0):
-    st = f'<sourcetrack><mediatype>audio</mediatype><trackindex>{REC_TRACK}</trackindex></sourcetrack>' if kind == "audio" else ""
+def clip(cid, path, kind, start, inp, length, enabled=True, fin=0, fout=0, punch=1.0, track=None):
+    st = f'<sourcetrack><mediatype>audio</mediatype><trackindex>{track or REC_TRACK}</trackindex></sourcetrack>' if kind == "audio" else ""
     en = "" if enabled else "<enabled>FALSE</enabled>"
     fx = ""
     if kind == "audio" and (fin or fout):   # visible fades: volume keyframes on the clip, as an editor draws them
@@ -157,6 +179,13 @@ def clip(cid, path, kind, start, inp, length, enabled=True, fin=0, fout=0, punch
     return (f'<clipitem id="{cid}"><name>{escape(os.path.basename(path))}</name>{en}<duration>{fr(dur(path))}</duration>{RATE}'
             f'<start>{start}</start><end>{start+length}</end><in>{inp}</in><out>{inp+length}</out>{file_el(path, kind)}{st}{fx}</clipitem>')
 
+CAMSND = []   # bottom audio track, switched off: the main camera's own sound under every take, full length. The editor:
+              # dragging the cut-up dialogue stops at the end of its piece, but this one runs through the whole recording.
+def cam_snd(cid, have, t, a0, length, wav=None, s0=0.0, n=None):
+    main = next((c for c, _ in CAMS if c in have), None)
+    snd = cam_sound(have[main][0])[0] if main else 0
+    if snd: CAMSND.append(clip(cid, have[main][0], "audio", t, fr(have[main][1] + a0), length, enabled=False, track=snd))
+    elif wav: CAMSND.append(clip(cid, wav, "audio", t, fr(s0 + a0), length, enabled=False, track=CHAN.get(n, (REC_TRACK,))[0]))   # no camera sound: the whole recorder file
 LBL = []   # burned-in labels for the multicam scrub export (for a reviewer): "CAM A - Take 1", take numbers restart every line
 LN = lambda L: L[1:].lstrip("0") or "0"   # line id -> label number (L07b -> 7b)
 _tg = os.path.join(W, "take_tags.json"); TAGS = json.load(open(_tg)) if os.path.exists(_tg) else {}
@@ -383,6 +412,7 @@ for L in order:
         for cam, (path, at) in have.items():
             v[cam].append(clip(f"v{cam}fo{n}", path, "video", t, fr(at), fl, enabled=GRID or cam == next(iter(have))))
         aud.append(clip(f"afo{n}", fo_wav, "audio", t, 0, fl))
+        if have: cam_snd(f"cfo{n}", have, t, 0.0, fl)
         if GRID: LBL.append(label_clip(f"lblfo{n}", label_fo(L), t, fl))
         markers.append(f'<marker><name>{escape(f"Line {LN(L)}, FO AI voice (generated)")}</name><comment>{escape(ln["text"])}</comment><in>{t}</in><out>-1</out></marker>')
         report.append(dict(line=L, take=0, of=0, src=os.path.basename(fo_wav), at=round(t / FPS, 2), dur=round(fl / FPS, 2),
@@ -439,6 +469,7 @@ for L in order:
             fo = (0 if RC and L in JOIN_OUT else FADE) if last else 0.042
             if piece: aud.append(clip(f"a{cid}", piece, "audio", t, fr(PRE + a0), sl, fin=fi, fout=fo))
             elif wav: aud.append(clip(f"a{cid}", wav, "audio", t, fr(s0 + a0), sl))
+            cam_snd(f"c{cid}", have, t, a0, sl, wav=wav if piece else None, s0=s0, n=n)
             t += sl; length += sl
         if GRID and length: LBL.append(label_clip(f"lbl{n}", label_png(L, tk.get("take", k), have, k, len(ts), tk), t_start, length))
         t = t_start
@@ -513,12 +544,14 @@ if BAKE and GAINS:   # room tone under everything: no dead air in gaps, and the 
         tone = '<track>' + clip("tone", tp, "audio", 0, 0, t) + '</track>'
         print(f"room tone: {src} {s0:.1f}s for {d:.1f}s (looped), {TONE_UNDER_DB} dB under the dialogue's noise floor", file=sys.stderr)
 SEQ = os.path.splitext(os.path.basename(OUT))[0]
+camtrack = f'<track>{"".join(CAMSND)}</track>' if CAMSND else ""   # last audio track: A1 dialogue and A2 room tone keep their places
+if CAMSND: print(f"camera sound: {len(CAMSND)} clips on the bottom audio track, switched off", file=sys.stderr)
 vt = "".join(f'<track>{"".join(v[c])}</track>' for c in reversed([c for c, _ in CAMS]))   # V1 = B, V2 = A (top)
 if LBL: vt += f'<track>{"".join(LBL)}</track>'   # V3: the take labels, above both cameras
 xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><sequence id="{SEQ}"><name>{SEQ}</name>'
        f'<duration>{t}</duration>{RATE}<timecode>{RATE}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode>'
        f'<media><video><format><samplecharacteristics>{RATE}<width>{SW}</width><height>{SH}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format>'
-       f'{vt}</video><audio><track>{"".join(aud)}</track>{tone}</audio></media>{"".join(markers)}</sequence></xmeml>\n')
+       f'{vt}</video><audio><track>{"".join(aud)}</track>{tone}{camtrack}</audio></media>{"".join(markers)}</sequence></xmeml>\n')
 open(OUT, "w").write(xml)
 json.dump(report, open(OUT.replace(".xml", ".takes.json"), "w"), indent=1)
 json.dump(PIECES, open(OUT.replace(".xml", ".pieces.json"), "w"), indent=1)

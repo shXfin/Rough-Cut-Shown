@@ -243,6 +243,17 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - "Follow Premiere": select any clip (picture or sound) in the rough cut or scrub and the finder scrolls to that
   line with all its takes.
 
+## Camera sound under every take, and Take Finder on any sequence (2026-12-15)
+- **Every scrub and rough cut carries the main camera's own sound** on the bottom audio track: under every take, the
+  same length as the picture, switched off and linked to the take. The editor: dragging the cut-up dialogue stops at
+  the end of its piece; the camera's track runs through the whole recording. `build_scrub.py` adds it (the camera's
+  first channel with sound: one A cam records 8 mono channels with silence on 5-8). A camera file with no sound gets
+  the whole recorder file instead. The dialogue stays the lav; never delete this track.
+- **Take Finder v19 looks up whatever sequence is open.** v18 kept the "child" sequence picked once by its ID, so in a
+  new sequence or a snapshot it quietly read the old one. Now "Your cut" is the sequence in front and "Takes from" (the
+  full scrub) is found by its take labels; Change picks another. Nothing per project for Claude to build except the
+  full scrub with its labels.
+
 ## Take Finder panel (inside Premiere) and multicam review (2026-11-04)
 - Editors work in Premiere, not a browser. `panel-takefinder/` is our own CEP panel (separate from the Claude Adobe
   bridge, which stays untouched). Install: copy it to ~/Library/Application Support/Adobe/CEP/extensions/

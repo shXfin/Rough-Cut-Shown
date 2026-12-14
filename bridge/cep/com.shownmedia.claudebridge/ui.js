@@ -93,6 +93,7 @@
     word.textContent = state === "ok" ? "Ready" : state === "bad" ? "Not connected" : "Starting";
     word.className = state === "bad" ? "bad" : "";
     word.title = [s.status.text, s.status.detail].filter(Boolean).join("\n");
+    $("ver").textContent = s.version || "";
     st.textContent = state === "bad" ? s.status.text || "" : "";
   }
 
@@ -100,6 +101,8 @@
   function renderProject(s) {
     var name = $("pname"), big = $("pstep"), hint = $("phint"), segs = $("psegs");
     var p = s.project, steps = stepsOf(s), hand = (s.list && s.list.handover_step) || 15;
+    $("project").style.display = p ? "" : "none";   // no rough cut in front: the panel is just the bridge
+    if (!p) return;
     clear(big); clear(segs); clear(hint);
     hint.title = "";
     var cur = null, doneAll = 0, handed = false, i;
@@ -113,11 +116,6 @@
       if (x.n === hand && x.state === "done") handed = true;
     }
     segs.style.display = steps.length ? "" : "none";
-    if (!p) {
-      name.textContent = "No project yet";
-      hint.textContent = "Keep this panel open. Claude's steps show here.";
-      return;
-    }
     name.textContent = p.project || "Project";
     name.title = p.project || "";
     var total = steps.length;
@@ -248,10 +246,11 @@
   function renderLower(s, handlers) {
     var items = activityItems(s), list = $("lowerlist"), more = $("more");
     var v = view || (items.length ? "activity" : "steps");
-    if (!stepsOf(s).length) v = "activity";
+    var hasSteps = !!(s.project && stepsOf(s).length);
+    if (!hasSteps) v = "activity";
     $("tab-activity").className = "tab" + (v === "activity" ? " on" : "");
     $("tab-steps").className = "tab" + (v === "steps" ? " on" : "");
-    $("tab-steps").style.display = stepsOf(s).length ? "" : "none";
+    $("tab-steps").style.display = hasSteps ? "" : "none";
     $("tab-activity").onclick = function () { view = "activity"; if (handlers && handlers.redraw) handlers.redraw(); };
     $("tab-steps").onclick = function () { view = "steps"; if (handlers && handlers.redraw) handlers.redraw(); };
     clear(list);

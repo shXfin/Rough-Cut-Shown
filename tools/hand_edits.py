@@ -14,6 +14,7 @@ BR = os.path.expanduser("~/.claude-adobe-bridge/bin/adobe-bridge")
 js = f"""(function(){{var q=null;for(var i=0;i<app.project.sequences.numSequences;i++)if(app.project.sequences[i].name=={json.dumps(SEQ)})q=app.project.sequences[i];
 if(!q)return 'NOSEQ';var o=[];
 for(var t=0;t<q.audioTracks.numTracks;t++){{var c=q.audioTracks[t].clips;for(var k=0;k<c.numItems;k++){{var x=c[k];
+  if(x.disabled&&x.projectItem&&/[.](mp4|mov|mxf|crm|r3d|braw|avi|mts|m4v)$/i.test(x.projectItem.name))continue;   // the camera's own sound under the dialogue (switched off): not an edit
   o.push(['A'+(t+1),x.projectItem?x.projectItem.name:'?',x.start.seconds,x.end.seconds,x.inPoint.seconds,x.outPoint.seconds].join(','));}}}}
 for(var t=0;t<q.videoTracks.numTracks;t++){{var c=q.videoTracks[t].clips;for(var k=0;k<c.numItems;k++){{var x=c[k];
   o.push(['V'+(t+1),x.projectItem?x.projectItem.name:'?',x.start.seconds,x.end.seconds,x.inPoint.seconds,x.outPoint.seconds].join(','));}}}}

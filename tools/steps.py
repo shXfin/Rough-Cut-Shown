@@ -1,6 +1,7 @@
 # steps.py: tells the Premiere Bridge panel (and the next agent) where a project stands. Standard library only.
 #   steps.py start "<Project>" <work_dir> [<project.prproj>]   new project: every step to do, the panel follows it
 #   steps.py use <work_dir>                                     follow a project that already has steps (picking up)
+#   steps.py project <project.prproj>                           the Premiere project: the panel shows the steps only while it's open
 #   steps.py now <n>                                            step n is running; earlier steps still open count as done
 #   steps.py done <n> | skip <n>                                mark one step
 #   steps.py progress "<what>" <done> <total> [seconds left]    the bar under "Now"; "steps.py progress clear" hides it
@@ -60,7 +61,7 @@ def main(a):
     if cmd == "start":
         if len(a) < 3: sys.exit(USAGE)
         w = os.path.abspath(a[2]); os.makedirs(w, exist_ok=True)
-        d = {"project": a[1], "work": w, "prproj": a[3] if len(a) > 3 else "",
+        d = {"project": a[1], "work": w, "prproj": os.path.abspath(a[3]) if len(a) > 3 else "",
              "steps": [dict(s, state="todo") for s in LIST["steps"]], "now": None, "said": [], "updated": time.time()}
         save(os.path.join(w, "steps.json"), d); save(POINTER, {"work": w})
         print(f"The panel now follows {a[1]} ({len(d['steps'])} steps)."); return
@@ -86,8 +87,11 @@ def main(a):
                         "since": old.get("since") if old.get("label") == label else time.time()}
         d["updated"] = time.time(); save(p, d); return
     p, d, _lock = load()
+    if cmd == "project" and len(a) > 1:
+        d["prproj"] = os.path.abspath(a[1]); d["updated"] = time.time(); save(p, d)
+        print(f"The panel shows {d['project']}'s steps while {os.path.basename(d['prproj'])} is open in Premiere."); return
     if cmd == "show":
-        print(d["project"], "|", d["work"])
+        print(d["project"], "|", d["work"], "|", d.get("prproj") or "no .prproj yet")
         for s in d["steps"]: print(f"  {s['n']:2}  {s['state']:5}  {s['title']}")
         if d.get("now"): print("  now:", d["now"]["label"], f"{d['now']['done']} of {d['now']['total']}")
         return

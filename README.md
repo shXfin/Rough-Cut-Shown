@@ -67,11 +67,11 @@ Shared editor feedback (`tools/editor_memory.py`) is kept per Mac, outside the r
 
 ## Take Finder
 
-Works on any project, with nothing to set up per project.
-- **Parent:** the full scrub, every take of every line, with line/take labels on a top track (PNG stills named like `L13_take2_AB.png`).
-- **Child:** the sequence you're cutting: a Best 3 scrub or the rough cut. It needs at least two sequences in the project; the choice is remembered per project.
-- **Show all takes:** select a clip in the child (or park the playhead on it). The panel matches it to the parent by media file and source time, so trims, slips and moves don't break it. It jumps the parent to that exact spot and lists every take of that line; click one to jump to it. **Back to child** returns to where you were.
-- **Follow:** keeps the list updated as you play the child.
+Works on any project and any sequence, with nothing to set up or rebuild per project.
+- **Takes from:** the full scrub, every take of every line, with line/take labels on a top track (PNG stills named like `L13_take2_AB.png`). Found by itself (the sequence with the most labels); **Change** picks another, remembered per project.
+- **Your cut:** whatever sequence you have open: a Best 3 scrub, the rough cut, a new sequence or a snapshot.
+- **Show all takes:** select a clip in your cut (or park the playhead on it). The panel matches it to the full scrub by media file and source time, so trims, slips and moves don't break it. It jumps the scrub to that exact spot and lists every take of that line; click one to jump to it. **Back to my cut** returns to where you were.
+- **Follow:** keeps the list updated as you play your cut.
 
 The old project-data panel (flags, rebuild button) is kept in `panel-takefinder/legacy/`.
 
