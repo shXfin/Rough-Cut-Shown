@@ -4,9 +4,9 @@
 // Premiere-made template (default: Premiere's Basic Title) with words, look, position and length already in it, and
 // placed live with Premiere's own importMGT. Edits go live the same way while Premiere has the project open: the
 // project is saved, the edit applied to the graphic in memory, the whole graphic (text and shape layers, effects)
-// copied into a one-off template and placed over the old clip; one Undo takes a copy back if its checks fail. Graphics
-// a copy can't stand in for (keyframes, a transition at an edge) still need the project closed for a moment: the
-// tool saves, closes, patches and reopens it when told it may (reopen: true).
+// copied into a one-off template (keyframes too) and placed over the old clip, with a locked track locked again and
+// a transition at an edge added back; Undo takes a copy back if its checks fail. Nothing is closed or reopened. The old route (save, close, patch, reopen) is left only for when the editor asks for it
+// (reopen: true); a closed project's file is patched directly.
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -180,10 +180,18 @@ async function editLive(file, seqId, edits, report) {
     try {
       for (const b of built) { b.file = path.join(dir, `graphic-${b.g.n}.mogrt`); await fsp.writeFile(b.file, b.buf); }
       const r = await P.inProject(file, () => P.call("v2_swap_graphics", { sequence_id: seq.id, items: built.map((b) => ({ n: b.g.n, track: b.g.track, start: b.g.start, end: b.g.end, mogrt: b.file })) }, { timeoutMs: 120000, label: "changing the graphics" }));
+      const kept = (r.swapped || []).flatMap((x) => {
+        const bits = [];
+        if (x.keyframes_kept) bits.push(`${x.keyframes_kept} keyframed setting${x.keyframes_kept === 1 ? "" : "s"} kept`);
+        if (x.transitions_added_back) bits.push(`${x.transitions_added_back.join(", ")} added back`);
+        if (x.track_locked_again) bits.push(`${x.track} unlocked for it and locked again`);
+        return bits.length ? [`graphic ${x.n}: ${bits.join(", ")}`] : [];
+      });
       return {
         ...(await report(seq, changes)),
         changed_live: (r.swapped || []).length,
-        note: "Changed live: the project was saved first (to read the graphics), then each graphic was replaced by an edited copy of itself at the same place, with its other layers, effects and settings. Nothing was closed or reopened. Edit > Undo in Premiere takes a graphic back. The change isn't saved yet; premiere_read_graphics shows it once the project is saved."
+        ...(kept.length ? { also: kept } : {}),
+        note: "Changed live: the project was saved first (to read the graphics), then each graphic was replaced by an edited copy of itself at the same place, with its other layers, effects, keyframes and settings. Nothing was closed or reopened. Edit > Undo in Premiere takes a graphic back (one more Undo for each transition put back). The change isn't saved yet; premiere_read_graphics shows it once the project is saved."
       };
     } finally {
       await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -276,8 +284,8 @@ export function register(def, ctx) {
 
   def(
     "premiere_edit_graphics",
-    "Change existing text graphics (Type tool text, Essential Graphics text layers): words, colour (whole layer, or single words: highlight / runs), font, size, outline and position, keeping their timing, animation and everything else; they stay normal graphics the editor can keep editing in Premiere. Colours are #RRGGBB, fonts PostScript names (a font this Mac doesn't have is flagged), positions [x, y] pixels. Address graphics by number from premiere_read_graphics (with was: the current text), or find/replace across the sequence, or { all: true, ...style }. While Premiere has the project open, edits are made live: the tool saves the project (to read the graphics), then replaces each changed graphic with an edited copy of itself at the same place, with its shape layers, effects and settings; nothing is closed or reopened and Edit > Undo takes a graphic back. Graphics a copy can't stand in for (keyframed ones, a transition at an edge, a changed speed) need the project saved, closed and reopened instead (a few seconds to a minute; the editor loses undo history): the tool says which, then ask the editor and pass reopen: true. A closed project's file is edited directly, with a backup first. Every route checks the edits before changing anything and re-checks the result. dry_run: true shows the changes and whether they can be made live, without touching anything. Not here: animated (keyframed) text or position, timing.",
-    { ...which, edits: z.array(edit).min(1), reopen: z.boolean().optional().describe("Only for graphics that can't be changed live: the editor said OK to save, close, edit and reopen the project"), dry_run: z.boolean().optional().describe("Only show what would change") },
+    "Change existing text graphics (Type tool text, Essential Graphics text layers): words, colour (whole layer, or single words: highlight / runs), font, size, outline and position, keeping their timing, animation and everything else; they stay normal graphics the editor can keep editing in Premiere. Colours are #RRGGBB, fonts PostScript names (a font this Mac doesn't have is flagged), positions [x, y] pixels. Address graphics by number from premiere_read_graphics (with was: the current text), or find/replace across the sequence, or { all: true, ...style }. While Premiere has the project open, edits are made live: the tool saves the project (to read the graphics), then replaces each changed graphic with an edited copy of itself at the same place, with its shape layers, effects, keyframes and settings (a locked track is locked again, a transition at an edge added back); nothing is closed or reopened and Edit > Undo takes a graphic back. A graphic a copy can't stand in for (rare: one sharing objects with the rest of the project, one with a speed of its own, or a transition a script can't add back) is refused with the reason and nothing changed: the editor changes that one by hand. A closed project's file is edited directly, with a backup first. Every route checks the edits before changing anything and re-checks the result. dry_run: true shows the changes and whether they can be made live, without touching anything. Not here: animated (keyframed) text or position, timing.",
+    { ...which, edits: z.array(edit).min(1), reopen: z.boolean().optional().describe("Not needed: edits are live. Only when the editor asks for it, for a graphic that can't be changed live: save, close, edit and reopen the project"), dry_run: z.boolean().optional().describe("Only show what would change") },
     async (a) => {
       const file = await projectFile(ctx, a);
       const st = await premiereState(file);
@@ -297,7 +305,7 @@ export function register(def, ctx) {
       G.buildGraphicSplices(first.buf, changes0); // builds and checks every new record, so refusals show in dry runs too
       if (!changes0.length) return { sequence: seq0.name, changed: 0, note: "Every graphic already looks like that; nothing to do." };
       const report = async (seq, changes) => ({ sequence: seq.name, changed: changes.length, changes: describe(changes), ...(await fontNote(changes)) });
-      const reopenAsk = " Those need the project saved, closed and reopened (a few seconds to a minute; the editor loses undo history and has to wait). Ask the editor; when they say OK, call again with reopen: true.";
+      const reopenAsk = " Tell the editor: that graphic is changed by hand in Premiere's Essential Graphics panel. (Only if the editor asks for it: reopen: true saves, closes, edits and reopens the project instead.)";
       if (a.dry_run) {
         let how = {};
         if (st.open) {

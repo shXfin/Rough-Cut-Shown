@@ -322,15 +322,20 @@ export function cloneSource(buf, model = parseGraphics(buf)) {
   return { buf, S: objectIndex(buf), model };
 }
 
-/** Why a graphic (its clip's object id) can't be copied whole for a live edit, or null. */
+/** Why a graphic (its clip's object id) can't be copied whole for a live edit, or null. Keyframes come along. */
 export function cloneProblem(src, item) {
-  let ids;
-  try { ids = closure(src.S, chainOf(src.S, item)); } catch (e) { return e.message; }
-  for (const id of ids) {
-    const e = src.S.idx.get(id);
-    if (src.S.x.slice(e.start, e.end).includes("<IsTimeVarying>true</IsTimeVarying>")) return "it's animated (keyframes)";
-  }
+  try { closure(src.S, chainOf(src.S, item)); } catch (e) { return e.message; }
   return null;
+}
+
+/** The media clip (VideoClip) behind a clip: { id, in, out } in ticks, or null. */
+function mediaOf({ x, idx }, item) {
+  const body = (id) => { const e = idx.get(String(id)); return e ? x.slice(e.start, e.end) : ""; };
+  const sub = (body(item).match(/<SubClip ObjectRef="(\d+)"\/>/) || [])[1];
+  const clip = sub && (body(sub).match(/<Clip ObjectRef="(\d+)"\/>/) || [])[1];
+  const b = clip && body(clip);
+  const i = b && b.match(/<InPoint>(-?\d+)<\/InPoint>/), o = b && b.match(/<OutPoint>(-?\d+)<\/OutPoint>/);
+  return i && o ? { id: clip, in: Number(i[1]), out: Number(o[1]) } : null;
 }
 
 /** The template id a graphic was placed from (BE.RushInspectorPanel.MogrtIdentifier), or null. */
@@ -392,6 +397,13 @@ export function buildCloneMogrt(t, { src, item, ticks, frame, id, label = "the g
   let out = Buffer.from(y.replace(itemOld, itemNew), "latin1");
   for (const h of held) {
     if (occurrences(out, h).length !== occurrences(Buffer.from(copies.join("\n"), "latin1"), h).length) throw new Error(`Can't copy ${label}: ${t.label} uses one of its binary values too.`);
+  }
+  // the copy starts at the same point of its (synthetic) media as the source clip, so keyframes land where they were
+  const sm = mediaOf(S, item), T2 = objectIndex(out), tm = mediaOf(T2, t.g.item);
+  if (sm && tm) {
+    const e = T2.idx.get(tm.id), b = T2.x.slice(e.start, e.end);
+    const nb = b.replace(`<InPoint>${tm.in}</InPoint>`, `<InPoint>${sm.in}</InPoint>`).replace(`<OutPoint>${tm.out}</OutPoint>`, `<OutPoint>${sm.in + Math.max(tm.out - tm.in, sm.out - sm.in, ticks || 0)}</OutPoint>`);
+    out = Buffer.from(T2.x.slice(0, e.start) + nb + T2.x.slice(e.end), "latin1");
   }
   out = withFrame(t, out, frame);
   // check: the copy reads like the source graphic, layer by layer, and every binary value is held

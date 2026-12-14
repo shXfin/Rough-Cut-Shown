@@ -54,7 +54,10 @@ function makeProject({ sequences, captionRef = false, frame = [1080, 1920] }) {
         el("PointComponentParam", `ObjectID="${pos}" ClassID="x" Version="10"`, `\n\t\t<Name>Position</Name>\n\t\t<ParameterID>3</ParameterID>\n\t\t<StartKeyframe>-91445760000000000,${g.pos || "0.5:0.5"},0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>${g.keyframedPos ? "\n\t\t<Keyframes>1,0.5:0.5,0;2,0.6:0.6,0;</Keyframes>" : ""}`);
         el("VideoComponentParam", `ObjectID="${scale}" ClassID="x" Version="10"`, `\n\t\t<Name>Scale</Name>\n\t\t<ParameterID>4</ParameterID>\n\t\t<StartKeyframe>-91445760000000000,${g.scale || "100."},0,0,0,0,0,0</StartKeyframe>`);
       });
-      el("SubClip", `ObjectID="${sub}" ClassID="x" Version="6"`, `\n\t\t<Name>Graphic</Name>`);
+      // g.media: [in, out] ticks of the (synthetic) media clip behind it, as Premiere stores a graphic's In point
+      const media = g.media ? ++id : null;
+      el("SubClip", `ObjectID="${sub}" ClassID="x" Version="6"`, `${media ? `\n\t\t<Clip ObjectRef="${media}"/>` : ""}\n\t\t<Name>Graphic</Name>`);
+      if (media) el("VideoClip", `ObjectID="${media}" ClassID="x" Version="11"`, `\n\t\t<Clip Version="18">\n\t\t\t<InPoint>${g.media[0]}</InPoint>\n\t\t\t<OutPoint>${g.media[1]}</OutPoint>\n\t\t</Clip>`);
     }
     trackUids.forEach((u, i) => el("VideoClipTrack", `ObjectUID="${u}" ClassID="x" Version="1"`, `\n\t\t<ClipTrack Version="2">\n\t\t\t<ClipItems Version="3">\n\t\t\t\t<TrackItems Version="1">${byTrack[i].map((x, k) => `\n\t\t\t\t\t<TrackItem Index="${k}" ObjectRef="${x}"/>`).join("")}\n\t\t\t\t</TrackItems>\n\t\t\t</ClipItems>\n\t\t</ClipTrack>`));
   });
@@ -240,8 +243,8 @@ test("zip writer: deflated entries read back, with the standard CRC-32", () => {
 
 // A made-up Premiere template: definition.json (a text control, a slider) and project.prgraphic holding a 1920x1080
 // project with one graphic. sourceText: bytes to put in place of its Source Text (e.g. the older JSON form).
-function makeTemplate({ sourceText } = {}) {
-  let proj = makeProject({ frame: [1920, 1080], sequences: [{ name: "Template", graphics: [{ track: 0, start: 0, end: s(5) }] }] });
+function makeTemplate({ sourceText, media } = {}) {
+  let proj = makeProject({ frame: [1920, 1080], sequences: [{ name: "Template", graphics: [{ track: 0, start: 0, end: s(5), media }] }] });
   if (sourceText) proj = Buffer.from(proj.toString("latin1").replace(REC.toString("base64"), sourceText.toString("base64")), "latin1");
   const def = {
     apiVersion: "1.4", authorApp: "ppro", capsuleID: "original-capsule", capsuleName: "Test Title",
@@ -361,8 +364,9 @@ test("whole-graphic copy for a live edit: every layer, value and binary copied i
   assert.notEqual(r2.id, "abc");
 });
 
-test("whole-graphic copy: refused for keyframed graphics and ones sharing objects with the rest of the project", () => {
-  const buf0 = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2) }, { track: 1, start: 0, end: s(2), text: "B" }] }] });
+test("whole-graphic copy: keyframes come along and the copy starts at the same point of its media; shared objects refused", () => {
+  const IN = 914450328792000, TIN = 914447152000000; // the graphic's media In point, and the template's own
+  const buf0 = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2), keyframedPos: true, media: [IN, IN + s(2)] }, { track: 1, start: 0, end: s(2), text: "B" }] }] });
   let x = buf0.toString("latin1");
   x = x.replace("<Name>Position</Name>", "<Name>Position</Name>\n\t\t<IsTimeVarying>true</IsTimeVarying>");
   const chains = [...x.matchAll(/<ComponentChain Version="3">/g)];
@@ -370,9 +374,15 @@ test("whole-graphic copy: refused for keyframed graphics and ones sharing object
   const buf = Buffer.from(x, "latin1");
   const src = cloneSource(buf);
   const [a, b] = G.findSequence(src.model, "Cut").graphics;
-  assert.match(cloneProblem(src, a.item), /animated \(keyframes\)/);
+  assert.equal(cloneProblem(src, a.item), null, "keyframed graphics are copied whole");
   assert.match(cloneProblem(src, b.item), /shared with the rest of the project/);
-  const t = templateParts(makeTemplate(), "Test Title");
+  const t = templateParts(makeTemplate({ media: [TIN, TIN + s(5)] }), "Test Title");
+  const r = buildCloneMogrt(t, { src, item: a.item, ticks: s(2), frame: [1080, 1920], label: "graphic 1" });
+  const inner = templateParts(r.buf).buf.toString("latin1");
+  assert.match(inner, /<IsTimeVarying>true<\/IsTimeVarying>/);
+  assert.match(inner, /<Keyframes>1,0\.5:0\.5,0;2,0\.6:0\.6,0;<\/Keyframes>/, "the keys themselves come along");
+  assert.match(inner, new RegExp(`<InPoint>${IN}</InPoint>\\s*<OutPoint>${IN + s(5)}</OutPoint>`), "the copy's media starts where the graphic's did, so its keyframes land where they were");
+  assert.ok(!inner.includes(`<InPoint>${TIN}</InPoint>`));
   assert.throws(() => buildCloneMogrt(t, { src, item: b.item, ticks: s(2), frame: [1080, 1920], label: "graphic 2" }), /Can't copy graphic 2: it refers to objects shared/);
 });
 

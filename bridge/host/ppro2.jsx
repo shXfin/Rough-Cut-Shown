@@ -2395,11 +2395,14 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
     };
 
     // Live edits of existing text graphics. The server saves the project, builds a copy of each edited graphic with
-    // the edit in it (its whole component chain, in a one-off .mogrt) and this places the copy over the old clip with
-    // importMGT at exactly its track, start and end. Refused, with nothing placed, for clips a copy can't stand in
-    // for: keyframes, a transition at an edge, a changed speed, a locked track. Each copy is checked once placed
-    // (same range, same effects, same Motion/Opacity/Vector Motion values, every other clip on the track where it
-    // was); a copy that fails is taken back with one Undo and the old clip checked to be back.
+    // the edit in it (its whole component chain with its keyframes, starting at the same point of its media, in a
+    // one-off .mogrt) and this places the copy over the old clip with importMGT at exactly its track, start and end.
+    // A locked track is unlocked for it and locked again; a transition at an edge (which the placing removes) is
+    // added back as it was. Refused up front: a graphic with a speed of its own (Premiere's scripting can't set one on
+    // a graphic; real ones don't have one) or a transition a script can't add by name. Each copy is checked once
+    // placed (same range, effects, Motion/Opacity/Vector Motion values, keyframes, speed, every other clip on the
+    // track where it was, its transitions back); a copy that fails is taken back with Undo and the old clip checked
+    // to be back.
     var SWAP_VALUES = { "AE.ADBE Opacity": 1, "AE.ADBE Motion": 1, "AE.ADBE Graphic Group": 1 };
 
     function shortVal(v) {
@@ -2414,18 +2417,32 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return String(v);
     }
 
+    // A keyframed parameter's keys: time from the clip's In point (ms) = value, in order.
+    function keyList(clip, pr) {
+        var ks = null, o = [], base = 0, i, v;
+        try { base = clip.inPoint.seconds; } catch (e) {}
+        try { ks = pr.getKeys(); } catch (e1) {}
+        for (i = 0; ks && i < ks.length; i++) {
+            v = null;
+            try { v = pr.getValueAtKey(ks[i]); } catch (e2) {}
+            o.push(Math.round((ks[i].seconds - base) * 1000) + "=" + shortVal(v));
+        }
+        return o.join(" ");
+    }
+
     // What a graphic clip is made of: its components in order, the values of Motion, Opacity and Vector Motion,
-    // what is keyframed, and whether it has a text layer.
+    // the keys of whatever is keyframed, and whether it has a text layer.
     function clipMakeup(clip) {
-        var out = { comps: [], values: {}, keyframed: [], text: false }, cs = null, i, m;
+        var out = { comps: [], values: {}, keyframed: [], keys: {}, text: false }, cs = null, i, m;
         try { cs = clip.components; } catch (e) {}
         for (i = 0; cs && i < cs.numItems; i++) {
             var c = cs[i], mn = String(c.matchName);
             out.comps.push(mn);
             if (mn === "AE.ADBE Text") { out.text = true; }
             for (m = 0; m < c.properties.numItems; m++) {
-                var pr = c.properties[m];
-                try { if (pr.isTimeVarying()) { out.keyframed.push(String(c.displayName) + " > " + String(pr.displayName)); } } catch (e2) {}
+                var pr = c.properties[m], nm = String(c.displayName) + " > " + String(pr.displayName) + " (" + m + ")", tv = false;
+                try { tv = !!pr.isTimeVarying(); } catch (e2) {}
+                if (tv) { out.keyframed.push(nm); out.keys[nm] = keyList(clip, pr); continue; }
                 if (!SWAP_VALUES[mn]) { continue; }
                 try { out.values[String(c.displayName) + " " + String(pr.displayName) + " (" + m + ")"] = shortVal(pr.getValue()); } catch (e3) {}
             }
@@ -2433,20 +2450,41 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return out;
     }
 
+    // The clip with this node id on the track (at exactly s..e when given), or null.
     function clipById(t, id, s, e) {
         var cl = t.track.clips;
         for (var k = 0; k < cl.numItems; k++) {
-            if (String(cl[k].nodeId) === id && tk(cl[k].start) === s && tk(cl[k].end) === e) { return cl[k]; }
+            if (String(cl[k].nodeId) === id && (s === undefined || (tk(cl[k].start) === s && tk(cl[k].end) === e))) { return cl[k]; }
         }
         return null;
     }
 
-    // The clip a live edit replaces, or why it can't: { why, missing } or { t, clip, makeup }.
+    // The transitions on the clip's edges (it: { start, end }), as transRecords gives them.
+    function edgeTransitions(seq, t, it) {
+        var recs = transRecords(seq, [t]), out = [], tol = frameTicks(seq) / 2;
+        for (var k = 0; k < recs.length; k++) {
+            var r = recs[k];
+            if (r.start < it.end && r.end > it.start && (absf(r.edge - it.start) < tol || absf(r.edge - it.end) < tol)) { out.push(r); }
+        }
+        return out;
+    }
+
+    // Is this transition on the track at r.start..r.end (the one recorded, or one added back there)?
+    function transitionAt(seq, t, r) {
+        var trs = null, k;
+        try { trs = t.track.transitions; } catch (e) { return false; }
+        for (k = 0; trs && k < trs.numItems; k++) {
+            if (absf(tk(trs[k].start) - r.start) < 2 && absf(tk(trs[k].end) - r.end) < 2 && String(trs[k].name) === r.name) { return true; }
+        }
+        return false;
+    }
+
+    // The clip a live edit replaces, or why it can't: { why, missing } or { t, clip, makeup, locked, speed,
+    // reversed, trans } (speed 1, not reversed).
     function swapTarget(seq, it) {
         var t = getTrack(seq, it.track), cl, hit = null, k, locked = false;
         if (t.kind !== "video") { return { why: it.track + " isn't a video track" }; }
         try { locked = !!t.track.isLocked(); } catch (e) {}
-        if (locked) { return { why: label("video", t.index) + " is locked" }; }
         cl = t.track.clips;
         for (k = 0; k < cl.numItems; k++) {
             if (tk(cl[k].start) === it.start && tk(cl[k].end) === it.end) { hit = cl[k]; }
@@ -2454,20 +2492,22 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         if (!hit) { return { missing: true, why: "no clip on " + label("video", t.index) + " runs from " + secs(it.start) + " s to " + secs(it.end) + " s (moved or trimmed since the last save?)" }; }
         var mk = clipMakeup(hit);
         if (!mk.text) { return { why: "the clip there has no text layer" }; }
-        if (mk.keyframed.length) { return { why: "it's animated (keyframes on " + mk.keyframed.slice(0, 3).join(", ") + ")" }; }
         var sp = 1, rev = false;
-        try { sp = hit.getSpeed(); rev = !!hit.isSpeedReversed(); } catch (e2) {}
-        if (sp !== 1 || rev) { return { why: "its speed is changed" }; }
-        var tr = null;
-        try { tr = t.track.transitions; } catch (e3) {}
-        for (k = 0; tr && k < tr.numItems; k++) {
-            if (tk(tr[k].start) < it.end && tk(tr[k].end) > it.start) { return { why: "it has a transition at an edge" }; }
+        try { sp = Number(hit.getSpeed()); rev = !!hit.isSpeedReversed(); } catch (e2) {}
+        if (!(sp > 0)) { sp = 1; }
+        if (absf(sp - 1) > 0.0005 || rev) { return { why: "its speed is changed (" + Math.round(sp * 1000) / 10 + "%" + (rev ? " reversed" : "") + ") and Premiere's scripting can't set a graphic's speed" }; }
+        var trs = edgeTransitions(seq, t, it);
+        for (k = 0; k < trs.length; k++) {
+            var fx = null;
+            try { app.enableQE(); fx = qe.project.getVideoTransitionByName(trs[k].name); } catch (e3) {}
+            if (!fx) { return { why: "its '" + trs[k].name + "' transition can't be added back by a script" }; }
         }
-        return { t: t, clip: hit, makeup: mk };
+        return { t: t, clip: hit, makeup: mk, locked: locked, speed: sp, reversed: rev, trans: trs };
     }
 
     // Why a placed copy can't stay, or null.
-    function swapProblem(t, it, got, others, oldId, was) {
+    function swapProblem(t, it, got, others, oldId, f) {
+        var was = f.makeup;
         if (!got) { return "Premiere didn't place the copy"; }
         if (tk(got.start) !== it.start || tk(got.end) !== it.end) { return "the copy landed at " + secs(tk(got.start)) + " s to " + secs(tk(got.end)) + " s instead of " + secs(it.start) + " s to " + secs(it.end) + " s"; }
         var cl = t.track.clips, at = {}, k, key;
@@ -2485,6 +2525,13 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         for (key in was.values) {
             if (was.values.hasOwnProperty(key) && mk.values[key] !== was.values[key]) { return "the copy's " + key + " is " + mk.values[key] + ", the original's " + was.values[key]; }
         }
+        if (mk.keyframed.join("|") !== was.keyframed.join("|")) { return "the copy has keyframes on " + (mk.keyframed.join(", ") || "nothing") + ", the original on " + (was.keyframed.join(", ") || "nothing"); }
+        for (key in was.keys) {
+            if (was.keys.hasOwnProperty(key) && mk.keys[key] !== was.keys[key]) { return "the copy's keyframes on " + key + " are at " + mk.keys[key] + " (ms from its In point = value), the original's at " + was.keys[key]; }
+        }
+        var sp = 1, rev = false;
+        try { sp = Number(got.getSpeed()); rev = !!got.isSpeedReversed(); } catch (e) {}
+        if (absf(sp - f.speed) > 0.0005 || rev !== f.reversed) { return "the copy's speed is " + Math.round(sp * 1000) / 10 + "%" + (rev ? " reversed" : "") + ", the original's " + Math.round(f.speed * 1000) / 10 + "%" + (f.reversed ? " reversed" : ""); }
         return null;
     }
 
@@ -2504,36 +2551,56 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         }
         var done = [];
         for (i = 0; i < items.length; i++) {
-            var it = items[i], t = found[i].t, old = found[i].clip, oldId = String(old.nodeId), oldName = String(old.name), oldOff = false;
+            var it = items[i], f = found[i], t = f.t, old = f.clip, oldId = String(old.nodeId), oldName = String(old.name), oldOff = false;
             try { oldOff = !!old.disabled; } catch (e) {}
             var others = [], cl = t.track.clips;
             for (k = 0; k < cl.numItems; k++) {
                 if (String(cl[k].nodeId) !== oldId) { others.push({ id: String(cl[k].nodeId), s: tk(cl[k].start), e: tk(cl[k].end), name: String(cl[k].name) }); }
             }
-            var before = newClipIds(seq);
-            seq.importMGT(it.mogrt, tstr(it.start), t.index, 0);
-            var fresh = clipsNotIn(seq, before), got = null, extra = [];
-            for (k = 0; k < fresh.length; k++) {
-                if (fresh[k].kind === "video" && fresh[k].ti === t.index && !got) { got = fresh[k].clip; } else { extra.push(fresh[k].clip); }
-            }
-            var why = swapProblem(t, it, got, others, oldId, found[i].makeup);
-            if (why) {
-                var changed = !!got || fresh.length > 0 || !clipById(t, oldId, it.start, it.end), back = !changed;
-                if (changed) {
-                    // importMGT is one step in Premiere's undo history: take it back, then check the old clip is there
-                    try { app.enableQE(); qe.project.undo(); } catch (e5) {}
-                    back = !!clipById(t, oldId, it.start, it.end);
+            if (f.locked) { try { t.track.setLocked(0); } catch (eL) {} }
+            try {
+                var before = newClipIds(seq), steps = 1, readded = [];
+                seq.importMGT(it.mogrt, tstr(it.start), t.index, 0);
+                var fresh = clipsNotIn(seq, before), got = null, extra = [];
+                for (k = 0; k < fresh.length; k++) {
+                    if (fresh[k].kind === "video" && fresh[k].ti === t.index && !got) { got = fresh[k].clip; } else { extra.push(fresh[k].clip); }
                 }
-                var doneNums = [];
-                for (k = 0; k < done.length; k++) { doneNums.push(done[k].n); }
-                fail("Graphic " + it.n + ": " + why + ". " +
-                    (back ? "Its old clip is as it was." : "Premiere couldn't put its old clip back by itself: press Edit > Undo once in Premiere.") +
-                    (doneNums.length ? " Already changed live in this call: graphic " + doneNums.join(", ") + "." : ""));
+                var why = swapProblem(t, it, got, others, oldId, f);
+                for (k = 0; !why && k < f.trans.length; k++) {
+                    var r = f.trans[k];
+                    if (transitionAt(seq, t, r)) { continue; }
+                    steps += 2;
+                    if (readdTransition(seq, r, r.edge) && transitionAt(seq, t, r)) { readded.push(r.name); } else { why = "its '" + r.name + "' transition couldn't be added back"; }
+                }
+                if (why) {
+                    var changed = !!got || fresh.length > 0 || !clipById(t, oldId, it.start, it.end), back = !changed;
+                    if (changed) {
+                        // Take back what this graphic did (placing the copy is one step in Premiere's undo history; a
+                        // transition added back is one or two more), stopping as soon as the old clip is back, so
+                        // nothing the editor did before is undone.
+                        try { app.enableQE(); } catch (e6) {}
+                        for (k = 0; k < steps && !back; k++) {
+                            try { qe.project.undo(); } catch (e5) {}
+                            back = !!clipById(t, oldId, it.start, it.end);
+                        }
+                    }
+                    var doneNums = [];
+                    for (k = 0; k < done.length; k++) { doneNums.push(done[k].n); }
+                    fail("Graphic " + it.n + ": " + why + ". " +
+                        (back ? "Its old clip is as it was." : "Premiere couldn't put its old clip back by itself: press Edit > Undo in Premiere until it is back.") +
+                        (doneNums.length ? " Already changed live in this call: graphic " + doneNums.join(", ") + "." : ""));
+                }
+                for (k = 0; k < extra.length; k++) { try { extra[k].remove(false, false); } catch (e2) {} }
+                try { if (String(got.name) !== oldName) { got.name = oldName; } } catch (e3) {}
+                try { if (oldOff) { got.disabled = true; } } catch (e4) {}
+                var entry = { n: it.n, track: label("video", t.index), start: tk(got.start), end: tk(got.end), name: String(got.name), disabled: oldOff };
+                if (f.makeup.keyframed.length) { entry.keyframes_kept = f.makeup.keyframed.length; }
+                if (readded.length) { entry.transitions_added_back = readded; }
+                if (f.locked) { entry.track_locked_again = true; }
+                done.push(entry);
+            } finally {
+                if (f.locked) { try { t.track.setLocked(1); } catch (eL2) {} }
             }
-            for (k = 0; k < extra.length; k++) { try { extra[k].remove(false, false); } catch (e2) {} }
-            try { if (String(got.name) !== oldName) { got.name = oldName; } } catch (e3) {}
-            try { if (oldOff) { got.disabled = true; } } catch (e4) {}
-            done.push({ n: it.n, track: label("video", t.index), start: tk(got.start), end: tk(got.end), name: String(got.name), disabled: oldOff });
         }
         did("changed " + done.length + " text graphic(s) live in '" + seq.name + "'");
         return { swapped: done };

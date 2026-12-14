@@ -106,7 +106,7 @@ export function register(def, ctx) {
 
   def(
     "premiere_edit_captions",
-    "Change existing captions: words, text colour (whole caption, or single words: highlight / runs), font, size and outline, keeping their timing, position and everything else. Colours are #RRGGBB. Style a whole track with { all: true, fill/font/size/stroke/stroke_width/highlight }. Fonts are PostScript names (e.g. Helvetica-Bold, LibreBaskerville-Bold); a font this Mac doesn't have is flagged. Address captions by number from premiere_read_captions (with was: the current words, so nothing else gets changed), or find/replace across the sequence. Works on the .prproj file: when the project is open in Premiere the tool must save, close and reopen it (a few seconds to a minute; the editor loses undo history and has to wait), so ask the editor first and pass reopen: true. Always writes a backup of the project before changing it and re-reads the result to check every caption. dry_run: true shows the changes without touching anything. Not yet: line breaks inside a caption, timing changes, adding or deleting captions.",
+    "Change existing captions: words, text colour (whole caption, or single words: highlight / runs), font, size and outline, keeping their timing, position and everything else. Colours are #RRGGBB. Style a whole track with { all: true, fill/font/size/stroke/stroke_width/highlight }. Fonts are PostScript names (e.g. Helvetica-Bold, LibreBaskerville-Bold); a font this Mac doesn't have is flagged. Address captions by number from premiere_read_captions (with was: the current words, so nothing else gets changed), or find/replace across the sequence. Works on the .prproj file (no Premiere scripting writes caption words or styles, so captions can't be changed live like graphics): when the project is open in Premiere the tool must save, close and reopen it (a few seconds to a minute; the editor loses undo history and has to wait), so ask the editor first and pass reopen: true. Always writes a backup of the project before changing it and re-reads the result to check every caption. dry_run: true shows the changes without touching anything. Not yet: line breaks inside a caption, timing changes, adding or deleting captions.",
     {
       ...which,
       edits: z
@@ -140,7 +140,7 @@ export function register(def, ctx) {
       const st = await premiereState(file);
       if (!a.dry_run) {
         if (st.open && !a.reopen) {
-          throw new Error(`The project is open in Premiere. Changing caption words means saving, closing and reopening it (anything unsaved is saved first; undo history is lost). Ask the editor; when they say OK, call again with reopen: true. dry_run: true shows the changes without closing anything.`);
+          throw new Error(`The project is open in Premiere. Captions can't be changed live (unlike graphics): no Premiere scripting writes a caption's words or style, so the tool edits the saved file, which means saving, closing and reopening the project (anything unsaved is saved first; undo history is lost). Ask the editor; when they say OK, call again with reopen: true. dry_run: true shows the changes without closing anything.`);
         }
         if (!st.reachable && st.running) {
           throw new Error("Premiere is running but the bridge can't see which projects it has open, so the file might be in use. Open the Premiere Bridge panel (Window > Extensions) or quit Premiere, then call again.");

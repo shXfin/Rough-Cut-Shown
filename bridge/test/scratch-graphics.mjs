@@ -1,15 +1,16 @@
 // Live test of the graphic text tools in Premiere, on a SCRATCH project only.
 //
-//   node bridge/test/scratch-graphics.mjs "<scratch .prproj>" <sequence id> [--frame] [--reopen]
+//   node bridge/test/scratch-graphics.mjs "<scratch .prproj>" <sequence id> [--frame]
 //
 // The project file's name must contain "scratch", "test" or "delete me". The sequence needs one text graphic on V1
 // (e.g. Premiere's Basic Title) and empty V2 and V3. The script opens the project next to whatever is open, adds two
 // text graphics live (one styled with coloured words, one copying graphic 1's look), has Premiere save the scratch
 // project and reads them back, edits them live (each graphic replaced by an edited copy; the project stays open),
-// checks that an animated graphic is refused before anything is saved, saves and re-reads again (so the records
-// survive Premiere's own load and save), optionally edits the animated one the old way, closing and reopening the
-// scratch project (--reopen), optionally exports one frame (--frame) to look at, and closes the scratch project again
-// if the test opened it. Every tool call names the scratch project, so nothing runs against another one.
+// then animates one (opacity keyframes) on a locked track and puts a transition on another's start, and edits all
+// three live again, checking each keeps its place, keys, transition and lock.
+// It saves and re-reads again (so the records survive Premiere's own load and save), optionally exports one frame
+// (--frame) to look at, and closes the scratch project again if the test opened it. Every tool call names the
+// scratch project, so nothing runs against another one.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,9 +22,8 @@ const SERVER = path.join(HERE, "..", "server.mjs");
 const PROJ = path.resolve(process.argv[2] || "");
 const SEQ = process.argv[3];
 const FRAME = process.argv.includes("--frame");
-const REOPEN = process.argv.includes("--reopen");
 if (!SEQ || !fs.existsSync(PROJ) || !/scratch|test|delete me/i.test(path.basename(PROJ))) {
-  console.error('Usage: node scratch-graphics.mjs "<scratch .prproj (name with scratch/test/delete me)>" <sequence id> [--frame] [--reopen]');
+  console.error('Usage: node scratch-graphics.mjs "<scratch .prproj (name with scratch/test/delete me)>" <sequence id> [--frame]');
   process.exit(2);
 }
 let pass = 0, failed = 0;
@@ -161,24 +161,36 @@ try {
   ok(c2 && c2.text === "Copied look as graphic 1", "find/replace took", c2);
   ok(g1 && g1.text === "Edited template title" && Math.abs(g1.position[1] - 900) < 1, "graphic 1 text and position changed", g1);
 
-  console.log("\n== an animated graphic is refused before anything is saved");
-  const kf = inScratch(`var s=null;for(var j=0;j<p.sequences.numSequences;j++){if(String(p.sequences[j].sequenceID)===${JSON.stringify(SEQ)})s=p.sequences[j];}var x=s.videoTracks[2].clips[0],op=null;for(var q=0;q<x.components.numItems;q++){if(x.components[q].matchName==="AE.ADBE Opacity")op=x.components[q];}var pr=op.properties[0];pr.setTimeVarying(true);pr.addKey(x.inPoint.seconds);pr.addKey(x.inPoint.seconds+0.5);return {kf:pr.isTimeVarying()};`);
-  ok(kf && kf.kf, "keyframed the opacity of the graphic on V3", kf);
-  const beforeRefuse = mtime(PROJ);
-  r = await m.call("premiere_edit_graphics", { sequence_id: SEQ, edits: [{ graphic: nC, text: "Animated one" }], dry_run: true });
-  ok(!r.error && r.data.live === false && /animated \(keyframes on Opacity > Opacity\)/.test(r.data.note || ""), "dry run says it can't be done live, and why", r.error || r.data);
-  r = await m.call("premiere_edit_graphics", { sequence_id: SEQ, edits: [{ graphic: nC, text: "Animated one" }] });
-  ok(r.error && /animated/.test(r.error) && /reopen: true/.test(r.error) && /Nothing was changed/.test(r.error), "refused, asking for reopen: true", r.error || r.data);
-  ok(mtime(PROJ) === beforeRefuse, "and nothing was saved", { before: beforeRefuse, now: mtime(PROJ) });
-  if (REOPEN) {
-    r = await m.call("premiere_edit_graphics", { sequence_id: SEQ, edits: [{ graphic: nC, text: "Animated one" }], reopen: true });
-    ok(!r.error && r.data.changed === 1 && r.data.reopened === true && r.data.backup, "with reopen: true it's edited the old way: backed up, closed, patched, reopened", r.error || r.data);
-    r = await m.call("premiere_read_graphics", { sequence_id: SEQ });
-    const c3 = byTrack(r, "V3");
-    ok(c3 && c3.text === "Animated one", "the animated graphic reads its new text", c3);
-  }
-  const unkf = inScratch(`var s=null;for(var j=0;j<p.sequences.numSequences;j++){if(String(p.sequences[j].sequenceID)===${JSON.stringify(SEQ)})s=p.sequences[j];}var x=s.videoTracks[2].clips[0],op=null;for(var q=0;q<x.components.numItems;q++){if(x.components[q].matchName==="AE.ADBE Opacity")op=x.components[q];}var pr=op.properties[0];pr.setTimeVarying(false);return {kf:pr.isTimeVarying()};`);
-  ok(unkf && unkf.kf === false, "keyframes taken off again", unkf);
+  console.log("\n== keyframes, a transition at an edge and a locked track: still live");
+  const seqJs = `var s=null;for(var j=0;j<p.sequences.numSequences;j++){if(String(p.sequences[j].sequenceID)===${JSON.stringify(SEQ)})s=p.sequences[j];}`;
+  const opJs = `function opOf(x){for(var q=0;q<x.components.numItems;q++){if(x.components[q].matchName==="AE.ADBE Opacity")return x.components[q].properties[0];}return null;}function opKeys(x){var pr=opOf(x);if(!pr||!pr.isTimeVarying())return "";var ks=pr.getKeys(),o=[];for(var i=0;i<ks.length;i++)o.push(Math.round((ks[i].seconds-x.inPoint.seconds)*1000)+"="+Math.round(pr.getValueAtKey(ks[i])));return o.join(" ");}`;
+  const kf = inScratch(`${seqJs}${opJs}var x=s.videoTracks[2].clips[0],pr=opOf(x),t0=x.inPoint.seconds;pr.setTimeVarying(true);pr.addKey(t0);pr.setValueAtKey(t0,0,1);pr.addKey(t0+0.5);pr.setValueAtKey(t0+0.5,100,1);s.videoTracks[2].setLocked(1);return {keys:opKeys(x),locked:!!s.videoTracks[2].isLocked()};`);
+  ok(kf && /^0=0 \d+=100$/.test(kf.keys) && kf.locked, "V3's graphic fades in (opacity keyframes) and V3 is locked", kf);
+  r = await m.call("premiere_open_sequence", { sequence_id: SEQ });
+  r = await m.call("premiere_transition", { sequence_id: SEQ, clip: { track: "V2", at: 1.5 }, edge: "start", name: "Cross Dissolve", duration: "12f", alignment: 0 });
+  ok(!r.error, "a Cross Dissolve on the start of V2's graphic", r.error || r.data);
+  const state = () => inScratch(`${seqJs}${opJs}var o={};for(var t=0;t<3;t++){var x=s.videoTracks[t].clips[0];o["V"+(t+1)]={s:x.start.seconds,e:x.end.seconds,speed:x.getSpeed(),keys:opKeys(x)};}var tr=s.videoTracks[1].transitions;o.trans=[];for(var i=0;i<tr.numItems;i++)o.trans.push(tr[i].name+" "+tr[i].start.seconds+"-"+tr[i].end.seconds);o.locked=!!s.videoTracks[2].isLocked();return o;`);
+  const st0 = state();
+  ok(st0 && st0.V3 && /^0=0 \d+=100$/.test(st0.V3.keys) && st0.trans.length === 1 && st0.locked, "set up: transition, keys and lock in place", st0);
+  const edits = [{ graphic: nC, text: "Animated one" }, { graphic: nH, highlight: { words: "Real", fill: "#34C759" } }, { graphic: 1, text: "Fast title" }];
+  r = await m.call("premiere_edit_graphics", { sequence_id: SEQ, edits, dry_run: true });
+  ok(!r.error && r.data.live === true, "dry run: all three can be changed live", r.error || r.data);
+  const t3 = Date.now();
+  r = await m.call("premiere_edit_graphics", { sequence_id: SEQ, edits });
+  ok(!r.error && r.data.changed_live === 3 && /Nothing was closed or reopened/.test(r.data.note || ""), `edits all three live in ${Date.now() - t3} ms (no reopen)`, r.error || r.data);
+  const also = ((r.data && r.data.also) || []).join("; ");
+  ok(/keyframed setting/.test(also) && /Cross Dissolve added back/.test(also) && /V3 unlocked for it and locked again/.test(also), "the result says what was kept", r.data && r.data.also);
+  const st1 = state();
+  ok(JSON.stringify(st1) === JSON.stringify(st0), "every start, end, keyframe, transition and the lock are as they were", [st0, st1]);
+  untouched("live edit of the animated, faded and locked graphics");
+  const savedKf = inScratchFront("p.save();return {saved:true};");
+  ok(savedKf && savedKf.saved, "Premiere saved the scratch project (to read the edits back)", savedKf);
+  await new Promise((res) => setTimeout(res, 3000));
+  r = await m.call("premiere_read_graphics", { sequence_id: SEQ });
+  const c3 = byTrack(r, "V3"), h3 = byTrack(r, "V2"), g3 = byTrack(r, "V1");
+  ok(c3 && c3.text === "Animated one" && h3 && /<Real ?>#34C759/.test(h3.words || "") && g3 && g3.text === "Fast title", "the three edits read back", [c3, h3, g3]);
+  const unkf = inScratch(`${seqJs}${opJs}var x=s.videoTracks[2].clips[0];s.videoTracks[2].setLocked(0);opOf(x).setTimeVarying(false);return {kf:opOf(x).isTimeVarying(),locked:!!s.videoTracks[2].isLocked()};`);
+  ok(unkf && unkf.kf === false && unkf.locked === false, "keyframes taken off and V3 unlocked again", unkf);
   r = await m.call("premiere_read_graphics", { sequence_id: SEQ });
   const before2 = JSON.stringify(r.data.graphics);
 
