@@ -9,7 +9,7 @@
 function bootBridgePanel() {
   "use strict";
 
-  var BRIDGE_VERSION = "2.1.1";
+  var BRIDGE_VERSION = "2.2.0";
   var PORTS = { PPRO: 47811, AEFT: 47812 };
   var MAX_BODY = 8 * 1024 * 1024;
 
@@ -74,47 +74,72 @@ function bootBridgePanel() {
     return out;
   }
 
-  // The project's steps (tools/steps.py) and the full step list (from the rough-cut repo install.sh came from).
+  // The rough cut in front and its steps: found from the files, nothing is registered (detect.js says how).
   function readJSON(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return null; } }
+  var detect = window.PanelDetect ? window.PanelDetect(fs, path) : null;
   var stepList = null;
   function readSteps() {
     if (!stepList) {
       var cfg = readJSON(CONFIG_FILE);
       if (cfg && typeof cfg.roughcut_repo === "string") stepList = readJSON(path.join(cfg.roughcut_repo, "tools", "steps_list.json"));
     }
-    var ptr = readJSON(STEPS_POINTER), proj = ptr && typeof ptr.work === "string" ? readJSON(path.join(ptr.work, "steps.json")) : null;
-    if (!proj || Object.prototype.toString.call(proj.steps) !== "[object Array]") return { list: stepList, project: null };
+    if (APP !== "PPRO" || !detect) return { list: stepList, project: null };
     askFrontProject();
-    return { list: stepList, project: belongsHere(proj, ptr.work) ? proj : null };
+    var work = front.path ? workFolder() : null;
+    if (!work) return { list: stepList, project: null };
+    var file = readJSON(path.join(work, "steps.json"));
+    if (file && Object.prototype.toString.call(file.steps) !== "[object Array]") file = null;
+    var t = Date.now();
+    if (!found.steps || found.file !== JSON.stringify(file) || t - found.scanned > 10000) {   // the disk is read for results every 10 s at most
+      found.steps = detect.steps(work, file, stepList, front.seqs); found.file = JSON.stringify(file); found.scanned = t;
+    }
+    var proj = {};
+    for (var k in file || {}) proj[k] = file[k];
+    proj.project = detect.projectName(work, file); proj.steps = found.steps;
+    return { list: stepList, project: proj.steps.length ? proj : null };
   }
 
-  // The steps are one rough cut's. The editor uses this panel for other editing too, so they show only while Premiere has
-  // that project in front (its .prproj, a project in the same folder, or one inside the project folder above work/).
-  // Premiere is asked which project is in front only while a rough cut is being followed: one tiny script every 4 s at most.
-  var front = { known: false, path: "" }, frontSent = 0, frontDone = 0;
-  function askFrontProject() {
-    if (APP !== "PPRO" || !cep) return;
-    var t = Date.now();
-    if ((frontSent && t - frontSent < 60000) || t - frontDone < 4000) return;   // one at a time, never piling up behind a long script
-    frontSent = t;
-    cep.evalScript('app.project ? String(app.project.path) : ""', function (r) {
-      frontSent = 0; frontDone = Date.now();
-      if (typeof r !== "string" || r === "EvalScript error.") return;
-      var changed = !front.known || front.path !== r;
-      front = { known: true, path: r };
-      if (changed) redraw();   // switching projects shows or hides the steps within a few seconds
-    });
+  var front = { path: "", seqs: null, media: null }, found = { key: null }, frontSent = 0, lookDue = true, lookDone = 0;
+  var frontDone = Date.now() - 2500;   // first question 1.5 s after opening, so the panel is drawn first
+  function workFolder() {
+    var key = front.path + "|" + (front.media ? front.media.length : "-") + "|" + lookDone;
+    if (found.key === key) return found.work;
+    var work = detect.besideProject(front.path) || fromPointer() || (front.media ? detect.fromMedia(front.media) : null);
+    found = { key: key, work: work };
+    return work;
   }
   function samePath(p) { return path.resolve(String(p)).toLowerCase(); }
-  function belongsHere(proj, work) {
-    if (!front.known || !front.path) return false;
-    var open = samePath(front.path);
-    if (typeof proj.prproj === "string" && proj.prproj) {
-      var want = samePath(proj.prproj);
-      if (open === want || path.dirname(open) === path.dirname(want)) return true;
-    }
-    return typeof work === "string" && open.indexOf(samePath(path.dirname(work)) + path.sep) === 0;
+  function fromPointer() {   // steps.py project <x.prproj>: only for a project neither its folder nor its media gives away
+    var ptr = readJSON(STEPS_POINTER), proj = ptr && typeof ptr.work === "string" ? readJSON(path.join(ptr.work, "steps.json")) : null;
+    return proj && typeof proj.prproj === "string" && proj.prproj && samePath(proj.prproj) === samePath(front.path) ? ptr.work : null;
   }
+
+  // Premiere is asked which project is in front every 4 s at most (30 s while the panel is hidden): one tiny script, one at a
+  // time, never piling up behind a long one. Sequences and media are read when something may have changed, and once a minute
+  // for what the editor adds by hand.
+  function askFrontProject() {
+    if (!cep) return;
+    var t = Date.now();
+    if ((frontSent && t - frontSent < 60000) || t - frontDone < (doc.hidden ? 30000 : 4000)) return;
+    var look = t - lookDone > (lookDue ? 10000 : 60000);
+    frontSent = t;
+    cep.evalScript(look ? window.PanelDetect.LOOK : 'app.project ? "P|" + app.project.path : ""', function (r) {
+      frontSent = 0; frontDone = Date.now();
+      if (typeof r !== "string" || r === "EvalScript error.") { if (look) lookDone = frontDone; return; }
+      var lines = r.split("\n"), p = lines[0].indexOf("P|") === 0 ? lines[0].slice(2) : "", changed = p !== front.path;
+      if (changed) front = { path: p, seqs: null, media: null };
+      if (look) {
+        lookDue = false; lookDone = frontDone; front.seqs = []; front.media = [];
+        for (var i = 1; i < lines.length; i++) {
+          var m = /^M\|(\d+)\|(.+)$/.exec(lines[i]);
+          if (m) front.media.push({ count: +m[1], dir: m[2] });
+          else if (lines[i].indexOf("S|") === 0) front.seqs.push(lines[i].slice(2));
+        }
+      } else if (changed) { lookDue = true; lookDone = 0; frontDone = 0; }   // another project: look at it right away
+      if (look || changed) redraw();
+    });
+  }
+  if (window.addEventListener) window.addEventListener("focus", function () { lookDue = true; });
 
   var events = [];   // bridge calls, newest last
   function cancelJob(id) {
@@ -260,6 +285,7 @@ function bootBridgePanel() {
         var started = Date.now();
         return evalScript(LOADER + payload.script, timeoutMs).then(function (raw) {
           var bad = raw === "EvalScript error." || raw === undefined || raw === null;
+          lookDue = true;   // the agent may have added a sequence or media
           log(label + "  " + (Date.now() - started) + "ms" + (bad ? "  ERROR" : ""), bad);
           if (bad) return send(res, 200, { ok: false, error: "EvalScript error — usually a syntax error in the ExtendScript (ES3: no let/const/arrow functions)." });
           send(res, 200, { ok: true, raw: raw });

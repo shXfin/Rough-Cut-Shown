@@ -49,13 +49,15 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
   a heavy local job.
 - **`<project>/STATUS.md` is updated after every step** (see "Picking up a project" at the end).
 - **The Premiere Bridge panel shows the steps** (numbered 1 to 20 in `tools/steps_list.json`; `"$PY" tools/steps.py show`).
-  New project: `steps.py start "<Project>" <work_dir> <project.prproj>`; picking one up: `steps.py use <work_dir>`.
-  No .prproj yet at the start? Add it once it exists: `steps.py project <project.prproj>`. The panel shows the steps
-  only while that project (or one in its folder, or inside the project folder) is in front, so it stays plain when the
-  editor uses the bridge for other work.
-  Before each step `steps.py now <n>` (`skip <n>` for one that doesn't apply, such as the listening pass without Codex).
-  During anything long `steps.py progress "<what>" <done> <total> [seconds left]`, then `steps.py progress clear`.
-  After something the editor should know, one plain line: `steps.py say "Transcribed 43 clips"`.
+  Nothing is registered. The panel looks at the project open in Premiere and finds the work folder next to it (or up to
+  two folders above), or from where its media comes when the editor saved the project somewhere else. Finished steps up
+  to the rough cut come from the files in the work folder and the sequences in Premiere. Any other project stays plain.
+  So keep the work folder inside the project's folder, and name sequences with "scrub", "best 3" and "rough cut" in them.
+  `steps.py` adds what files can't show. Always name the project: `steps.py --work <work_dir> <command>`.
+  Before each step `now <n>` (`skip <n>` for one that doesn't apply, such as the listening pass without Codex), and
+  `done <n>` for the steps after the rough cut.
+  During anything long `progress "<what>" <done> <total> [seconds left]`, then `progress clear`.
+  After something the editor should know, one plain line: `say "Transcribed 43 clips"`.
 
 ## 0. Once per Mac
 
@@ -267,7 +269,7 @@ The agent keeps `<project>/STATUS.md` current after every step, so no hand-off f
 
 The next agent reads it first, checks it against the folder (`progress.py`) and the Premiere project, and carries on.
 Paths in it may differ on the new Mac (another drive name): find the same folder, don't guess.
-The panel's steps travel the same way, in `<project>/steps.json`: `steps.py use <work_dir>` and the panel shows where
+The panel's steps travel the same way: open the project in Premiere and the panel finds the work folder and shows where
 the project stands.
 
 ## Claude and Codex

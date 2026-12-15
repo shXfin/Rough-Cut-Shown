@@ -86,9 +86,10 @@ Every v2 tool accepts a time in any of these forms:
 - **The panel shows the work, sized for a small panel.** One header line ("Ready"), a project card (the project, "6/15", one
   bar piece per step, the step that's on), what is running (how far, minutes left, "Editing: …", **Cancel** for jobs), then
   **Activity** (plain words, repeats folded; **More** adds how long each call took) or **Steps** (six groups, a dot per step;
-  a new user sees every step before a project starts). Steps come from `tools/steps.py` (RUNBOOK.md, "On every step").
-  The version is next to the name. The steps show only while Premiere has that rough cut's project in front; for any
-  other editing the panel is just the bridge and its activity.
+  a click opens one). The version is next to the name. The panel finds the rough cut by itself (`detect.js`): from the work
+  folder near the open project, or from where the project's media comes, and it reads the finished steps from the files and
+  sequences there. `tools/steps.py` adds the step running now and its progress (RUNBOOK.md, "On every step"). For any other
+  project the panel is just the bridge and its activity.
 - **Long work runs as jobs.** Long work (renders over 30 s, bleep passes, long script lists) runs in short steps with pauses, so Premiere stays usable. Cancelling stops it before the next step.
 
 ## Tools

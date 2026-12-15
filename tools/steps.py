@@ -1,14 +1,17 @@
 # steps.py: tells the Premiere Bridge panel (and the next agent) where a project stands. Standard library only.
-#   steps.py start "<Project>" <work_dir> [<project.prproj>]   new project: every step to do, the panel follows it
-#   steps.py use <work_dir>                                     follow a project that already has steps (picking up)
-#   steps.py project <project.prproj>                           the Premiere project: the panel shows the steps only while it's open
+# The panel finds a project and its finished steps by itself, from the work folder. This adds what files can't show: the step
+# running now, its progress, notes, and the steps after the rough cut.
+#   steps.py --work <work_dir> <command ...>                    which project: give it every time. Its steps file is made if missing
+#   steps.py start "<Project>" <work_dir> [<project.prproj>]   optional: a name of your own. Steps already there are kept
+#   steps.py use <work_dir>                                     the project for commands without --work
+#   steps.py project <project.prproj>                           only for a project saved apart from its folder and its media
 #   steps.py now <n>                                            step n is running; earlier steps still open count as done
 #   steps.py done <n> | skip <n>                                mark one step
 #   steps.py progress "<what>" <done> <total> [seconds left]    the bar under "Now"; "steps.py progress clear" hides it
 #   steps.py say "<text>"                                       one plain line in the panel's activity
 #   steps.py show                                               print where the project stands
 # The numbers are RUNBOOK.md's steps, listed in tools/steps_list.json. The state lives in <work_dir>/steps.json, so it
-# travels with the project folder; ~/.shown/agent_steps.json only says which project the panel shows on this Mac.
+# travels with the project folder; ~/.shown/agent_steps.json only remembers the last project for commands without --work.
 # progress and say do nothing (and never fail) when no project is being followed, so long scripts can always call them.
 import fcntl, json, math, os, sys, time
 
@@ -43,12 +46,27 @@ def load(quiet=False):
     w = work_dir(); p = w and os.path.join(w, "steps.json")
     if not p or not os.path.exists(p):
         if quiet: sys.exit(0)
-        sys.exit("No project is being followed: run steps.py start or steps.py use first.")
+        sys.exit("Which project? Put --work <work_dir> first.")
     lock = locked(w)
     try: return p, read(p), lock
     except (OSError, ValueError) as e:
         if quiet: sys.exit(0)
-        sys.exit(f"{p} can't be read ({e}): run steps.py start again for this project.")
+        sys.exit(f"{p} can't be read ({e}): put --work <work_dir> first to make it again.")
+
+def ensure(w, name=None, prproj=None):   # the project's steps file: made when missing, kept when there
+    p = os.path.join(w, "steps.json")
+    lock = locked(w)
+    try: d = read(p)
+    except (OSError, ValueError):
+        if os.path.exists(p): os.replace(p, p + ".damaged")
+        d = {"project": "", "work": w, "prproj": "", "steps": [dict(s, state="todo") for s in LIST["steps"]], "now": None, "said": []}
+    own = any(f.endswith(".prproj") for f in os.listdir(w))   # named after the folder the project sits in, as detect.js does
+    base = os.path.basename(w if own else os.path.dirname(w))
+    d["project"] = name or d.get("project") or base
+    if prproj: d["prproj"] = os.path.abspath(prproj)
+    d["work"], d["updated"] = w, time.time()
+    save(p, d); save(POINTER, {"work": w}); lock.close()
+    return d
 
 def step_no(s, d):
     n = int(s)
@@ -57,20 +75,22 @@ def step_no(s, d):
 
 def main(a):
     if not a or a[0] in ("-h", "--help"): print(USAGE); return
+    if a[0] == "--work":
+        if len(a) < 3: sys.exit(USAGE)
+        w = os.path.abspath(a[1])
+        if not os.path.isdir(w): sys.exit(f"No folder {w}.")
+        ensure(w); a = a[2:]
     cmd = a[0]
     if cmd == "start":
         if len(a) < 3: sys.exit(USAGE)
         w = os.path.abspath(a[2]); os.makedirs(w, exist_ok=True)
-        d = {"project": a[1], "work": w, "prproj": os.path.abspath(a[3]) if len(a) > 3 else "",
-             "steps": [dict(s, state="todo") for s in LIST["steps"]], "now": None, "said": [], "updated": time.time()}
-        save(os.path.join(w, "steps.json"), d); save(POINTER, {"work": w})
-        print(f"The panel now follows {a[1]} ({len(d['steps'])} steps)."); return
+        d = ensure(w, a[1], a[3] if len(a) > 3 else None)
+        print(f"{a[1]}: {len(d['steps'])} steps in {w}."); return
     if cmd == "use":
         if len(a) < 2: sys.exit(USAGE)
         w = os.path.abspath(a[1])
-        try: read(os.path.join(w, "steps.json"))
-        except (OSError, ValueError): sys.exit(f"No readable steps.json in {w}: run steps.py start there.")
-        save(POINTER, {"work": w}); print(f"The panel now follows {w}."); return
+        if not os.path.isdir(w): sys.exit(f"No folder {w}.")
+        print(f"Commands without --work now go to {ensure(w)['project']}."); return
     if cmd in ("progress", "say"):
         p, d, _lock = load(quiet=True)   # nothing followed (or unreadable): a long script calling this just carries on
         if cmd == "say":
@@ -89,7 +109,7 @@ def main(a):
     p, d, _lock = load()
     if cmd == "project" and len(a) > 1:
         d["prproj"] = os.path.abspath(a[1]); d["updated"] = time.time(); save(p, d)
-        print(f"The panel shows {d['project']}'s steps while {os.path.basename(d['prproj'])} is open in Premiere."); return
+        print(f"{os.path.basename(d['prproj'])} is {d['project']}."); return
     if cmd == "show":
         print(d["project"], "|", d["work"], "|", d.get("prproj") or "no .prproj yet")
         for s in d["steps"]: print(f"  {s['n']:2}  {s['state']:5}  {s['title']}")
@@ -105,7 +125,8 @@ def main(a):
                 elif s["state"] == "now": s["state"] = "todo"
             elif s["n"] == n: s["state"] = "done" if cmd == "done" else "skip"
         if cmd == "now" or n == running: d["now"] = None   # progress belongs to the step that was running
-        d["updated"] = time.time(); save(p, d); return
+        d["updated"] = time.time(); save(p, d)
+        print(f"{d['project']}: step {n} {cmd}."); return   # names the project, so a step on the wrong one is seen
     sys.exit(USAGE)
 
 if __name__ == "__main__":

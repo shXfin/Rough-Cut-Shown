@@ -221,8 +221,10 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - **`<project>/STATUS.md` is kept current after every step** (where things are, what's done and next, open flags, the
   editor's decisions), so any editor's agent on any Mac can pick the project up without a hand-off file. The format is
   in RUNBOOK.md.
-- **The Premiere Bridge panel shows where the project stands:** `tools/steps.py now <n>` before each step, `progress` during
-  anything long, `say` for what the editor should know (RUNBOOK.md, "On every step").
+- **The Premiere Bridge panel shows where the project stands, with nothing to register:** it finds the project and its
+  finished steps from the files (the editor: the panel showed no steps because an agent forgot to register the project).
+  `tools/steps.py --work <work_dir> now <n>` before each step, `progress` during anything long, `say` for what the editor
+  should know (RUNBOOK.md, "On every step").
 - **When Codex isn't available** (not installed, signed out, out of usage or offline), Claude does its jobs and
   nothing waits for it: skip `listen.py` (the scrub and markers build exactly as before, with no Astra line; run it
   later and it fills in only the missing lines), write the scripts itself, and get the second review from a fresh

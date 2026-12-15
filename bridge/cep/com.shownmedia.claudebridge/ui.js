@@ -129,6 +129,13 @@
       big.appendChild(el("small", "", "Done"));
     } else if (handed) {
       big.appendChild(el("small", "", "Rough cut done"));
+    } else if (doneAll) {   // nothing running: how far it is, and what comes next
+      for (i = 0; i < steps.length && finished(steps[i]); i++) {}
+      big.appendChild(doc.createTextNode(String(doneAll)));
+      big.appendChild(el("small", "", "/" + hand));
+      hint.appendChild(el("b", "", "Next: "));
+      hint.appendChild(doc.createTextNode(steps[i].title));
+      hint.title = steps[i].n + ". " + steps[i].title;
     }
   }
 
