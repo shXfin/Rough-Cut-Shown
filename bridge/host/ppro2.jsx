@@ -840,6 +840,37 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return copyInfo(c);
     }
 
+    // Everything an edit could have changed on the timeline, as text: every clip's place, source range, speed and
+    // on/off, and every transition, track by track (no node ids, which differ between a sequence and its copy).
+    function layoutText(seq) {
+        var ts = allTracks(seq), out = [];
+        for (var i = 0; i < ts.length; i++) {
+            var cl = ts[i].track.clips, trs = null, k;
+            out.push(ts[i].label);
+            for (k = 0; k < cl.numItems; k++) {
+                var r = rec(cl[k], ts[i].kind, ts[i].index, k, false);
+                out.push([r.name, r.start, r.end, r["in"], r.out, speedOf(cl[k]), !!r.disabled].join("|"));
+            }
+            try { trs = ts[i].track.transitions; } catch (e) {}
+            for (k = 0; trs && k < trs.numItems; k++) { out.push([trs[k].name, tk(trs[k].start), tk(trs[k].end)].join("|")); }
+        }
+        return out.join("\n");
+    }
+
+    // After a failed edit: remove its snapshot when the sequence is still exactly like it, so the copy holds nothing
+    // that could be needed. When anything differs the copy stays: it's the way back. True when it's gone.
+    function dropUnusedSnapshot(seq, snap) {
+        try {
+            var copy = seqById(snap.id);
+            if (!copy || String(copy.sequenceID) === String(seq.sequenceID) || layoutText(copy) !== layoutText(seq)) { return false; }
+            project().deleteSequence(copy);
+            if (seqById(snap.id)) { return false; }
+            var bin = getBin(BIN_SNAP, false);
+            if (bin && bin.children.numItems === 0) { try { bin.deleteBin(); } catch (e) {} }
+            return true;
+        } catch (e2) { return false; }
+    }
+
     // The caller read the timeline earlier; refuse if that part changed since (checked in the same call as the edit).
     function checkExpect(seq, ex) {
         if (!ex || !ex.clips) { return; }
@@ -862,10 +893,11 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         }
     }
 
-    // Run an edit: check the layout, snapshot the sequence, then edit.
-    function edit(a, seq, what, fn) {
+    // Run an edit: check the layout, snapshot the sequence, then edit. tidy: when it fails with nothing changed,
+    // take the snapshot away again.
+    function edit(a, seq, what, fn, tidy) {
         checkExpect(seq, a.expect);
-        var snap = null;
+        var snap = null, mark = journal.length;
         if (a.snapshot !== false) { snap = snapshot(seq, what); }
         V.tlog = newTLog();
         try {
@@ -875,6 +907,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             if (L.moved || L.removed.length || L.readded.length || L.failed.length) { r.transitions = L; }
             return r;
         } catch (e) {
+            if (snap && tidy && dropUnusedSnapshot(seq, snap)) { journal.length = mark; snap = null; }
             if (snap) { e.snapshot = snap.name; }
             throw e;
         } finally {
@@ -1589,11 +1622,43 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return best;
     }
 
+    // The clips linked to c (its sound, usually), without c itself.
+    function linkedTo(c) {
+        var out = [];
+        try { var li = c.getLinkedItems(); for (var i = 0; i < li.numItems; i++) { if (String(li[i].nodeId) !== String(c.nodeId)) { out.push(li[i]); } } } catch (e) {}
+        return out;
+    }
+
+    // What this clip is if Premiere can't change its speed, or null. On a graphic or a still picture Premiere's speed
+    // call says it worked, but only makes the clip shorter or longer and leaves it at 100% (Premiere 27). Video, image
+    // sequences and nested sequences do take a speed. A still is told by Premiere's own Media Type, since an image
+    // sequence also points at a picture file.
+    function speedless(f) {
+        if (f.kind !== "video") { return null; }
+        var cs = null, i;
+        try { cs = f.clip.components; } catch (e) {}
+        for (i = 0; cs && i < cs.numItems; i++) {
+            if (inList(["AE.ADBE Graphic Group", "AE.ADBE Text", "AE.ADBE Shape"], String(cs[i].matchName))) { return "a graphic"; }
+        }
+        try { if (/Column\.Intrinsic\.MediaType>Still Image</.test(String(f.clip.projectItem.getProjectMetadata()))) { return "a still picture"; } } catch (e2) {}
+        return null;
+    }
+
     F.v2_set_speed = function (a) {
         var seq = getSeq(a.sequence_id);
         var f = findClip(seq, a.clip);
         var c = f.clip, speed = Number(a.speed);
         if (!(speed > 0)) { fail("speed must be more than 0 (1 = 100%, 0.5 = half speed)."); }
+        // every clip the change would reach, checked before the snapshot or anything else
+        var reach = [f], cant = [], linked0 = a.include_linked !== false ? linkedTo(c) : [];
+        for (var k0 = 0; k0 < linked0.length; k0++) { reach.push(findClip(seq, { node_id: String(linked0[k0].nodeId) })); }
+        for (k0 = 0; k0 < reach.length; k0++) {
+            var kindOf = speedless(reach[k0]);
+            if (kindOf) { cant.push("'" + reach[k0].clip.name + "' on " + label(reach[k0].kind, reach[k0].ti) + " at " + secs(tk(reach[k0].clip.start)) + "s is " + kindOf); }
+        }
+        if (cant.length) {
+            fail(cant.join(", and ") + ", and Premiere can't change the speed of a graphic or a still picture: it would only cut it shorter or make it longer and leave the speed at 100%. Nothing was changed. To change how long it stays on screen, trim its end instead.");
+        }
         var ft = frameTicks(seq);
         var oldStart = tk(c.start), oldEnd = tk(c.end), oldSpeed = speedOf(c), oldIn = srcIn(c);
         var srcDur = (oldEnd - oldStart) * oldSpeed; // source time the clip shows now
@@ -1602,8 +1667,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         var ripple = a.ripple || "sequence";
         return edit(a, seq, "speed change", function () {
             var ts = ripple === "track" ? [{ kind: f.kind, index: f.ti, track: f.track, locked: false, label: label(f.kind, f.ti) }] : unlocked(allTracks(seq));
-            var linked = [];
-            try { var li = c.getLinkedItems(); for (var i = 0; i < li.numItems; i++) { if (String(li[i].nodeId) !== String(c.nodeId)) { linked.push(li[i]); } } } catch (e) {}
+            var linked = linkedTo(c);
             if (ripple === "track") {
                 for (var l = 0; l < linked.length; l++) {
                     var lf = findClip(seq, { node_id: String(linked[l].nodeId) });
@@ -1687,7 +1751,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             if (absf(inMoved) > ft / 2) { res.note = "Premiere moved the source In by " + secs(inMoved) + "s when the speed changed."; }
             if (capped.length) { res.note = (res.note ? res.note + " " : "") + "ripple 'none': " + capped.join(", ") + " stopped at the next clip, so less of the source plays."; }
             return res;
-        });
+        }, true);
     };
 
     // ------------------------------------------------------------------ markers

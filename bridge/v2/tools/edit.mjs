@@ -166,7 +166,7 @@ export function register(def, { z, S }) {
 
   def(
     "premiere_set_speed",
-    "Change a clip's speed and make room on the timeline (or close up) so the same source still plays. Room is opened first, then Premiere's own speed change sets the new length, so the clip stays a normal clip (it can still be cut, trimmed and keyframed). ripple: sequence (default; everything after moves on every track, keeps sync), track (only this clip's track and its linked audio), none (no room made: the clip is cut short if blocked). Linked audio gets the same speed unless include_linked is false.",
+    "Change a clip's speed and make room on the timeline (or close up) so the same source still plays. Room is opened first, then Premiere's own speed change sets the new length, so the clip stays a normal clip (it can still be cut, trimmed and keyframed). ripple: sequence (default; everything after moves on every track, keeps sync), track (only this clip's track and its linked audio), none (no room made: the clip is cut short if blocked). Linked audio gets the same speed unless include_linked is false. Not for graphics or still pictures (Premiere can't change their speed): those are refused with nothing changed; trim them instead.",
     {
       ...S.Common,
       clip: S.ClipRef,

@@ -106,8 +106,9 @@ function makeWorld(opts = {}) {
     const c = {
       name, nodeId: String(++ids), _s: s, _e: e, _in: inT, _t: t, _group: group, _media: media, mediaType, disabled: false,
       get start() { return T(c._s); }, get end() { return T(c._e); },
-      get inPoint() { return T(c._in); }, get outPoint() { return T(c._in + (c._e - c._s)); },
-      getSpeed: () => 1, isSpeedReversed: () => false, isAdjustmentLayer: () => false, isMGT: () => false,
+      // Premiere reports a speed-changed clip's In divided by its speed
+      get inPoint() { return T(c._in / (c._speed || 1)); }, get outPoint() { return T(c._in / (c._speed || 1) + (c._e - c._s)); },
+      getSpeed: () => c._speed || 1, isSpeedReversed: () => !!c._rev, isAdjustmentLayer: () => false, isMGT: () => false,
       projectItem: { getMediaPath: () => media, nodeId: "pi-" + media },
       partners: () => (group ? allClips(seq).filter((x) => x !== c && x._group === group) : []),
       getLinkedItems: () => coll(c.partners()),
@@ -819,4 +820,108 @@ test("live graphic edit: when a later graphic fails, the message says which ones
   const r = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, items: [{ n: 1, track: "V1", start: F(0), end: F(24), mogrt: "/ok.mogrt" }, { n: 2, track: "V1", start: F(48), end: F(72), mogrt: "/bad.mogrt" }] });
   assert.equal(r.ok, false);
   assert.match(r.error, /^Graphic 2: .*Its old clip is as it was\. Already changed live in this call: graphic 1\.$/);
+});
+
+// ------------------------------------------------------------------ speed changes
+
+// Sequence copies that hold the clips and transitions, and deleteSequence, as Premiere has them.
+function withCopies(w) {
+  const copies = [];
+  w.seq.clone = () => {
+    const n = makeWorld().seq;
+    n.sequenceID = "copy-" + (copies.length + 1);
+    n.name = w.seq.name + " Copy";
+    for (const [from, to] of [[w.seq._v, n._v], [w.seq._a, n._a]]) {
+      for (const t of from) to.push({ ...t, isLocked: () => false, isMuted: () => false, clips: t.clips && coll(t._clips.map((c) => ({ name: c.name, nodeId: "c" + c.nodeId, disabled: c.disabled, start: T(c._s), end: T(c._e), inPoint: c.inPoint, outPoint: c.outPoint, getSpeed: () => 1 }))), transitions: coll(t._trans.map((x) => ({ name: x.name, start: T(x._s), end: T(x._e) }))) });
+    }
+    copies.push(n);
+    w.seqs.push(n);
+    return true;
+  };
+  w.ctx.app.project.deleteSequence = (q) => { w.seqs.splice(w.seqs.indexOf(q), 1); return true; };
+  return copies;
+}
+const still = (c, type = "Still Image") => { c.projectItem.getProjectMetadata = () => `<premierePrivateProjectMetaData:Column.Intrinsic.MediaType>${type}</premierePrivateProjectMetaData:Column.Intrinsic.MediaType>`; return c; };
+const whole = (w) => JSON.stringify([...w.seq._v, ...w.seq._a].map((t) => [t._clips.map((c) => [c.name, c._s, c._e, c._in, c._speed || 1]), t._trans.map((x) => [x.name, x._s, x._e])]));
+
+test("speed: a graphic or a still picture is refused by name before a snapshot or any change", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video");
+  w.clip(w.seq, v1, "shot A", F(0), F(48), 0, "/m/a.mov", null, "Video");
+  still(w.clip(w.seq, v1, "logo.png", F(48), F(96), 0, "/m/logo.png", null, "Video"));
+  graphicClip(v2, F(24), F(72), { name: "Lower third" });
+  const copies = withCopies(w), before = whole(w);
+  for (const [clip, speed, ripple, why] of [
+    [{ track: "V2", at: F(30) }, 2, "none", /^'Lower third' on V2 at 1\.001s is a graphic, and Premiere can't change the speed of a graphic or a still picture: .*Nothing was changed\. .*trim its end/],
+    [{ track: "V2", at: F(30) }, 0.5, "sequence", /'Lower third' on V2 .* is a graphic/],
+    [{ track: "V1", at: F(60) }, 0.5, "track", /'logo\.png' on V1 at 2\.002s is a still picture/]
+  ]) {
+    const r = w.call("v2_set_speed", { sequence_id: w.seq.sequenceID, clip, speed, ripple });
+    assert.equal(r.ok, false);
+    assert.match(r.error, why);
+    assert.equal(r.done, undefined);
+    assert.equal(r.snapshot, undefined);
+    assert.equal(whole(w), before);
+  }
+  assert.equal(copies.length, 0, "no copy of the sequence was made at all");
+});
+
+test("speed: a clip linked to a graphic changes nothing unless the linked clips are left out", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video");
+  const shot = w.clip(w.seq, v1, "shot A", F(0), F(48), 0, "/m/a.mov", null, "Video");
+  const g = graphicClip(v2, F(0), F(48), { name: "Name tag" });
+  shot.getLinkedItems = () => coll([shot, g]);
+  const copies = withCopies(w), before = whole(w);
+  const args = { sequence_id: w.seq.sequenceID, clip: { track: "V1", at: F(5) }, speed: 2, ripple: "none" };
+  const r = w.call("v2_set_speed", args);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^'Name tag' on V2 at 0s is a graphic/);
+  assert.equal(whole(w), before, "the normal clip wasn't changed either");
+  assert.equal(copies.length, 0);
+  const only = w.call("v2_set_speed", { ...args, include_linked: false });
+  assert.equal(only.ok, true, JSON.stringify(only));
+  assert.deepEqual([shot._speed, shot._e, g._e], [2, F(24), F(48)]);
+});
+
+test("speed: video and image sequences change as before, with the snapshot kept", () => {
+  for (const file of ["/m/a.mov", "/m/frame_0001.png"]) {
+    const w = makeWorld();
+    const v1 = w.track(w.seq, "video");
+    const c = still(w.clip(w.seq, v1, "shot A", F(0), F(48), F(100), file, null, "Video"), "Video");
+    const next = w.clip(w.seq, v1, "shot B", F(48), F(72), 0, "/m/b.mov", null, "Video");
+    withCopies(w);
+    const r = w.call("v2_set_speed", { sequence_id: w.seq.sequenceID, clip: { track: "V1", at: F(5) }, speed: 0.5 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual([c._speed, c._s, c._e, next._s, next._e], [0.5, F(0), F(96), F(96), F(120)]);
+    assert.ok(w.seqs.some((q) => q.sequenceID === r.result.snapshot.id), "a successful edit still keeps its copy");
+  }
+});
+
+test("speed: a failed call leaves no snapshot when nothing changed, and keeps it when something did", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video");
+  w.clip(w.seq, v1, "shot A", F(0), F(48), 0, "/m/a.mov", null, "Video");
+  w.transition(v1, "Cross Dissolve", F(0), F(12), 0);
+  const copies = withCopies(w), before = whole(w);
+  const args = { sequence_id: w.seq.sequenceID, clip: { track: "V1", at: F(20) }, speed: 2, ripple: "none" };
+  const active = w.ctx.qe.project.getActiveSequence;
+  w.ctx.qe.project.getActiveSequence = () => ({ guid: "another", name: "Another" });
+  let r = w.call("v2_set_speed", args);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /needs 'Test' to be the active sequence/);
+  assert.equal(copies.length, 1);
+  assert.deepEqual(w.seqs.map((q) => q.name), ["Test"], "the unused copy is gone");
+  assert.equal(r.snapshot, undefined);
+  assert.equal(r.done, undefined, "and isn't listed as done");
+  assert.equal(whole(w), before);
+  // Premiere cuts the clip but doesn't take the speed: the copy is the way back, so it stays and is named
+  w.ctx.qe.project.getActiveSequence = active;
+  v1._clips[0].getSpeed = () => 1;
+  r = w.call("v2_set_speed", args);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /set the speed of 'shot A' to 1 instead of 2/);
+  assert.notEqual(whole(w), before);
+  assert.equal(w.seqs.length, 2);
+  assert.equal(r.snapshot, w.seqs[1].name);
 });
