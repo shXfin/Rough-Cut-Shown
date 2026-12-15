@@ -23,6 +23,7 @@
 # SHOWN_LISTEN_OFF=1 turns Astra off everywhere. CODEX_BIN, LISTEN_MODEL and LISTEN_EFFORT work as in listen.py.
 import glob, json, os, re, shutil, statistics, subprocess, sys, tempfile, time, wave
 import numpy as np
+from channels import live_stream
 
 USAGE = "usage: take_check.py work_dir [--doubtful] [--lines L01,L07] [--redo] [--batch 20]"
 KINDS = ["take", "flub", "part", "rehearsal", "line_feed", "not_the_line"]
@@ -121,7 +122,7 @@ class Audio:
         path, off = self.find(tk)
         if not path: return None
         s0 = max(0.0, tk["start"] + off - BEFORE); du = tk["end"] + off + AFTER - s0
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{s0:.3f}", "-t", f"{du:.3f}", "-i", path, "-map", "0:a:0", "-ac", "1",
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{s0:.3f}", "-t", f"{du:.3f}", "-i", path, "-map", f"0:a:{live_stream(path)}", "-ac", "1",
                               "-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout
         if not raw: return None
         y = np.frombuffer(raw[: len(raw) // 2 * 2], np.int16).astype(np.float64); y = y * (0.5 * 32767 / max(1.0, np.abs(y).max()))

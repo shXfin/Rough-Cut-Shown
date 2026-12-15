@@ -5,7 +5,7 @@
 import json, os, sys
 W = os.path.abspath(sys.argv[1]); N = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 EYE_W, EYE_MIN = 45.0, 0.7
-T = json.load(open(os.path.join(W, "takes.json"))); E = json.load(open(os.path.join(W, "eyeline.json")))
+T = json.load(open(os.path.join(W, "takes.json"))); _e = os.path.join(W, "eyeline.json"); E = json.load(open(_e)) if os.path.exists(_e) else {}   # no eyeline yet: ranked on sound only
 LINES = {l["line"]: l for l in json.load(open(os.path.join(W, "lines.json")))}
 G = {}   # Gemini (Melius) eyeline per take beats MediaPipe where we have it: it sees eye-only glances and rehearsal/crew moments
 import glob
@@ -25,7 +25,7 @@ for L in sorted(by):
     good = [t for t in ts if t["_eye"] is not None and t["_eye"] >= EYE_MIN]
     pick = (good + [t for t in ts if t not in good])[:N]
     out[L] = [dict(take=t["take"], src=t["src"], eyeline=t["_eye"], score=round(t["_score"], 1)) for t in pick]
-    txt.append(f"Line {int(L[1:])}: " + ", ".join(f"take {t['take']} (eyes {'n/a' if t['_eye'] is None else str(round(t['_eye']*100))+'%'})" + ("" if t in good else " LOOKING AWAY") for t in pick)
+    txt.append(f"Line {L[1:].lstrip('0') or '0'}: " + ", ".join(f"take {t['take']} (eyes {'n/a' if t['_eye'] is None else str(round(t['_eye']*100))+'%'})" + ("" if t in good or t["_eye"] is None else " LOOKING AWAY") for t in pick)
                + f"   [{len(ts)} takes]")
 json.dump(out, open(os.path.join(W, "top3.json"), "w"), indent=1)
 open(os.path.join(W, "top3.txt"), "w").write("\n".join(txt)); print("\n".join(txt))

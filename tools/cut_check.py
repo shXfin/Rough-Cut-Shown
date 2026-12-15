@@ -18,6 +18,7 @@ import glob, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.parse
 sys.stdout.reconfigure(line_buffering=True)   # progress shows while Astra listens
 import xml.etree.ElementTree as ET
 import numpy as np
+from channels import lavs, pan
 
 USAGE = "usage: cut_check.py work_dir built.xml [--astra] [--write] [--recheck] [--batch 30]"
 args = sys.argv[1:]
@@ -55,7 +56,8 @@ for c in seq.find("media/audio").findall("track")[0].findall("clipitem"):   # A1
 for k in order: groups[k].sort()
 
 def pcm(path, a, b, band=False):
-    af = ["-af", "highpass=f=250,lowpass=f=8000"] if band else []
+    own = [] if os.path.basename(path) in man else lavs(W, path)[:1]   # whole recorder file in the timeline: the lav it plays
+    af = ",".join(([pan(own)] if own else []) + (["highpass=f=250,lowpass=f=8000"] if band else [])); af = ["-af", af] if af else []
     raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", path, *af, "-ac", "1", "-ar", str(SR),
                           "-f", "s16le", "-"], capture_output=True).stdout
     return np.frombuffer(raw, np.int16).astype(np.float32) / 32768

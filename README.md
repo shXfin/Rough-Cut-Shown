@@ -32,7 +32,11 @@ On a project that already has a work folder, read its `STATUS.md` first and keep
 |---|---|---|
 | Setup check | `tools/check_setup.sh` | Read-only check that a Mac has everything (programs, Python packages, rclone remote, bridge, free space), with the fix for anything missing |
 | Download (not on Aspect) | `tools/fetch_drive.sh` | Google Drive folder to a local drive with rclone, live percent, speed and time left; resumes after Ctrl+C; checks space first |
-| Proxies (not on Aspect) | DaVinci Resolve; `tools/make_proxies.sh` | Resolve's Generate Proxy Media (Quarter resolution, ProRes 422 Proxy) for every camera format. `make_proxies.sh` (540p from the local originals with ffmpeg) is only for a Mac without Resolve |
+| Proxies (not on Aspect) | `tools/resolve_proxies.py`; `tools/make_proxies.sh` | Made on this Mac with DaVinci Resolve (Quarter resolution, ProRes 422 Proxy): `route` says what this Mac can do, `setup` builds the Resolve project (Studio), `check` compares every proxy with its original. No Resolve: Media Encoder, then Aspect; `make_proxies.sh` (540p with ffmpeg) is the last resort |
+| Best 3 | `tools/top3.py`, `tools/best3.py` | `top3.py` ranks the takes of each line; `best3.py` puts unbroken runs of lines first, as their own blocks, and fills the rest with single takes |
+| Labels | `tools/ppro_labels.py` | Places the scrub's labels and on-screen notes in Premiere as editable text |
+| Hand-over check | `tools/handover_check.py`, `tools/screen_notes.py` | Must pass before a scrub or rough cut goes to the editor: missing lines, changed facts, silent clips, gaps, versions per line. Writes the list for the chat and the notes for the screen |
+| Sound channels | `tools/channels.py` | Level of every track and channel in a file; `set <work> 4` names the lav when the recorder's channels 1 and 2 are a mix. The other tools read it, and skip a camera's empty first track on their own |
 | Transcribe | `tools/transcribe.py` | Word-level transcript of recorder WAVs and camera proxies: Cohere Transcribe 2.0 when set up, else faster-whisper (`STT_ENGINE=whisper` forces it) |
 | Set up Cohere | `tools/setup_cohere.sh <folder>` | Once per Mac: Python 3.12, mlx-audio and the 8-bit model (2.4 GB) into a folder on a fast drive; writes `stt` to the bridge config.json |
 | Re-time words | `tools/align.py` | WhisperX forced alignment for Whisper output only; Whisper's word ends are ~80 ms early |
@@ -68,7 +72,7 @@ Shared editor feedback (`tools/editor_memory.py`) is kept per Mac, outside the r
 ## Take Finder
 
 Works on any project and any sequence, with nothing to set up or rebuild per project.
-- **Takes from:** the full scrub, every take of every line, with line/take labels on a top track (PNG stills named like `L13_take2_AB.png`). Found by itself (the sequence with the most labels); **Change** picks another, remembered per project.
+- **Takes from:** the full scrub, every take of every line, with line/take labels on a top track (text graphics named like `L13_take2_AB_1of3`, or PNG stills with the same names). Found by itself (the sequence with the most labels); **Change** picks another, remembered per project.
 - **Your cut:** whatever sequence you have open: a Best 3 scrub, the rough cut, a new sequence or a snapshot.
 - **Show all takes:** select a clip in your cut (or park the playhead on it). The panel matches it to the full scrub by media file and source time, so trims, slips and moves don't break it. It jumps the scrub to that exact spot and lists every take of that line; click one to jump to it. **Back to my cut** returns to where you were.
 - **Follow** (on by default): keeps up in real time as you play, scrub or switch sequences, and scrolls the list to the take playing. It stays light: the scrub is read once, and while you play the panel only asks Premiere where the playhead is (the clips under it are read again when the playhead reaches another clip).

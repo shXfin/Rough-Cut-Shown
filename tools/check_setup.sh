@@ -24,6 +24,8 @@ echo "Transcription engine"
 STTPY=$(python3 -c 'import json,os;print((json.load(open(os.path.expanduser("~/.claude-adobe-bridge/config.json"))).get("stt") or {}).get("python",""))' 2>/dev/null)
 if [ -n "$STTPY" ] && [ -x "$STTPY" ] && "$STTPY" -c "import mlx_audio" 2>/dev/null; then ok "Cohere Transcribe ($STTPY)"
 else echo "  NOTE     Cohere Transcribe not set up: transcribe.py uses Whisper. Better: tools/setup_cohere.sh <folder on a fast drive>"; fi
+echo "Proxies (footage not on Aspect)"
+"$PY" "$HERE/tools/resolve_proxies.py" route
 echo "Optional: Astra take check, listening pass and cut check (tools/take_check.py, tools/listen.py, tools/cut_check.py --astra)"
 CX="${CODEX_BIN:-$(command -v codex)}"
 for c in /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex "$HOME/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex" \

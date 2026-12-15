@@ -35,6 +35,9 @@ Keep client details and private feedback out of Git.
 
 ## Sync
 
+- **Measure every audio track before using one (2026-12-15).** A camera can write 8 tracks with nothing on the first two
+  (an empty transcript, no error), and a recorder's channels 1 and 2 can be a mix with the lav on 4 (the mix is louder,
+  so "take the loudest" picks it). `tools/channels.py` measures them and stores the project's lav channel.
 - **Check which cameras have sound.** On one shoot the A cam proxies were silent. Never assume two cameras started together because their clip lengths match: that put every A cam shot out of sync.
 - **Match words, not waveforms.** Camera scratch audio and the recorder correlated too weakly for waveform sync (no file locked). Matching the same spoken words on both devices locked every B cam, C cam and recorder file.
 - **Camera timecode isn't shared unless someone jammed it.** On one shoot A and B cam timecode didn't line up. Ask on set, or sync silent cameras by eye at a clap.
@@ -49,6 +52,9 @@ Keep client details and private feedback out of Git.
 
 ## Picking takes
 
+- **One continuous shot beats anything else, as long as the lines are correct (2026-12-15).** In the Best 3 an unbroken run
+  of lines is its own block, best run first, and single takes only fill the lines no run covers. Picking the best take
+  line by line broke the runs up. `best3.py` finds them; a flub, a restart or crew talk inside ends a run.
 - **Keep a running moment in one take.** Picking each line's best take on its own stitched "...excited to introduce" from take 3 into "oh shoot" from take 1, cutting her off mid-phrase. Lines performed back to back in one take stay together, even if one of them is slightly weaker.
 - **But continuity never rescues a bad take.** Only keep a take for flow if it's close to the line's best on both delivery and wording, on both sides of the join. Otherwise a flubbed read ("...the last week") gets in just because the next line follows it.
 
@@ -173,7 +179,7 @@ Keep client details and private feedback out of Git.
 - **What it is:** `tools/listen.py work_dir`, after `pick.py` and before `build_scrub.py`. GPT-6.3 Astra (Codex) listens
   to every take and writes a note, a 1-10 score, the problems it hears with their times, and its two best options per
   line, into `listen.json`. The labels get a third line ("Astra 9/10: Warm, clear, naturally grateful") and
-  "OPTION 1" / "OPTION 2"; `ppro_markers.py` puts the notes on each take's tag and an orange marker on each moment
+  "OPTION 1" / "OPTION 2"; `ppro_markers.py` puts the notes on each take's tag and a yellow marker on each moment
   (another voice, bump, distortion, dropout, wording change, cut off). Steady room noise stays in the tag's comments.
 - **The editor still decides.** The notes are suggestions to check by ear. Never swap a pick because of them alone, and
   never feed them into the shared editor feedback: only the editor's own choices teach the agents.
@@ -197,7 +203,7 @@ Keep client details and private feedback out of Git.
   (40 of them sure) and called 27 of the 30 full takes full; only 1 full take got a sure flag. Its word for the kind
   (flub, part, rehearsal) is looser than that yes or no.
 - **It flags, it never decides.** Where Astra is sure and disagrees with the transcript, the scrub label shows its word
-  with a question mark ("FLUB?", red; "PART?", orange) and the run prints the list. It never changes takes.json, the
+  with a question mark ("FLUB?", red; "PART?", yellow) and the run prints the list. It never changes takes.json, the
   picks or take_tags.json. Settle each flag from the transcript where you can (a swear, "sorry", a restart, a crew read
   just before) and write what you're sure of in `take_tags.json`, which always wins over Astra's word; tell the
   editor about the rest at the hand-over.
@@ -231,6 +237,14 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
   Claude agent that hasn't seen the change. Say on the scrub hand-off that this round has no listening notes.
 
 ## Premiere safety
+- **Open the sequence for the editor at every hand-over (2026-12-15)**, playhead at 0, the one to review in front. Not every
+  editor can find it themselves. Say so first if they are working in another sequence.
+- **An XML import reuses media items already in the project.** Deleting the old media bin after a swap took the sound and
+  labels out of the new sequence. Check that nothing uses a bin before deleting it.
+- **The editor's own project (2026-12-15).** The agent can make the Premiere project itself. When the editor already made
+  one and assigned the agent a bin, work in that project and only inside that bin: sequences, footage, labels, sound and
+  backups. Nothing outside it is created, moved or renamed. `premiere_place_clip` with a file path imports to the top of the project, so import into the bin first and place by `node_id`. Look for the bin before the first import. `ppro_swap.py` used
+  to move every loose file in the project into the agent's Footage bin; it now moves only what its own import brought in.
 - Sequences go into Premiere ONLY through `ppro_swap.py "<Client>/Sequences" "name" file.xml`: import first, confirm the
   new sequence exists and has clips, then replace the old one in that exact bin path. A failed import keeps the old.
   (A batch import once silently skipped the scrub after the old one was already deleted.)
@@ -348,7 +362,7 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
   mutes any noise in the lead-in or tail, and opens BREATH (0.25 s) of quiet before the first word.
 - Sound, round 2: full match EQ (up to 13 dB) plus a light harmonic exciter above 3.5 kHz on pieces more than 8 dB
   dull: Founder 2 measured -29.3 against Founder 1's -28.3 (EQ alone stopped at -34.6; the editor's cut is -45).
-- Multicam scrub export (for a reviewer): "CAM A - Take 1" / "CAM B - Take 1" burned in over each half (labels/ PNGs on V3),
+- Multicam scrub export (for a reviewer): "CAM A - Take 1" / "CAM B - Take 1" over each half (editable text on V3),
   take numbers restart every line, no black between takes, 1 s between lines.
 
 ## In-place fixes on an edited cut (2026-11-05)
@@ -561,7 +575,7 @@ Vision
   drops or a client hasn't approved go in a clearly named section at the end, or are removed if the team says so.
 - Extras (a reviewer's highlight, a short note) go inside the same label box as a small tag or one short line.
   Never stack extra boxes under the label or let anything touch the picture.
-- Order the scrub by the script the team names as the source of truth, with a short gap between sections.
+- Order the scrub by the script the team names as the source of truth, clip to clip: no gaps between lines or sections (2026-12-15).
 
 ## When to cut to cam B (2026-11-09, measured + researched)
 - Measured: one editor rough cut (3:54) uses cam B ZERO times; every shot is A (the hook's VFX shot is A cam plus
@@ -656,7 +670,14 @@ Vision
 - Every change to tools, panel or rules gets an entry in CHANGELOG.md (date, Added/Changed/Fixed), in the same commit, before pushing. No people's names and no client business details: the repo is public.
 
 ## Review labels: the approved design (2026-11-16)
-Every shot in a review scrub (full scrub or Best 3) carries a burned-in label on its own top track (PNG stills on V3). The editor can switch the track off for the clean cut.
+Every shot in a review scrub (full scrub or Best 3) carries a label on its own top track (V3). The editor can switch the track off for the clean cut.
+- **Editable text, never pictures (2026-12-15).** The editor must be able to retype, restyle and move a label in Premiere, and the same goes for any on-screen text the agent adds. `build_scrub.py` writes the words and times, `ppro_labels.py` places them as text graphics. The boxes below are the picture version (`LABELS=png`), only for an editor who asks for it; the text version has the same words in the same order, in the section's colour, with the take's tag in red (flub, rehearsal) or yellow (own words, part).
+- **One label text colour per section (2026-12-15).** The words on screen: Hook 1 orange, Hook 2 pink, body blue, so the editor never mixes up the hooks. Line markers match. Not the colour of the timeline clips.
+- **The bridge first (2026-12-15).** Anything in Premiere goes through the bridge; clicks and menus only when the bridge can't do it. Looking counts too: read the timeline, graphics or saved project, no screenshots of the editor's screen.
+- **No take numbers on Best 3 labels (2026-12-15).** They change with every scene and confuse the editor. First line: CAM A - HOOK 1 - LINES 1 TO 4. Second line: OPTION 1 OF 3, plus ONE SHOT, NO CUTS for an unbroken run; nothing for 1 of 1. Then the note.
+- **Best 3 means 3, and say what differs (2026-12-15).** Count each line's versions, long one-shots included. More or fewer than 3: say which lines and why. Also say what was added, left out or chosen for the editor, unasked. On the labels: EXTRA beyond 3, and CLAUDE'S PICK on option 1 so nobody takes it as the editor's choice.
+- **Findings on screen, not only in the chat (2026-12-15).** What is extra, never recorded, without a full take, different from the script or fewer than 3 is text in the scrub itself, on its own track in the black bar under the picture, on the clip it is about. `handover_check.py` writes it and doesn't pass without it.
+- **Nothing the data already shows may surprise the editor (2026-12-15).** `tools/handover_check.py` has to pass before any scrub or rough cut hand-over: every script line's status, changed numbers, names and claims, lines searched for in every transcript, silent clips, gaps, versions per line in the Best 3. Read what it flags, then paste its list into the chat. One shoot had all of it in the tags, transcripts and project file, and the editor still found the silent clips and the missing alts alone. A take tagged clean can still change a fact.
 - **One label per camera half.** A on the left, B on the right, over the side-by-side multicam. A missing camera gets no box.
 - **Pick badge first.** A big yellow rounded badge (Arial Black 62, black text on #FFD600) with the pick number inside its line: "2/3". A line with one take shows "1/1". This is what lets a reviewer track picks among many clips.
 - **Then a dark box with two lines:**

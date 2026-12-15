@@ -1,7 +1,7 @@
 #!/bin/bash
 # make_proxies.sh "<folder with camera originals>" <CAM name> <project folder>
-# For shoots that are NOT on Aspect (footage came from Drive or a card): makes the same 540p proxies
-# fetch_proxies.sh makes from Aspect, straight from the local originals (MXF, MP4, MOV), one file at a time
+# Last resort for shoots that are NOT on Aspect, when Resolve and Media Encoder can't (RUNBOOK section 3): the same
+# 540p proxies fetch_proxies.sh makes from Aspect, straight from the local originals (MXF, MP4, MOV), one file at a time
 # so an 8 GB Mac stays usable. Shows "n of N" as it goes. Already made proxies are skipped, so it can be re-run.
 # 540p is enough to find takes, sync and pick cameras; the final export always conforms to the originals.
 set -u

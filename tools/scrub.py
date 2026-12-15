@@ -112,12 +112,13 @@ kept = []
 for h in hits:
     if all(ov(h, k) <= 0.5 for k in kept): kept.append(h)
 
-# measure: voiced RMS of the take on the source audio
+# measure: voiced RMS of the take on the source audio (the lav when work/channels.json names it)
+from channels import lavs, live_stream, pan
 rms_cache = {}
 def env(src):
     if src not in rms_cache:
-        p = next(x for x in SRC_PATHS if os.path.basename(x) == src)
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+        p = next(x for x in SRC_PATHS if os.path.basename(x) == src); lv = lavs(os.path.join(WDIR, ".."), p)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", p, "-map", f"0:a:{live_stream(p)}", *(["-af", pan(lv)] if lv else []), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
                              capture_output=True, check=True).stdout
         x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
         n = len(x) // 80; rms_cache[src] = np.sqrt((x[:n*80].reshape(n, 80) ** 2).mean(1))

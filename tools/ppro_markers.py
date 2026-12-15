@@ -1,13 +1,14 @@
 # ppro_markers.py work_dir "Scrub sequence name"   -> editor-friendly markers on the scrub, inside Premiere
-# 1. One RANGE marker per script line spanning all its takes, alternating green / blue, named
-#    "Line 1: <first words of the line> (19 takes)": where one line's takes end and the next begins is obvious.
+# 1. One RANGE marker per script line spanning all its takes, in its section's colour (sections.py: Hook 1 orange,
+#    Hook 2 red, body blue), named "Line 1: <first words of the line> (19 takes)".
 # 2. A CLIP marker on every take's own audio piece: "PICKED, take 6 of 19" or "ALT, take 3 of 19" (red if it's the
 #    cameraman reading the line). The pieces are scrub-only files, so these never show up in the rough cut.
 # 3. With listen.py's notes (listen.json): Astra's score, note and option number on each take's tag, the problems it
-#    heard in the tag's comments, and an ORANGE marker at each problem ("Astra: another voice, take 3"). Suggestions to
+#    heard in the tag's comments, and a YELLOW marker at each problem ("Astra: another voice, take 3"). Suggestions to
 #    check by ear, not facts. SHOWN_LISTEN_OFF=1 leaves them out.
 # Premiere doesn't import marker colours or clip markers from XML, so this runs after ppro_swap.py.
 import json, os, subprocess, sys
+import sections
 W, SEQ = os.path.abspath(sys.argv[1]), sys.argv[2]
 PJ = (os.environ.get("PROJECT") or os.path.basename(os.path.dirname(os.path.abspath(W)))).lower()   # project name = the folder above work/ (Notch/work -> notch_*.xml); PROJECT= overrides
 BR = os.path.expanduser("~/.claude-adobe-bridge/bin/adobe-bridge")
@@ -25,6 +26,7 @@ def heard(r):   # Astra's note for this exact take (same recording and start), o
     if not h or h["id"][0] != r["src"] or ("start" in r and abs(h["id"][1] - r["start"]) > 0.05): return None, 0
     o = rec.get("options") or []
     return h, (o.index(r["take"]) + 1 if r["take"] in o else 0)
+_lt = os.path.join(W, "label_text.json"); LABT = json.load(open(_lt)) if os.path.exists(_lt) else {}   # best3.py: blocks, not lines
 groups, order = {}, []
 for r in SC:
     if r["line"] not in groups: groups[r["line"]] = []; order.append(r["line"])
@@ -33,10 +35,10 @@ ranges = []
 for i, L in enumerate(order):
     g = groups[L]; a = g[0]["at"]; b = g[-1]["at"] + g[-1]["dur"]
     txt = LINES[L]["text"]; txt = txt if len(txt) <= 60 else txt[:57] + "..."
-    ranges.append(dict(a=a, b=b, name=f"Line {int(L[1:])}: {txt} ({len(g)} takes)", color=0 if i % 2 == 0 else 6,
+    ranges.append(dict(a=a, b=b, name=LABT[f"{L}|1"]["top"] + (f" ({len(g)})" if len(g) > 1 else "") if f"{L}|1" in LABT else f"Line {L[1:].lstrip('0') or '0'}: {txt} ({len(g)} takes)", color=sections.of(LINES[L].get("beat"))[1],
                        comment=LINES[L]["text"]))
 takes, probs = [], []
-for r in SC:
+for r in [] if LABT else SC:   # a Best 3 can share its sound files with the full scrub: leave that scrub's take tags alone
     p = RC.get(r["line"]); picked = bool(p and p["take"] == r["take"] and p["src"] == r["src"])
     tag = "PICKED" if picked else "CAMERAMAN READING, skip" if r.get("feed") else "ALT"
     name, comment = f"{tag}, take {r['take']} of {r['of']}", ""
@@ -56,7 +58,7 @@ js = f"""(function(){{var D={data};var q=null;for(var i=0;i<app.project.sequence
 if(!q)return 'scrub not found';
 var M=q.markers,old=[],m=M.getFirstMarker();while(m){{old.push(m);m=M.getNextMarker(m);}}for(var k=0;k<old.length;k++)M.deleteMarker(old[k]);
 for(var k=0;k<D.ranges.length;k++){{var r=D.ranges[k],x=M.createMarker(r.a);x.name=r.name;x.comments=r.comment;x.end=r.b;x.setColorByIndex(r.color);}}
-for(var k=0;k<D.probs.length;k++){{var p=D.probs[k],x=M.createMarker(p.at);x.name=p.name;x.comments=p.comment;x.setColorByIndex(3);}}
+for(var k=0;k<D.probs.length;k++){{var p=D.probs[k],x=M.createMarker(p.at);x.name=p.name;x.comments=p.comment;x.setColorByIndex(4);}}
 var tr=q.audioTracks[0],n=0;
 for(var c=0;c<tr.clips.numItems;c++){{var cl=tr.clips[c],t=cl.start.seconds,hit=null;
   for(var k=0;k<D.takes.length;k++)if(Math.abs(D.takes[k].at-t)<0.06){{hit=D.takes[k];break;}}

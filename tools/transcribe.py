@@ -28,9 +28,11 @@ if ENGINE == "cohere":
         os.execv(py, [py, "-I", os.path.abspath(__file__)] + sys.argv[1:])
 
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I leaves this folder out
+from channels import live_stream
 
 def load(p):   # decode with ffmpeg: mlx-audio's own loader garbles multi-channel 24-bit recorder WAVs
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+    raw = subprocess.run([FFMPEG, "-v", "error", "-i", p, "-map", f"0:a:{live_stream(p)}", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
                          capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32)
 
@@ -60,6 +62,7 @@ for f in FILES:
                                 "-of", "csv=p=0", f], capture_output=True, text=True).stdout.strip()
     if not has_audio:   # silent clip (Notch B cam C001): skip it, never crash the whole batch
         print(f"{os.path.basename(f)}\tno sound, skipped", flush=True); continue
+    if live_stream(f): print(f"{os.path.basename(f)}\tthe first audio track is empty or far quieter: using track {live_stream(f) + 1}", flush=True)
     words = words_of(load(f))
     json.dump(words, open(dst, "w"))
     print(f"{os.path.basename(f)}\t{len(words)} words\t{time.time() - t0:.0f}s", flush=True)

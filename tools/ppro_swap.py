@@ -3,7 +3,9 @@
 # sequence ids before/after, never by name), check it has clips, and only then delete the old sequence of that
 # name in THAT bin path, rename the new one and move it there. If the import fails, the old one is kept.
 # Bins are found by full path from the project root ("Notch/Sequences/Takes by line"), never by name alone.
-# Also: loose footage from the import goes to <project>/Footage, A cam proxies get square pixels.
+# Also: the footage this import brought in goes to the Footage bin next to Sequences, A cam proxies get square pixels.
+# An editor's own project with a bin for the agent: "<their bin>/Sequences" (any depth, "Edit/For Agent/Sequences" too)
+# keeps everything inside that bin, and nothing that was already in the project moves.
 # BACKUP=1 (rebuilds from the Take Finder): the old sequence isn't deleted but kept once in <project>/Sequences/Old
 # as "<name> (before your last swap)", so hand edits made in it are never lost.
 import json, subprocess, sys, os
@@ -20,9 +22,9 @@ function ids(){var o={}; for(var i=0;i<app.project.sequences.numSequences;i++) o
 args = sys.argv[1:]
 for k in range(0, len(args), 3):
     bin_, name, xml = args[k], args[k+1], os.path.abspath(args[k+2])
-    top = bin_.split("/")[0]
+    parts = bin_.split("/"); top = "/".join(parts[:parts.index("Sequences")]) if "Sequences" in parts[1:] else parts[0]
     r = js(HELP + f"var BK={'true' if BACKUP else 'false'}, BKN={json.dumps(name + ' (before your last swap)')};" + f"""
-var before=ids(); app.project.importFiles([{json.dumps(xml)}],true,app.project.rootItem,false);
+var before=ids(), had={{}}, rt=app.project.rootItem; for(var h=0;h<rt.children.numItems;h++) had[rt.children[h].nodeId]=1; app.project.importFiles([{json.dumps(xml)}],true,app.project.rootItem,false);
 var nw=null; for(var i=0;i<app.project.sequences.numSequences;i++){{var q=app.project.sequences[i]; if(!before[q.sequenceID]) nw=q;}}
 if(!nw) 'FAILED: import made no sequence, old one kept';
 else {{ var clips=0; for(var t=0;t<nw.videoTracks.numTracks;t++) clips+=nw.videoTracks[t].clips.numItems;
@@ -33,7 +35,7 @@ else {{ var clips=0; for(var t=0;t<nw.videoTracks.numTracks;t++) clips+=nw.video
         q.name=BKN; q.projectItem.moveBin(ob); }} else app.project.deleteSequence(q); gone++;}}}}
     nw.name={json.dumps(name)}; nw.projectItem.moveBin(dest);
     var fb=binAt({json.dumps(top + '/Footage')}), r=app.project.rootItem, m=[];
-    for(var i=0;i<r.children.numItems;i++){{var c=r.children[i]; if(c.type!=2&&!c.isSequence()) m.push(c);}}
+    for(var i=0;i<r.children.numItems;i++){{var c=r.children[i]; if(c.type!=2&&!had[c.nodeId]&&!c.isSequence()) m.push(c);}}
     for(var j=0;j<m.length;j++){{var c=m[j]; if(c.name.match(/^7T0A.*_proxy/)){{var x=c.getFootageInterpretation(); if(x&&x.pixelAspectRatio!=1){{x.pixelAspectRatio=1; c.setFootageInterpretation(x);}}}} c.moveBin(fb);}}
     app.project.save(); 'ok: '+nw.projectItem.treePath+' ('+clips+' video clips, replaced '+gone+')'; }} }}""")
     print(r)

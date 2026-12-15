@@ -4,6 +4,7 @@
 # pick.py penalises it, so the take where the founder trips is not picked over a clean one (Notch L08).
 import json, os, subprocess, sys
 import numpy as np
+from channels import lavs
 W = sys.argv[1]; P = os.path.join(W, "takes.json"); takes = json.load(open(P))
 SRC = {os.path.basename(p): p for p in json.load(open(os.path.join(W, "sources.json")))}
 HOP = 0.02; cache = {}
@@ -18,7 +19,7 @@ def env(src, ch):
 for t in takes:
     a, b = int(t["start"] / HOP), int(t["end"] / HOP) + 1
     best = None
-    for ch in (0, 1):   # the speaker's own lav
+    for ch in lavs(W, SRC[t["src"]]) or (0, 1):   # the speaker's own lav (channels.json when 1 and 2 are a mix)
         e = env(t["src"], ch)[a:b]
         if len(e) and (best is None or np.percentile(e, 90) > np.percentile(best, 90)): best = e; t["lav_ch"] = ch
     if best is None or not len(best): t["unworded"] = 0; t["lav_db"] = -99; continue

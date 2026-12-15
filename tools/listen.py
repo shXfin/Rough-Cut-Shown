@@ -22,6 +22,7 @@
 # SHOWN_LISTEN_OFF=1 turns it off. CODEX_BIN=path picks the Codex program, LISTEN_MODEL / LISTEN_EFFORT the model.
 import glob, json, os, random, re, shutil, subprocess, sys, tempfile, time, wave
 import numpy as np
+from channels import lavs
 
 USAGE = "usage: listen.py work_dir [--lines L01,L07] [--redo] [--batch 24]"
 if os.environ.get("SHOWN_LISTEN_OFF"): print("Listening pass is off (SHOWN_LISTEN_OFF)"); sys.exit(0)
@@ -94,7 +95,7 @@ def audio_for(tk):   # (file, offset): the take is at tk start + offset in that 
                 if ch and a - PAD >= 0 and tk["end"] + r["offset_s"] + PAD <= d: return c, r["offset_s"]
     return None, None
 
-def cut(tk, out):   # the take, 0.3 s of air each side, speaker's own (loudest) channel, peak -6 dB, 16 kHz mono
+def cut(tk, out):   # the take, 0.3 s of air each side, speaker's own channel (the loudest, of the lavs in channels.json when set), peak -6 dB, 16 kHz mono
     path, off = audio_for(tk)
     if not path: return None
     _, ch = probe(path); s0 = max(0.0, tk["start"] + off - PAD); du = tk["end"] - tk["start"] + 2 * PAD
@@ -102,7 +103,7 @@ def cut(tk, out):   # the take, 0.3 s of air each side, speaker's own (loudest) 
                           "-f", "s16le", "-"], capture_output=True).stdout
     if not raw or not ch: return None
     x = np.frombuffer(raw[: len(raw) // (2 * ch) * 2 * ch], np.int16).reshape(-1, ch).astype(np.float64)
-    y = x[:, int(np.argmax((x ** 2).mean(0)))]; y = y * (0.5 * 32767 / max(1.0, np.abs(y).max()))
+    lv = (x ** 2).mean(0); y = x[:, max(lavs(W, path) or range(ch), key=lambda c: lv[c])]; y = y * (0.5 * 32767 / max(1.0, np.abs(y).max()))
     with wave.open(out, "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR); f.writeframes(y.astype(np.int16).tobytes())
     return s0 - off   # clip start in recorder time
 

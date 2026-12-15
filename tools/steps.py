@@ -7,6 +7,8 @@
 #   steps.py project <project.prproj>                           only for a project saved apart from its folder and its media
 #   steps.py now <n>                                            step n is running; earlier steps still open count as done
 #   steps.py done <n> | skip <n>                                mark one step
+#       Steps 10, 12, 14 and 15 (the scrubs and the rough cut) can't be done, or passed over with "now", until
+#       handover_check.py has passed on the saved project. skip still works: say why in the chat.
 #   steps.py progress "<what>" <done> <total> [seconds left]    the bar under "Now"; "steps.py progress clear" hides it
 #   steps.py say "<text>"                                       one plain line in the panel's activity
 #   steps.py show                                               print where the project stands
@@ -14,6 +16,8 @@
 # travels with the project folder; ~/.shown/agent_steps.json only remembers the last project for commands without --work.
 # progress and say do nothing (and never fail) when no project is being followed, so long scripts can always call them.
 import fcntl, json, math, os, sys, time
+
+from handover_check import gate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = json.load(open(os.path.join(HERE, "steps_list.json")))
@@ -118,6 +122,10 @@ def main(a):
     if cmd in ("now", "done", "skip") and len(a) > 1:
         n = step_no(a[1], d)
         running = next((s["n"] for s in d["steps"] if s.get("state") == "now"), None)
+        closing = [s["n"] for s in d["steps"] if s["state"] in ("todo", "now") and (s["n"] == n if cmd == "done" else cmd == "now" and s["n"] < n)]
+        for k in sorted(closing, reverse=True):   # the newest first: step 12's check covers step 10 too
+            why = gate(d["work"], k)
+            if why: sys.exit(f"Step {k} isn't done: {why}.")
         for s in d["steps"]:
             if cmd == "now":
                 if s["n"] < n and s["state"] in ("todo", "now"): s["state"] = "done"

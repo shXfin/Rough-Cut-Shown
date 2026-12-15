@@ -44,7 +44,7 @@ button.on{color:var(--pick);border-color:var(--pick)}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v20</span></h1>
+  <h1>Take Finder<span class="v">v21</span></h1>
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
   <div class="src"><span class="k">Your cut</span><b id="cname" class="dim">the sequence you have open</b></div>
@@ -61,13 +61,13 @@ button.on{color:var(--pick);border-color:var(--pick)}
   <div id="list"></div>
 </div>
 <script>
-// Take Finder v20. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v21. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
 // "Your cut" is whatever sequence the editor has open: a new sequence, a duplicate or a snapshot works the moment it's
 // open (v18 remembered one child sequence by its ID, so in a new sequence it quietly read the old one).
-// "Takes from" is the full scrub, found by itself: the sequence with the most take labels (PNG stills); Change picks another.
+// "Takes from" is the full scrub, found by itself: the sequence with the most take labels (text graphics, or PNG stills); Change picks another.
 // A clip in the cut is matched to the scrub by its media file + source time, so it finds the exact spot even after
 // trims, moves and ripple edits. Takes of the same line are listed from the scrub's label clips. Read-only in Premiere.
 const CEP = window.__adobe_cep__;
@@ -85,7 +85,9 @@ const JSX_LIB = `function tf_json(v){ var t=typeof v; if(v===null||v===undefined
   var o=[]; for(var k in v) if(v.hasOwnProperty(k)) o.push(tf_json(String(k))+":"+tf_json(v[k])); return "{"+o.join(",")+"}"; }
 
 function tf_seq(id){ var p=app.project; for(var i=0;i<p.sequences.numSequences;i++){ if(p.sequences[i].sequenceID==id) return p.sequences[i]; } return null; }
-function tf_isLabel(n){ return /\\.(png|jpg|jpeg|psd|tif|tiff)$/i.test(n); }
+function tf_isLabel(k){ var n=String(k.name); if(/\\.(png|jpg|jpeg|psd|tif|tiff)$/i.test(n)) return true;   // a picture label, or a text graphic named like one (L13_take2_AB_1of3)
+  var it=null; try{ it=k.projectItem; }catch(e){} return !it && /_(take[0-9]+|FOVOICE)(_|$)/.test(n); }
+function tf_labelName(k){ return String(k.name).replace(/\\.(png|jpg|jpeg|psd|tif|tiff)$/i,""); }
 function tf_media(k){ try{ return k.projectItem ? k.projectItem.getMediaPath() : ""; }catch(e){ return ""; } }
 function tf_key(p){ var n=String(p), i=Math.max(n.lastIndexOf("/"), n.lastIndexOf("\\\\")); n=n.substring(i+1); var d=n.lastIndexOf("."); if(d>0) n=n.substring(0,d); return n.toLowerCase(); }   // file name without folder or extension: a proxy and its original share it
 function tf_speed(k){ try{ var s=k.getSpeed(); return s>0?s:1; }catch(e){ return 1; } }
@@ -94,7 +96,7 @@ function tf_inSrc(k){ return k.inPoint.seconds*tf_speed(k); }   // Premiere repo
 function tf_under(s, t){
   var out=[], sel=null; try{ sel=s.getSelection(); }catch(e){}
   if(sel && sel.length){
-    for(var i=0;i<sel.length;i++){ var k=sel[i]; if(!k.projectItem || tf_isLabel(k.name)) continue;
+    for(var i=0;i<sel.length;i++){ var k=sel[i]; if(!k.projectItem || tf_isLabel(k)) continue;
       if(!(t>=k.start.seconds-0.001 && t<k.end.seconds)) continue;   // a leftover selection away from the playhead doesn't count
       out.push([tf_media(k), tf_inSrc(k)+(t-k.start.seconds)*tf_speed(k), k.mediaType=="Video", k.name, k.start.seconds, k.end.seconds, tf_inSrc(k), tf_speed(k)]); }
     if(out.length) return out;
@@ -104,7 +106,7 @@ function tf_under(s, t){
   for(var g=0;g<2;g++) for(var i=groups[g].numTracks-1;i>=0;i--){ var tr=groups[g][i], hid=false; try{ hid=tr.isMuted(); }catch(e){}
     if(hid) continue;
     for(var c=0;c<tr.clips.numItems;c++){ var k=tr.clips[c], off=false; try{ off=k.disabled; }catch(e){}
-      if(!off && k.start.seconds<=t+0.001 && k.end.seconds>t+0.001 && k.projectItem && !tf_isLabel(k.name))
+      if(!off && k.start.seconds<=t+0.001 && k.end.seconds>t+0.001 && k.projectItem && !tf_isLabel(k))
         out.push([tf_media(k), tf_inSrc(k)+(t-k.start.seconds)*tf_speed(k), g==0, k.name, k.start.seconds, k.end.seconds, tf_inSrc(k), tf_speed(k)]); } }
   return out;
 }
@@ -128,7 +130,7 @@ function tf_match(pid){
   // label clips around that spot (line/take labels on a top track), to list the line's takes
   var labels=[];
   for(var i=0;i<P.videoTracks.numTracks;i++){ var tr=P.videoTracks[i];
-    for(var c=0;c<tr.clips.numItems;c++){ var k=tr.clips[c]; if(tf_isLabel(k.name)) labels.push([k.name.replace(/\\.[^.]+$/,""), k.start.seconds, k.end.seconds]); } }
+    for(var c=0;c<tr.clips.numItems;c++){ var k=tr.clips[c]; if(tf_isLabel(k)) labels.push([tf_labelName(k), k.start.seconds, k.end.seconds]); } }
   labels.sort(function(x,y){return x[1]-y[1];});
   var here=null; for(var i=0;i<labels.length;i++){ if(labels[i][1]<=best.at+0.01 && labels[i][2]>best.at+0.01){ here=labels[i]; break; } }
   if(!here){ for(var i=0;i<labels.length;i++){ if(labels[i][1]<=best.at+0.5 && best.at-labels[i][2]<1.5) here=labels[i]; } }   // trimmed clip sitting just past its label
@@ -145,7 +147,7 @@ function tf_pos(){ var a=app.project.activeSequence; return a? tf_json({id:a.seq
 function tf_index(pid){ var P=tf_seq(pid); if(!P) return "{}"; var clips=[], labels=[], g=[P.videoTracks,P.audioTracks];
   for(var k=0;k<2;k++) for(var i=0;i<g[k].numTracks;i++){ var tr=g[k][i];
     for(var c=0;c<tr.clips.numItems;c++){ var x=tr.clips[c];
-      if(tf_isLabel(x.name)){ if(k==0) labels.push([x.name.replace(/\\.[^.]+$/,""), x.start.seconds, x.end.seconds]); continue; }
+      if(tf_isLabel(x)){ if(k==0) labels.push([tf_labelName(x), x.start.seconds, x.end.seconds]); continue; }
       var m=tf_media(x); if(!m) continue; var sp=tf_speed(x), a=tf_inSrc(x);
       clips.push([m, a, a+(x.end.seconds-x.start.seconds)*sp, x.start.seconds, sp, k]); } }
   return tf_json({clips:clips, labels:labels}); }
@@ -155,7 +157,7 @@ function tf_here(){ var s=app.project.activeSequence; if(!s) return "{}"; var t=
 // the full scrub: the sequence with the most take labels (every take of every line has one)
 function tf_findParent(){ var p=app.project, best=null, bn=0;
   for(var i=0;i<p.sequences.numSequences;i++){ var s=p.sequences[i], n=0;
-    for(var v=0;v<s.videoTracks.numTracks;v++){ var cl=s.videoTracks[v].clips; for(var c=0;c<cl.numItems;c++) if(tf_isLabel(cl[c].name)) n++; }
+    for(var v=0;v<s.videoTracks.numTracks;v++){ var cl=s.videoTracks[v].clips; for(var c=0;c<cl.numItems;c++) if(tf_isLabel(cl[c])) n++; }
     if(n>bn){ bn=n; best=s; } }
   return best? tf_json({id:best.sequenceID, name:best.name, labels:bn}) : "{}"; }
 `;

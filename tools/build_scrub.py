@@ -16,10 +16,13 @@ TAKES = J("takes.json")
 GRID = os.environ.get("GRID", "1") == "1" and not RC and not os.environ.get("LINE")
 SRC = {os.path.basename(p): p for p in J("sources.json")}
 FPS = 24000/1001; fr = lambda s: int(round(s * FPS))
-GAP_TAKE, GAP_LINE, HANDLE = 0.0, 1.0, 0.5   # reviewer: no black between takes, the take number resetting shows a new line
+GAP_TAKE, GAP_LINE, HANDLE = 0.0, 0.0, 0.5   # the editor: no gaps anywhere, labels and markers show where a new line starts
 TAIL = 0.5   # after the last word: Whisper ends words early, and a falling last word ("...more info") needs room to finish
 if RC: GAP_TAKE, GAP_LINE, HANDLE, TAIL = 0.0, 0.0, 0.2, 0.4   # seconds between takes / between lines; air kept around each take
-REC_TRACK = 1                                 # unbaked scrub only; baked pieces pick the speaker's own channel (best_channel)
+from channels import lavs, pan
+import sections
+LAVS = next((l for l in (lavs(W, p) for p in SRC.values() if os.path.exists(p)) if l), [])   # work/channels.json: the recorder's lav channels when 1 and 2 are a mix
+REC_TRACK = LAVS[0] + 1 if LAVS else 1        # unbaked scrub only; baked pieces pick the speaker's own channel (best_channel)
 CAMS = [("A", "sync_a_ok.jsonl"), ("B", "sync_b_ok.jsonl")]   # A shown on top, B underneath, ready to switch
 
 def syncs(name):
@@ -81,14 +84,15 @@ FADE = 0.083 if RC else 0.25   # visible fade per clip (volume keyframes). Rough
 # Scrub: 0.25 s inside each take's 0.5 s handle, so no word is touched
 def best_channel(wav, s0, d):
     """Each founder has his own lav (recorder ch1/ch2 here, not a mix). Taking ch1 for everything put Notch
-    L13-L39 on the OTHER founder's mic: thin and roomy. Use the channel where this piece is loudest."""
-    lv = []
+    L13-L39 on the OTHER founder's mic: thin and roomy. Use the channel where this piece is loudest. A recorder with a
+    mix on 1 and 2 (always the loudest) needs its lavs set: channels.py set <work> 4."""
+    own = lavs(W, wav); lv = []
     for c in range(4):
         o = subprocess.run(["ffmpeg", "-hide_banner", "-ss", f"{s0:.3f}", "-t", f"{d:.3f}", "-i", wav, "-af", f"pan=mono|c0=c{c},volumedetect",
                             "-f", "null", "-"], capture_output=True, text=True).stderr
         m = [l for l in o.splitlines() if "mean_volume" in l]
         lv.append(float(m[0].split(":")[1].split()[0]) if m else -99)
-    return max(range(4), key=lambda c: lv[c]), lv
+    return max(own or range(4), key=lambda c: lv[c]), lv
 CHAN = {}; GAINS = []
 import time, glob as _g
 STAMP = time.strftime("%H%M%S")   # new names every build: reusing a name left Premiere drawing the old (or no) waveform
@@ -186,7 +190,13 @@ def cam_snd(cid, have, t, a0, length, wav=None, s0=0.0, n=None):
     snd = cam_sound(have[main][0])[0] if main else 0
     if snd: CAMSND.append(clip(cid, have[main][0], "audio", t, fr(have[main][1] + a0), length, enabled=False, track=snd))
     elif wav: CAMSND.append(clip(cid, wav, "audio", t, fr(s0 + a0), length, enabled=False, track=CHAN.get(n, (REC_TRACK,))[0]))   # no camera sound: the whole recorder file
-LBL = []   # burned-in labels for the multicam scrub export (for a reviewer): "CAM A - Take 1", take numbers restart every line
+LBL = []   # labels for the multicam scrub export (for a reviewer): "CAM A - Take 1", take numbers restart every line
+# Labels are editable text in Premiere: they go into <scrub>.labels.json and ppro_labels.py places them as text graphics.
+# LABELS=png draws them as pictures in the XML instead (only when the editor asks for pictures, or there's no bridge).
+PNG_LABELS = os.environ.get("LABELS", "text").lower() == "png"
+TXT, OTHER = [], {}   # text labels; OTHER: second camera -> [[start, end], ...], takes in a row share one label
+WHITE, SUB, NOTE, BLUE = "#FFFFFF", "#FFD666", "#E1E1E1", "#7FB2FF"   # a take's own words are in its section's colour (sections.py)
+TAG_COL = {"IMPROV": "#FFE14D", "OWN WORDS": "#FFE14D", "PART": "#FFE14D", "PART OF THE LINE": "#FFE14D"}   # yellow; every other tag (FLUB, REHEARSAL, ...) is red
 LN = lambda L: L[1:].lstrip("0") or "0"   # line id -> label number (L07b -> 7b)
 _tg = os.path.join(W, "take_tags.json"); TAGS = json.load(open(_tg)) if os.path.exists(_tg) else {}
 # listen.py: Astra's note, score and two options per line, shown on the labels (suggestions to check by ear)
@@ -214,26 +224,56 @@ def heard(L, tnum, tk=None):   # (note dict, option number) for this exact take,
     if h and tk and (h["id"][0] != tk["src"] or abs(h["id"][1] - tk["start"]) > 0.05): h = None   # takes rebuilt since
     opts = rec.get("options") or []
     return h, (opts.index(tnum) + 1 if h and tnum in opts else 0)
+_lt = os.path.join(W, "label_text.json"); LABT = json.load(open(_lt)) if os.path.exists(_lt) else {}   # best3.py: a block's own title, takes and note
+LABT_MT = os.path.getmtime(_lt) if LABT else 0
+def fit(g, text, font, room):   # a long title shrinks to its box instead of running past it
+    while font.size > 16 and g.textlength(text, font=font) > room: font = font.font_variant(size=font.size - 1)
+    return font
+def label_words(L, tnum, have, pos, of, tk):   # what a take's label says and its name (the Take Finder reads line and take from the name)
+    tag = TAGS.get(f"{L}|{tnum}", "") or (checked(L, tnum, tk) if tk else "")   # take_tags.json: "OWN WORDS"/"IMPROV" (yellow) / "FLUB" (red), per project
+    badge = f"{pos}/{of}" if pos and of else ""
+    h, opt = heard(L, tnum, tk)
+    extra = (f"_OPTION{opt}" if opt else "") + (f"_Astra{h['score']}" if h else "")   # also shows in the Take Finder's list
+    name = f"{L}_take{tnum}_{''.join(sorted(have))}_{badge.replace('/', 'of')}{'_' + tag.replace(' ', '').replace('?', '-astra') if tag else ''}{extra}"
+    beat = LINES[L].get("beat", "") if L in LINES else ""
+    sec = {"HOOKA": "HOOK 1", "HOOKB": "HOOK 2"}.get(beat) or SECTION.get(beat, beat.title() if beat.isupper() and len(beat) > 3 else beat)
+    own = LABT.get(f"{L}|{tnum}", {})   # the Best 3's own words (best3.py): OPTION 1 OF 3 is in "sub", so no badge and no Astra option
+    if own: opt = ""
+    return dict(own=bool(own), tag="PART OF THE LINE" if own and tag == "PART" else tag, badge="" if own else badge, h=h, name=name, head=own.get("top") or sec, extra="EXTRA" if own.get("extra") else "", sub=own["sub"].split("\n") if own.get("sub") else [] if own else [f"Line {LN(L)}", f"take {tnum}"],
+                opt=f"OPTION {opt}" if opt else "", note=own.get("note", f"Astra {h['score']}/10: {h['note']}" if h else ""))
+def half(k): return SW // 4 + k * SW // 2   # the middle of a camera's half of the frame
+def label_text(L, tnum, have, pos, of, tk, start, length):   # the same words as label_png, as editable text
+    z = label_words(L, tnum, have, pos, of, tk); cams = [c for c, _ in CAMS]
+    k = next((i for i, c in enumerate(cams) if c in have), 0); cam = f"CAM {cams[k]}" + (" ONLY" if k else "") if have else "SOUND ONLY"
+    col = TAG_COL.get(z["tag"].rstrip("?"), "#FF4D4D"); sc = sections.of(LINES[L].get("beat") if L in LINES else "")[2]
+    top = ([[z["badge"] + "   ", sc]] if z["badge"] else []) + [[f"{cam} - {z['head']}" if z["head"] else cam, sc]]
+    up = [[[x, sc]] for x in z["sub"][:-1]] if z["own"] else []   # "OPTION 1 OF 3, CLAUDE'S PICK" gets a line of its own
+    sub = [[x, c] for x, c in ((z["extra"], "#FFE14D"), ("   ".join(z["sub"][len(up):]), sc), (z["tag"], col), (z["opt"], WHITE)) if x]; sub = [[("   " if i else "") + x, c] for i, (x, c) in enumerate(sub)]
+    TXT.append(dict(name=z["name"], start=start, end=start + length, x=half(k), y=75, lines=[top] + up + [sub] * bool(sub) + ([[[z["note"], NOTE]]] if z["note"] else [])))
+    for i, c in enumerate(cams):
+        if i == k: OTHER.setdefault(c, []).append(None)   # its words are on this half already
+        elif i > k: OTHER.setdefault(c, []).append([start, start + length] if c in have else None)
+def other_labels():   # "CAM B" over the other half: one long label across takes in a row, none where that camera is missing
+    for i, (c, _) in enumerate(CAMS):
+        run = None
+        for e in OTHER.get(c, []) + [None]:
+            if e and run: run["end"] = e[1]
+            elif e: run = dict(name=f"CAM {c}", start=e[0], end=e[1], x=half(i), y=245, track=1, lines=[[[f"CAM {c}", WHITE]]]); TXT.append(run)
+            else: run = None
 def label_png(L, tnum, have, pos=None, of=None, tk=None):
     """approved review label (Wajo 2.0, 2026-11-16): yellow pick badge "2/3" + two-line box per camera half,
     plus a third line with Astra's note when listen.json has one ("OPTION 1" on its two best takes)"""
     from PIL import Image, ImageDraw, ImageFont
     d = os.path.join(W, "labels"); os.makedirs(d, exist_ok=True)
-    tag = TAGS.get(f"{L}|{tnum}", "") or (checked(L, tnum, tk) if tk else "")   # take_tags.json: "OWN WORDS"/"IMPROV" (orange) / "FLUB" (red), per project
-    badge = f"{pos}/{of}" if pos and of else ""
-    h, opt = heard(L, tnum, tk)
-    extra = (f"_OPTION{opt}" if opt else "") + (f"_Astra{h['score']}" if h else "")   # also shows in the Take Finder's list
-    out = os.path.join(d, f"{L}_take{tnum}_{''.join(sorted(have))}_{badge.replace('/', 'of')}{'_' + tag.replace(' ', '').replace('?', '-astra') if tag else ''}{extra}.png")
-    if os.path.exists(out) and not (h and os.path.getmtime(out) < LISTEN_MT): return out
-    beat = LINES[L].get("beat", "") if L in LINES else ""
-    sec = {"HOOKA": "HOOK 1", "HOOKB": "HOOK 2"}.get(beat) or SECTION.get(beat, beat.title() if beat.isupper() and len(beat) > 3 else beat)
+    z = label_words(L, tnum, have, pos, of, tk); tag, badge, h = z["tag"], z["badge"], z["h"]
+    out = os.path.join(d, z["name"] + ".png")
+    if os.path.exists(out) and os.path.getmtime(out) >= max(LISTEN_MT if h else 0, LABT_MT): return out
     im = Image.new("RGBA", (SW, SH), (0, 0, 0, 0)); g = ImageDraw.Draw(im)
     big = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 44)
     small = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 28)
     bf = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Black.ttf", 62)
     nf = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 24)
-    note = f"Astra {h['score']}/10: {h['note']}" if h else ""
-    fill = {"IMPROV": (230, 120, 20, 225), "OWN WORDS": (230, 120, 20, 225), "FLUB": (200, 40, 40, 225), "PART": (230, 120, 20, 225),
+    fill = {"IMPROV": (230, 120, 20, 225), "OWN WORDS": (230, 120, 20, 225), "FLUB": (200, 40, 40, 225), "PART": (230, 120, 20, 225), "PART OF THE LINE": (230, 120, 20, 225),
             "REHEARSAL": (200, 40, 40, 225), "LINE FEED": (200, 40, 40, 225), "NOT THIS LINE": (200, 40, 40, 225)}.get(tag.rstrip("?"), (30, 30, 30, 200))
     for k, (cam, _) in enumerate(CAMS):   # A on the left half, B on the right (ppro_grid.py); a missing camera gets no box
         if cam not in have: continue
@@ -241,14 +281,15 @@ def label_png(L, tnum, have, pos=None, of=None, tk=None):
         if badge:
             bw = g.textlength(badge, font=bf) + 40
             g.rounded_rectangle([x, 22, x + bw, 136], 14, fill=(255, 214, 0, 255)); g.text((x + 20, 30), badge, font=bf, fill=(0, 0, 0, 255)); x += bw + 12
-        top = f"CAM {cam} - {sec}" if k == 0 and sec else f"CAM {cam}"
-        sub = "   ".join(p for p in (f"Line {LN(L)}", f"take {tnum}", tag, f"OPTION {opt}" if opt else "") if p)
+        top = f"CAM {cam} - {z['head']}" if k == 0 and z["head"] else f"CAM {cam}"
+        sub = "   ".join(p for p in (z["extra"], *z["sub"], tag, z["opt"]) if p)
         room = SW // 2 - (x - k * SW // 2) - 28
-        nt = note
+        tf, sf = fit(g, top, big, room - 36), fit(g, sub, small, room - 36)
+        nt = z["note"]
         while nt and g.textlength(nt, font=nf) + 36 > room: nt = nt[:-5].rstrip() + "..."   # long notes end in "..."
-        w = min(max(g.textlength(top, font=big), g.textlength(sub, font=small), g.textlength(nt, font=nf) if nt else 0) + 36, room)
+        w = min(max(g.textlength(top, font=tf), g.textlength(sub, font=sf), g.textlength(nt, font=nf) if nt else 0) + 36, room)
         g.rounded_rectangle([x, 26, x + w, 170 if nt else 132], 10, fill=fill)
-        g.text((x + 18, 32), top, font=big, fill=(255, 255, 255, 255)); g.text((x + 18, 88), sub, font=small, fill=(255, 214, 102, 255))
+        g.text((x + 18, 32), top, font=tf, fill=(255, 255, 255, 255)); g.text((x + 18, 88), sub, font=sf, fill=(255, 214, 102, 255))
         if nt: g.text((x + 18, 132), nt, font=nf, fill=(225, 225, 225, 255))
     im.save(out); return out
 FO_DIR = os.environ.get("FO_DIR", ""); FO_ONLY = bool(os.environ.get("FO_ONLY"))   # FO_ONLY: Top 3 shows only the Fo voice, not the set reads
@@ -289,7 +330,7 @@ ONLY = os.environ.get("LINE")   # takes-by-line: one short sequence per script l
 if ONLY: by_line = {ONLY: by_line.get(ONLY, [])}
 if os.environ.get("KEEP"):   # top3.json: only the chosen takes per line (reviewers: 3 best takes, not 16-19)
     _k = json.load(open(os.environ["KEEP"]))
-    by_line = {L: [dict(t, **({"end": k["end"]} if "end" in k else {})) for t in ts for k in _k.get(L, [])
+    by_line = {L: [dict(t, **({"end": k["end"]} if "end" in k else {}), pos=i) for t in ts for i, k in enumerate(_k.get(L, []), 1)
                    if t["take"] == k["take"] and t["src"] == k["src"]] for L, ts in by_line.items()}
 # your choices from Premiere and the Take Finder (overrides.json): takes, trims, lines you deleted
 _ovp = os.path.join(W, "overrides.json"); OVR = json.load(open(_ovp)) if os.path.exists(_ovp) else {}
@@ -317,8 +358,8 @@ def tighten(piece, pre=0.0, core=None):
         segs.append((cur, cut_in)); cur = cut_out
     segs.append((cur, d))
     return [(round(a, 3), round(b, 3)) for a, b in segs]
-def quiet_between(wav, t0, t1):   # the quietest 30 ms between two times (both lavs summed), for a cut between words
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", wav, "-af", "pan=mono|c0=c0+c1,highpass=f=100",
+def quiet_between(wav, t0, t1):   # the quietest 30 ms between two times (the lavs summed), for a cut between words
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", wav, "-af", pan(lavs(W, wav) or (0, 1)) + ",highpass=f=100",
                           "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
     import numpy as np
     x = np.frombuffer(raw, np.int16).astype(np.float32); m = len(x) // 160
@@ -336,7 +377,9 @@ START_REACH = REACH   # the transcript starts a first word up to 1.5 s late too 
 _starts = {}
 for _t in TAKES: _starts.setdefault(_t["src"], []).append(_t["start"])
 def _level(wav, t0, d):   # speech-band level in 10 ms frames, and the quiet floor of that stretch
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t0):.3f}", "-t", f"{d:.3f}", "-i", wav, "-af", "highpass=f=250,lowpass=f=8000",
+    own = lavs(W, wav)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t0):.3f}", "-t", f"{d:.3f}", "-i", wav,
+                          "-af", (pan(own) + "," if own else "") + "highpass=f=250,lowpass=f=8000",
                           "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
     import numpy as np
     x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768; m = len(x) // 160
@@ -449,7 +492,7 @@ if RC:
             cut = quiet_between(SRC[a["src"]], a["end"] - 0.05, max(b["start"], a["end"]) + 0.6)
             JOIN_OUT[La] = JOIN_IN[Lb] = cut
 for L in order:
-    ts = sorted(by_line.get(L, []), key=lambda x: (x["src"], x["start"]))   # shooting order
+    ts = sorted(by_line.get(L, []), key=lambda x: (x.get("pos", 0), x["src"], x["start"]))   # shooting order; a Best 3 plays best first, so "1/3" is the best
     ln = LINES[L]
     if not ts and not (FO_DIR and os.path.exists(os.path.join(FO_DIR, f"FO_{L}.wav"))): continue
     fo_wav = os.path.join(FO_DIR, f"FO_{L}.wav") if FO_DIR else ""
@@ -464,7 +507,10 @@ for L in order:
             v[cam].append(clip(f"v{cam}fo{n}", path, "video", t, fr(at), fl, enabled=GRID or cam == next(iter(have))))
         aud.append(clip(f"afo{n}", fo_wav, "audio", t, 0, fl))
         if have: cam_snd(f"cfo{n}", have, t, 0.0, fl)
-        if GRID: LBL.append(label_clip(f"lblfo{n}", label_fo(L), t, fl))
+        if GRID and PNG_LABELS: LBL.append(label_clip(f"lblfo{n}", label_fo(L), t, fl))
+        elif GRID:
+            TXT.append(dict(name=f"{L}_FOVOICE", start=t, end=t + fl, x=half(0), y=75, lines=[[["FO VOICE (AI)", BLUE]], [[f"Line {LN(L)}", SUB]]]))
+            for c, _ in CAMS: OTHER.setdefault(c, []).append(None)
         markers.append(f'<marker><name>{escape(f"Line {LN(L)}, FO AI voice (generated)")}</name><comment>{escape(ln["text"])}</comment><in>{t}</in><out>-1</out></marker>')
         report.append(dict(line=L, take=0, of=0, src=os.path.basename(fo_wav), at=round(t / FPS, 2), dur=round(fl / FPS, 2),
                            cams="FO voice", frames={}, text=ln["text"], feed=False, part_feed="", start=0, wind=None, check=[]))
@@ -525,7 +571,8 @@ for L in order:
             elif wav: aud.append(clip(f"a{cid}", wav, "audio", t, fr(s0 + a0), sl))
             cam_snd(f"c{cid}", have, t, a0, sl, wav=wav if piece else None, s0=s0, n=n)
             t += sl; length += sl
-        if GRID and length: LBL.append(label_clip(f"lbl{n}", label_png(L, tk.get("take", k), have, k, len(ts), tk), t_start, length))
+        if GRID and length and PNG_LABELS: LBL.append(label_clip(f"lbl{n}", label_png(L, tk.get("take", k), have, k, len(ts), tk), t_start, length))
+        elif GRID and length: label_text(L, tk.get("take", k), have, k, len(ts), tk, t_start, length)
         t = t_start
         if len(segs) > 1: TIGHT.append((L, len(segs) - 1, round((s1 - s0) - sum(b - a for a, b in segs), 2)))
         flag = "" if tk.get("flag") == "green" else ", reworded or rough"
@@ -607,6 +654,12 @@ xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml versio
        f'<media><video><format><samplecharacteristics>{RATE}<width>{SW}</width><height>{SH}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format>'
        f'{vt}</video><audio><track>{"".join(aud)}</track>{tone}{camtrack}</audio></media>{"".join(markers)}</sequence></xmeml>\n')
 open(OUT, "w").write(xml)
+LJ = OUT.replace(".xml", ".labels.json")
+if GRID and not PNG_LABELS:
+    other_labels(); json.dump(TXT, open(LJ, "w"), indent=1)
+    print(f"labels: {len(TXT)} as editable text in {os.path.basename(LJ)}. Once the scrub is in Premiere and tiled: "
+          f"ppro_labels.py <project.prproj> <sequence id> \"{LJ}\" --track V{len(CAMS) + 1}", file=sys.stderr)
+elif os.path.exists(LJ): os.remove(LJ)   # an older build's text labels don't fit this one
 json.dump(report, open(OUT.replace(".xml", ".takes.json"), "w"), indent=1)
 json.dump(PIECES, open(OUT.replace(".xml", ".pieces.json"), "w"), indent=1)
 both = sum(r["cams"] == "A+B" for r in report); none = sum(r["cams"] == "sound only" for r in report)
@@ -617,7 +670,7 @@ for r in report:
 if NEEDS:   # the human list: every line a person should hear, with the scrub timecode of its other takes
     with open(OUT.replace(".xml", ".needs_your_ear.txt"), "w") as fh:
         for at_, L_, n_, of_, why_, sc_ in NEEDS:
-            fh.write(f"{tc(at_)}  Line {int(L_[1:])}, take {n_} of {of_}: {why_}. Other takes: scrub at {tc(sc_)}, or the Take Finder panel\n")
+            fh.write(f"{tc(at_)}  Line {LN(L_)}, take {n_} of {of_}: {why_}. Other takes: scrub at {tc(sc_)}, or the Take Finder panel\n")
     print(f"NEEDS YOUR EAR: {len(NEEDS)} lines, list in {os.path.basename(OUT.replace('.xml', '.needs_your_ear.txt'))}", file=sys.stderr)
 for L_, k_, cut_ in TIGHT: print(f"tightened {L_}: {k_} pause(s), {cut_} s of thinking removed", file=sys.stderr)
 for c, ls in gaps.items():   # loud, so it reaches the editor: a camera that silently drops out is the worst miss
