@@ -142,7 +142,19 @@ Then:
   Several versions of a section: list which were actually shot.
 - **Missing footage:** list every clip each camera recorded (the card's own index files, the recorder's sound report)
   against what is on the drive and what the script needs. Tell the editor, keep `<project>/MISSING_FOOTAGE.txt`, carry
-  on. The crew often uploads late: keep a baseline listing and list the source again before each big step.
+  on.
+- **Footage index, before any download:** `footage_index.py work add "<aspect://... or gdrive:<folder id>>" --local
+  "<footage folder>"`, one `add` per source. It remembers every file, folds copies into one, and writes `FOOTAGE.txt`:
+  what is new, not on the drive, still uploading, copied, and where clip numbers skip. Once synced it also lists takes
+  without a camera, and once the takes are found, script lines without one. Give the editor the short version.
+  - **The crew uploads late,** so run `footage_index.py work scan` when a download ends and before each big step.
+    `steps.py` won't start the full scrub, the Best 3 or the rough cut (10, 12, 13) without a scan from the last 12 hours.
+  - **New or missing files:** download them, make proxies, sync, add them in place, tell the editor, then
+    `seen "<what you did>"`. Footage that isn't needed: `skip "<path pattern>" "<why>"`. A file that isn't from this
+    shoot (check the sound or a preview): skip it and tell the editor.
+  - **Still uploading on Aspect:** the file list doesn't say. Ask the Aspect connector (`assets_list`, recursive,
+    `is_uploaded` false) and pass the ids: `scan --uploading "<id>,<id>"`, or `--uploading none`. Never call a file
+    missing or a folder complete without this.
 
 ## 3. Footage and proxies
 
@@ -211,7 +223,7 @@ Then:
    speakers) before `scrub.py`. Not set, the tools take the louder channel as before.
 4. Sync every camera to the recorder by words: `textsync.py`, confirmed word by word with `verify_sync.py`
    (`sync_a_ok.jsonl`, `sync_b_ok.jsonl`). Silent cameras: `lipsync.py` or `vsync.py`. Weak pairings are dropped.
-5. `coverage.py work` right after sync: which camera covers which recording. A gap stops the run and the editor is
+5. `coverage.py work` right after sync (then `footage_index.py work scan`, which lists the takes by camera): which camera covers which recording. A gap stops the run and the editor is
    told which camera, which files and the likely cause (unless it's footage already flagged as missing).
 
 ## 6. Find every take

@@ -2,6 +2,14 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-16
+
+### Added
+- A footage index (the editor: do we have indexing that tells us about new shots, because later on it will be problematic?). New `tools/footage_index.py` remembers every file on Aspect, Google Drive or a disk and compares at each scan: new, changed, moved and gone files, files not on the drive yet, files still uploading, the same clip uploaded more than once, and clip numbers that skip. After the sync it lists takes without a camera, and after take finding the script lines without a full take. The plain list is `FOOTAGE.txt` in the project folder. It reads names and sizes only and never downloads or deletes
+
+### Changed
+- `tools/steps.py` won't start (or finish) the full scrub, the Best 3 or the rough cut without a footage scan from the last 12 hours, with every new or missing file handled or skipped with a reason. Projects already under way need one `footage_index.py <work> add "<source>"`
+
 ## 2026-12-15
 
 ### Changed

@@ -9,6 +9,8 @@
 #   steps.py done <n> | skip <n>                                mark one step
 #       Steps 10, 12, 14 and 15 (the scrubs and the rough cut) can't be done, or passed over with "now", until
 #       handover_check.py has passed on the saved project. skip still works: say why in the chat.
+#       Steps 10, 12 and 13 can't start (or be done) until footage_index.py has checked the sources in the last 12 hours,
+#       with every new or missing file handled.
 #   steps.py progress "<what>" <done> <total> [seconds left]    the bar under "Now"; "steps.py progress clear" hides it
 #   steps.py say "<text>"                                       one plain line in the panel's activity
 #   steps.py show                                               print where the project stands
@@ -18,6 +20,7 @@
 import fcntl, json, math, os, sys, time
 
 from handover_check import gate
+import footage_index
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = json.load(open(os.path.join(HERE, "steps_list.json")))
@@ -126,6 +129,8 @@ def main(a):
         for k in sorted(closing, reverse=True):   # the newest first: step 12's check covers step 10 too
             why = gate(d["work"], k)
             if why: sys.exit(f"Step {k} isn't done: {why}.")
+        why = "" if cmd == "skip" or next(s["state"] for s in d["steps"] if s["n"] == n) == "done" else footage_index.gate(d["work"], n)
+        if why: sys.exit(f"Step {n} can't {'start' if cmd == 'now' else 'be done'}: {why}.")
         for s in d["steps"]:
             if cmd == "now":
                 if s["n"] < n and s["state"] in ("todo", "now"): s["state"] = "done"
