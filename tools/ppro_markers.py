@@ -6,9 +6,10 @@
 # 3. With listen.py's notes (listen.json): Astra's score, note and option number on each take's tag, the problems it
 #    heard in the tag's comments, and a YELLOW marker at each problem ("Astra: another voice, take 3"). Suggestions to
 #    check by ear, not facts. SHOWN_LISTEN_OFF=1 leaves them out.
+# 4. With picture_check.json: what is wrong with each camera's picture (blurred, shaky, swings) in the take tag's comments.
 # Premiere doesn't import marker colours or clip markers from XML, so this runs after ppro_swap.py.
 import json, os, subprocess, sys
-import sections
+import picture_notes, sections
 W, SEQ = os.path.abspath(sys.argv[1]), sys.argv[2]
 PJ = (os.environ.get("PROJECT") or os.path.basename(os.path.dirname(os.path.abspath(W)))).lower()   # project name = the folder above work/ (Notch/work -> notch_*.xml); PROJECT= overrides
 BR = os.path.expanduser("~/.claude-adobe-bridge/bin/adobe-bridge")
@@ -27,6 +28,7 @@ def heard(r):   # Astra's note for this exact take (same recording and start), o
     o = rec.get("options") or []
     return h, (o.index(r["take"]) + 1 if r["take"] in o else 0)
 _lt = os.path.join(W, "label_text.json"); LABT = json.load(open(_lt)) if os.path.exists(_lt) else {}   # best3.py: blocks, not lines
+PICTURE = picture_notes.load(W)   # picture_check.py: blur and shake per camera
 groups, order = {}, []
 for r in SC:
     if r["line"] not in groups: groups[r["line"]] = []; order.append(r["line"])
@@ -52,6 +54,8 @@ for r in [] if LABT else SC:   # a Best 3 can share its sound files with the ful
             at = r["at"] + r["start"] + q["t"] - r["s0"]
             if r["at"] <= at <= r["at"] + r["dur"]:
                 probs.append(dict(at=round(at, 2), name=f"Astra: {SAY.get(q['type'], q['type'])}, take {r['take']}", comment=q["what"]))
+    P = {c: picture_notes.words(x) for c, x in sorted((PICTURE or {}).get("takes", {}).get(f"{r['line']}|{r['take']}", {}).items()) if x["id"][0] == r["src"] and abs(x["id"][1] - r.get("start", x["id"][1])) < 0.05}
+    if any(P.values()): comment += "\n" * bool(comment) + "Picture (seconds into the take):\n" + "\n".join(f"camera {c}: {w.lower() or 'clean'}" for c, w in P.items())
     takes.append(dict(at=r["at"], name=name, comment=comment, color=0 if picked else 1 if r.get("feed") else 5))
 data = json.dumps(dict(ranges=ranges, takes=takes, probs=probs))
 js = f"""(function(){{var D={data};var q=null;for(var i=0;i<app.project.sequences.numSequences;i++)if(app.project.sequences[i].name=={json.dumps(SEQ)})q=app.project.sequences[i];

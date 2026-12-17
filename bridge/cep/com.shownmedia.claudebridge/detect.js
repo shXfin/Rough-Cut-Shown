@@ -58,7 +58,13 @@
       return best && hits[best] * 2 >= total ? best : null;
     }
 
-    // { step number: true } for every step that left its result
+    function passed(work, kind) {   // the sequences the hand-over check passed (tools/handover_check.py)
+      try { var d = JSON.parse(fs.readFileSync(path.join(work, "handover_" + kind + ".json"), "utf8")); return d.passed === true && d.sequences || []; }
+      catch (e) { return []; }
+    }
+
+    // { step number: true } for every step that left its result, "check" for a scrub or rough cut that is in Premiere but
+    // hasn't passed the hand-over check yet
     function evidence(work, seqs) {
       var n = names(work), d = {}, has = function (f) { return n.indexOf(f) >= 0 && filled(path.join(work, f)); };
       var any = function (re, list) { for (var i = 0; i < list.length; i++) if (re.test(list[i])) return true; return false; };
@@ -70,11 +76,13 @@
       if (has("picks.json") || has("top3.json") || has("best3.json") || has("best3")) d[8] = true;
       if (has("listen.json")) d[9] = true;
       if (any(/clean/i, names(path.join(work, "audio")))) d[11] = true;
+      var scrub = passed(work, "scrub"), cut = passed(work, "roughcut");
       for (var i = 0; i < (seqs || []).length; i++) {
-        var s = seqs[i];
-        if (/rough\s*-?cut|\bRC\b/i.test(s)) d[13] = true;
-        else if (/(best|top)\s*-?\s*(3|three)/i.test(s)) d[12] = true;
-        else if (/scrub/i.test(s) && !/b-?\s?roll|reaction/i.test(s)) d[10] = true;
+        var s = seqs[i], k = 0;
+        if (/rough\s*-?cut|\bRC\b/i.test(s)) k = 13;
+        else if (/(best|top)\s*-?\s*(3|three)/i.test(s)) k = 12;
+        else if (/scrub/i.test(s) && !/b-?\s?roll|reaction/i.test(s)) k = 10;
+        if (k && d[k] !== true) d[k] = (k === 13 ? cut : scrub).indexOf(s) >= 0 ? true : "check";
       }
       return d;
     }
@@ -90,6 +98,7 @@
         var s = src[i], st = file ? s.state || "todo" : "todo", c = {};
         for (k in s) c[k] = s[k];
         if (st === "now" && s.n < last) st = "done";   // the agent moved on without saying so
+        else if (st !== "done" && d[s.n] === "check" && !(s.n < 13 && d[13])) { if (st === "todo") c.unchecked = true; }   // a rough cut after it means the scrub was handed over
         else if (st === "todo" && d[s.n]) st = "done";
         else if (st === "todo" && s.n < last && !SEEN[s.n]) st = OPTIONAL[s.n] ? "skip" : "done";
         c.state = st;

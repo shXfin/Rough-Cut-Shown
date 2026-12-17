@@ -20,7 +20,7 @@ Claude ──(MCP, on your Mac)──> server.mjs ──(http://127.0.0.1, secre
 - **Everything stays on your Mac.** The bridge itself needs no internet. Claude does: it is the one deciding which tools to call.
 - **ffmpeg** (optional, `brew install ffmpeg`) cuts stills and WAVs out of renders and draws title cards.
 
-Version 2 adds 24 tools. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
+Version 2 adds 32 tools. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
 
 ## Install, upgrade, roll back
 
@@ -253,6 +253,19 @@ Sets one parameter by a friendly name and checks it changed.
 ```json
 { "clip": { "track": "V1", "at": 1 }, "effect": "Lumetri", "param": "exposure", "value": 0.5, "add_if_missing": true }
 { "clip": { "track": "A1", "at": 1 }, "effect": "Volume", "param": "level", "value": -6, "unit": "db", "clip_time": 0.5 }
+```
+
+#### premiere_lumetri
+Reads or sets Lumetri Color on one clip or many at once.
+- **Reading:** without `set` or `reset` it lists each clip's sliders that aren't neutral, the ones with keyframes, and sections that are switched off.
+- **Which clips:** `clips`, or `source` (part of a file or clip name, such as one camera's) with `tracks` to narrow it, or `tracks` alone.
+- **Sliders by section:** several share a name in Premiere. `saturation` is Basic Correction's, `creative_saturation` is Creative's. Also temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, look_intensity, faded_film, sharpen, vibrance, tint_balance and the vignette's four.
+- **`reset`:** every slider not in `set` goes back to neutral.
+- **Safety:** Lumetri is added where it's missing, each value is read back, the result has before and after. Keyframed sliders are refused before anything changes (use `premiere_set_effect_param` with `clip_time`). More than one clip: a snapshot first.
+- **Not possible by script:** curves, color wheels, HSL keys, LUTs and looks. Premiere keeps them as closed data. Use Edit > Paste Attributes, or ask the editor.
+```json
+{ "source": "B001", "tracks": ["V1", "V2"] }
+{ "source": "B001", "set": { "exposure": 0.3, "temperature": -8, "contrast": 12 } }
 ```
 
 #### premiere_copy_effects

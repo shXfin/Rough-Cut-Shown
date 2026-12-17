@@ -2089,6 +2089,137 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         });
     };
 
+    // ------------------------------------------------------------------ Lumetri
+    // Lumetri lists about 130 properties, and several sliders share a name (Saturation is in Basic Correction, Creative
+    // and HSL Secondary), so a slider is found by its section and name. Curves, color wheels, LUTs and looks are closed
+    // data a script can neither read nor write. [key, section, Premiere's name, neutral value]
+    var LUM_SECTIONS = ["Basic Correction", "Creative", "Curves", "Color Wheels", "HSL Secondary", "Vignette"];
+    var LUM = [
+        ["temperature", "Basic Correction", "Temperature", 0], ["tint", "Basic Correction", "Tint", 0],
+        ["saturation", "Basic Correction", "Saturation", 100], ["exposure", "Basic Correction", "Exposure", 0],
+        ["contrast", "Basic Correction", "Contrast", 0], ["highlights", "Basic Correction", "Highlights", 0],
+        ["shadows", "Basic Correction", "Shadows", 0], ["whites", "Basic Correction", "Whites", 0],
+        ["blacks", "Basic Correction", "Blacks", 0],
+        ["look_intensity", "Creative", "Intensity", 100], ["faded_film", "Creative", "Faded Film", 0],
+        ["sharpen", "Creative", "Sharpen", 0], ["vibrance", "Creative", "Vibrance", 0],
+        ["creative_saturation", "Creative", "Saturation", 100], ["tint_balance", "Creative", "Tint Balance", 0],
+        ["vignette_amount", "Vignette", "Amount", 0], ["vignette_midpoint", "Vignette", "Midpoint", 50],
+        ["vignette_roundness", "Vignette", "Roundness", 0], ["vignette_feather", "Vignette", "Feather", 50]
+    ];
+
+    function lumetriMap(comp) {   // key -> property, and which sections are switched off
+        var at = null, map = {}, off = {}, fresh = false, i, p, n, k;
+        for (i = 0; i < comp.properties.numItems; i++) {
+            p = comp.properties[i]; n = String(p.displayName || "");
+            for (k = 0; k < LUM_SECTIONS.length; k++) { if (LUM_SECTIONS[k] === n) { break; } }
+            if (k < LUM_SECTIONS.length) { at = n; fresh = true; continue; }
+            if (fresh && /^\s*$/.test(n)) {   // the section's own checkbox comes right after its title
+                fresh = false;
+                try { if (p.getValue() === false) { off[at] = true; } } catch (e) {}
+                continue;
+            }
+            fresh = false;
+            for (k = 0; k < LUM.length; k++) { if (LUM[k][1] === at && LUM[k][2] === n && !map[LUM[k][0]]) { map[LUM[k][0]] = p; } }
+        }
+        return { map: map, off: off };
+    }
+
+    function lumetriClips(seq, a) {
+        var out = [], seen = {}, i, k;
+        function add(f) { var id = String(f.clip.nodeId); if (!seen[id]) { seen[id] = true; out.push(f); } }
+        if (a.clips) { for (i = 0; i < a.clips.length; i++) { add(findClip(seq, a.clips[i])); } }
+        if (a.source || a.tracks) {
+            var ts = pickTracks(seq, a.tracks || "all"), want = lower(a.source || "");
+            for (i = 0; i < ts.length; i++) {
+                if (ts[i].kind !== "video") { continue; }
+                for (k = 0; k < ts[i].track.clips.numItems; k++) {
+                    var c = ts[i].track.clips[k], file = "", item = "";
+                    try { if (c.isMGT()) { continue; } } catch (e0) {}
+                    try { item = String(c.projectItem.name); file = String(c.projectItem.getMediaPath()); } catch (e) {}
+                    if (!item && !a.source) { continue; }   // text graphics and the like
+                    if (want && lower(c.name).indexOf(want) < 0 && lower(item).indexOf(want) < 0 && lower(file.split(/[\\\/]/).pop()).indexOf(want) < 0) { continue; }
+                    add({ clip: c, kind: ts[i].kind, ti: ts[i].index, ci: k, track: ts[i].track });
+                }
+            }
+        }
+        return out;
+    }
+
+    F.v2_lumetri = function (a) {
+        var seq = getSeq(a.sequence_id), list = lumetriClips(seq, a), want = [], k, i;
+        if (!list.length) { fail("No video clip in '" + seq.name + "' matches" + (a.source ? " '" + a.source + "'" : "") + "."); }
+        for (i = 0; i < list.length; i++) { if (list[i].kind !== "video") { fail("'" + list[i].clip.name + "' is an audio clip. Lumetri is for video."); } }
+        for (k = 0; k < LUM.length; k++) {
+            if (a.set && has(a.set, LUM[k][0])) { want.push([LUM[k][0], a.set[LUM[k][0]]]); }
+            else if (a.reset) { want.push([LUM[k][0], LUM[k][3]]); }
+        }
+        function read(f) {
+            var r = { clip: f.clip.name, track: label(f.kind, f.ti), start: tk(f.clip.start), node_id: String(f.clip.nodeId) }, comp = findComp(f.clip, "Lumetri Color"), n = 0, j;
+            for (j = 0; j < f.clip.components.numItems; j++) { if (f.clip.components[j].displayName === "Lumetri Color") { n++; } }
+            r.lumetri = n;
+            if (!comp) { return r; }
+            var m = lumetriMap(comp); r.values = {};
+            for (j = 0; j < LUM.length; j++) {
+                var p = m.map[LUM[j][0]], v = null;
+                if (!p) { continue; }
+                try { if (p.isTimeVarying()) { r.keyframed = r.keyframed || []; r.keyframed.push(LUM[j][0]); } } catch (e) {}
+                try { v = p.getValue(); } catch (e2) {}
+                if (typeof v === "number" && !sameValue(v, LUM[j][3])) { r.values[LUM[j][0]] = Math.round(v * 1000) / 1000; }
+            }
+            for (j in m.off) { if (has(m.off, j)) { r.sections_off = r.sections_off || []; r.sections_off.push(j); } }
+            return r;
+        }
+        if (!want.length) {
+            var got = [];
+            for (i = 0; i < list.length; i++) { got.push(read(list[i])); }
+            return { clips: got };
+        }
+        // Check everything that could refuse before the first change.
+        for (i = 0; i < list.length; i++) {
+            var c0 = findComp(list[i].clip, "Lumetri Color");
+            if (!c0) {
+                if (a.add_if_missing === false) { fail("'" + list[i].clip.name + "' has no Lumetri Color. Nothing was changed."); }
+                continue;
+            }
+            var m0 = lumetriMap(c0).map;
+            for (k = 0; k < want.length; k++) {
+                var q = m0[want[k][0]], moving = false;
+                if (!q) { fail("This Premiere's Lumetri has no '" + want[k][0] + "'. Nothing was changed."); }
+                try { moving = !!q.isTimeVarying(); } catch (e3) {}
+                if (moving && !a.reset) { fail("'" + want[k][0] + "' on '" + list[i].clip.name + "' has keyframes. Set those with premiere_set_effect_param and clip_time. Nothing was changed."); }
+            }
+        }
+        return edit({ expect: a.expect, snapshot: a.snapshot === undefined ? list.length > 1 : a.snapshot }, seq, "Lumetri", function () {
+            var out = [];
+            for (var i = 0; i < list.length; i++) {
+                var f = list[i], comp = findComp(f.clip, "Lumetri Color"), r = { clip: f.clip.name, track: label(f.kind, f.ti), start: tk(f.clip.start), changed: {} };
+                if (!comp) {
+                    if (a.reset && !a.set) { r.note = "no Lumetri, nothing to reset"; out.push(r); continue; }
+                    comp = addEffectAnywhere(seq, f, "Lumetri Color"); r.added = true;
+                }
+                var m = lumetriMap(comp), offNow = {};
+                for (var k = 0; k < want.length; k++) {
+                    var p = m.map[want[k][0]], before = null, after = null, sec = null;
+                    if (!p) { fail("This Premiere's Lumetri has no '" + want[k][0] + "'."); }
+                    try { if (p.isTimeVarying()) { p.setTimeVarying(false); } } catch (e) {}
+                    try { before = p.getValue(); } catch (e1) {}
+                    if (!sameValue(before, want[k][1])) {
+                        p.setValue(want[k][1], true);
+                        after = p.getValue();
+                        if (!sameValue(after, want[k][1])) { fail("Lumetri " + want[k][0] + " on '" + f.clip.name + "': asked for " + want[k][1] + ", Premiere reads " + B.stringify(after) + " (was " + B.stringify(before) + ")."); }
+                        r.changed[want[k][0]] = [Math.round(before * 1000) / 1000, Math.round(after * 1000) / 1000];
+                    }
+                    for (var s = 0; s < LUM.length; s++) { if (LUM[s][0] === want[k][0]) { sec = LUM[s][1]; } }
+                    if (m.off[sec] && a.set && has(a.set, want[k][0])) { offNow[sec] = true; }
+                }
+                for (var o in offNow) { if (has(offNow, o)) { r.warning = (r.warning ? r.warning + " " : "") + o + " is switched off in this clip's Lumetri, so its sliders don't show. Tick it in Effect Controls."; } }
+                did("graded '" + f.clip.name + "'");
+                out.push(r);
+            }
+            return { results: out };
+        });
+    };
+
     // ------------------------------------------------------------------ transitions
     // Remove every transition that sits on no clip edge (left behind by a scripted move; an orphaned audio
     // transition can silence the rest of its track). Optional a.tracks, e.g. ["A1","A2"].

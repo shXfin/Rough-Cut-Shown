@@ -51,9 +51,28 @@ test("steps come from the results, with no steps.json at all", () => {
   for (const n of [8, 9, 10, 11, 12, 13]) assert.equal(at(s, n), "todo");
   const later = d.steps(a + "/work", null, list, ["Scrub 1 - All takes", "My rough cut v1"]);
   assert.equal(at(later, 10), "done");
-  assert.equal(at(later, 13), "done");
+  assert.equal(at(later, 13), "todo");
   assert.equal(at(later, 9), "skip");
   assert.equal(at(later, 11), "todo");   // clean sound is never claimed without a file
+});
+
+test("a scrub or rough cut is done only once the hand-over check passed it", () => {
+  const a = make(["work/lines.json", "work/takes.json"]), w = a + "/work";
+  const of = (seqs, n) => d.steps(w, null, list, seqs).find((s) => s.n === n);
+  const pass = (kind, sequences, passed = true) => fs.writeFileSync(`${w}/handover_${kind}.json`, JSON.stringify({ passed, sequences }));
+  assert.deepEqual([of(["Scrub 1"], 10).state, of(["Scrub 1"], 10).unchecked, of(["Scrub 1"], 7).state], ["todo", true, "done"]);
+  pass("scrub", ["Scrub 1"], false);
+  assert.equal(of(["Scrub 1"], 10).state, "todo");
+  pass("scrub", ["Scrub 1"]);
+  assert.equal(of(["Scrub 1"], 10).state, "done");
+  assert.equal(of(["Scrub 1", "Scrub 3 - Best 3"], 12).unchecked, true);   // the pass names the sequences it read
+  assert.equal(of(["Scrub 1", "Scrub 3 - Best 3"], 10).state, "done");
+  assert.equal(of(["Scrub 1", "Rough cut v01"], 13).unchecked, true);
+  assert.equal(of(["Scrub 1", "Scrub 3 - Best 3", "Rough cut v01"], 12).state, "done");   // a rough cut came after it
+  pass("roughcut", ["Rough cut v01"]);
+  assert.equal(of(["Rough cut v01", "Rough cut v02"], 13).state, "done");
+  fs.writeFileSync(`${w}/handover_roughcut.json`, "broken");
+  assert.equal(of(["Rough cut v01"], 13).unchecked, true);
 });
 
 test("what the agent said still counts, and a step it forgot to close is closed by a later result", () => {

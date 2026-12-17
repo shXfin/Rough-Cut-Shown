@@ -242,6 +242,13 @@ Then:
    the take list by hand, with the lav level of each sentence beside it: the talent's own reads sit well above the
    director's line reads (about 15 to 25 dB on one shoot).
 5. Label rehearsals, flubs and parts; never merge restarts into one take.
+6. **Blur and shake, before anything is picked:** `picture_check.py work` (in the background; about 4 seconds a take, so
+   10 to 20 minutes for a whole shoot with the cards; stopped halfway, it carries on). It looks at every usable take on every synced camera: out of focus, a soft face in
+   front of a sharp wall, shaking, fast swings. Flubs and rehearsals are skipped. It searches on the proxies and opens the
+   camera's big files only where something looks wrong. `--media <folder>` when the clips or proxies are outside the project folder.
+   Astra then gets one picture per bad moment (a "watch card", kept in `work/picture_cards/`) and says mistake, on purpose
+   (the camera follows someone) or fine. Look at the cards of the takes with no clean camera yourself. The result goes on the
+   scrub labels, into the pick and into the rough cut's choice of camera. Without Codex the numbers work alone.
 
 ## 7. Pick
 
@@ -264,7 +271,8 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
 1. **Full scrub:** `build_scrub.py work <scrub>.xml` (every take of every line, every camera, labels), `link_takes.py`
    on it, into Premiere with `ppro_swap.py "<Project>/Sequences" "<scrub name>" <scrub>.xml`, then `ppro_grid.py`
    (A left, B right), then the labels: `ppro_labels.py <project.prproj> <sequence id> <scrub>.labels.json --track V3`
-   (the exact command is printed by `build_scrub.py`), `ppro_markers.py work "<scrub name>"` (line ranges, PICKED/ALT
+   (the exact command is printed by `build_scrub.py`; orange words under a camera's name say what is wrong with its picture and
+   when, such as SHAKY 0:04), `ppro_markers.py work "<scrub name>"` (line ranges, PICKED/ALT
    tags, Astra notes) and `panel_data.py work <Project>` (take data that `hand_edits.py` and the checks read). Build on
    the proxies, or on the originals with proxies attached. The bottom audio track is the main camera's own sound under every take, full length
    and switched off: the editor drags past the cut-up dialogue with it. Leave it there (the dialogue stays the lav).
@@ -297,6 +305,7 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
    - lines without a full take searched for in every transcript, recorder and camera, crew talk too. Transcribe the
      camera sound into `work/words_cam` for it. Crew talk about filming something that isn't there can mean a missing card;
    - clips that play silent and gaps where nothing plays, read from the saved project;
+   - blur and shake checked on every usable take (step 6.6);
    - the Best 3 counted as it plays: every line that isn't in it exactly 3 times, long one-shots included, and why;
    - `CHOICES`: what the agent added, left out or chose for the editor. They should never have to find that themselves.
    It finds where to look; the agent reads each flagged line's takes and writes what was said:
@@ -322,6 +331,11 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
 4. `script_check.py work <rc>.xml`: every line as it plays, against the script. Under 90% is listed. Then
    `cut_check.py work <rc>.xml --astra --write` (same as the scrub, step 9): no first or last word cut.
 5. **Before any hand-over, the full check** ("checked" means all of it, never one frame per shot):
+   - blur and shake of every shot you can see, cutaways too, on the saved project:
+     `picture_check.py work --sequence <project.prproj> "<rough cut>"`. Astra also looks through the whole cut for crew, bad
+     framing and jumps. Each bad shot gets another camera, take or moment, or stays with a reason
+     (`--seen "6:the camera follows them to the desk"`). Look at its card first. The hand-over check fails without a pass on
+     exactly the pictures the cut shows now; a run after a change only looks at the new shots;
    - contact sheets of every used shot at 3 frames a second, looking at every frame (crew at the edges, the talent's
      mouth moving in a cutaway, the next line at a shot's head or tail);
    - the talent's own lav under every cutaway (above about -30 dB means lips moving off screen);

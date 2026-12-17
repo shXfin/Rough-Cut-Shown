@@ -32,8 +32,9 @@ import os
 _ov = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "overrides.json")
 OVR = json.load(open(_ov)) if os.path.exists(_ov) else {}
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # finds editor_memory.py under python -I too
-import editor_memory
+import editor_memory, picture_notes
 import sqlite3
+PICTURE = picture_notes.load(os.path.dirname(_ov))   # picture_check.py: a take whose every camera is blurred or shaky ranks lower
 try:
     preferences = editor_memory.learn(os.path.dirname(_ov), lines, OVR, sys.argv[2])
 except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
@@ -46,6 +47,7 @@ for L, ts in lines.items():
     # under the others). A take over 12 dB quieter than the line's median is never picked.
     for t in ts:
         if m and t["rms"] < 0.25 * m: t["rank"] -= 1000; t["no_voice"] = True
+        t["rank"] = round(t["rank"] - 20 * picture_notes.worst(PICTURE, t), 1)   # 0 when one camera is clean, or nobody looked
         if t.get("off_mic"): t["rank"] -= 1000   # stumble.py: someone off-mic (cameraman feeding the line) is never a pick
         if t.get("part_feed"): t["rank"] -= 1000   # stumble.py: the cameraman reads PART of the line inside the take (Notch L07 T2)
         o = OVR.get(L)

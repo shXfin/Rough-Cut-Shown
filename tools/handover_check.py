@@ -18,13 +18,15 @@
 # 8. On screen (scrubs): the findings as editable text under the picture, so the editor sees them in the sequence too. It
 #    writes the text (screen_notes.py) and prints the ppro_labels.py command; it passes once they are in the saved project.
 #    SCRIPT DIFFERS needs the agent's own short words: the third part of a note. "-" = read, same meaning, nothing on screen.
+# 9. Blur and shake: a scrub needs picture_check.json for its usable takes (or a note why not). A rough cut needs picture_check.py
+#    --sequence passed for exactly the pictures it shows now.
 # The comparison only finds WHERE to look. Read each flagged line's takes and write a note in plain words: the check fails until every
 # flagged line has one, and a note stops counting when that line's takes change. Silent clips and holes can't be noted away.
 # Result: work/handover_scrub.json or handover_roughcut.json, and the list for the chat in the .txt beside it. Paste
 # that list into the chat. steps.py refuses "done" on the hand-over steps without a passed, up-to-date result.
 import fnmatch, glob, gzip, hashlib, json, os, re, sys, time
 import xml.etree.ElementTree as ET
-import screen_notes
+import picture_notes, screen_notes
 
 USAGE = open(__file__).read().split("\nimport ")[0].replace("# ", "")
 BAD = {"FLUB", "REHEARSAL", "LINE FEED", "NOT THIS LINE"}
@@ -222,7 +224,7 @@ def timeline(prproj, seqs):   # what is really in those sequences, in the saved 
                     if cl is None: continue   # a transition
                     src = ref(cl.find(".//Source")); med = ref(src.find(".//Media")) if src is not None else None
                     path = (med.findtext("FilePath") or "") if med is not None else ""
-                    c = dict(sequence=name, track=g.tag[0] + str(n), start=sec(it, "Start"), end=sec(it, "End"), clip=sc.findtext("Name") or "", file=os.path.basename(path) if "/" in path else "",
+                    c = dict(sequence=name, track=g.tag[0] + str(n), start=sec(it, "Start"), end=sec(it, "End"), clip=sc.findtext("Name") or "", file=os.path.basename(path) if "/" in path else "", path=path, speed=float(cl.findtext(".//PlaybackSpeed") or 1),
                              src_in=sec(cl, "InPoint"), src_out=sec(cl, "OutPoint"), off=it.findtext(".//IsMuted") == "true", text=med is not None and "/" not in path and not src.find(".//SequenceSource"))
                     clips.append(c)
                     if c["track"][0] == "A":
@@ -334,6 +336,19 @@ def main(a):
         if shots: item("BEST3 SHOTS", "In the Best 3 but not a take of any script line:\n" + "\n".join("    " + x for x in shots))
     item("CHOICES", "Tell the editor what you did that they didn't ask for: anything added, anything left out, any choice made for them in " + ", ".join(f'"{q}"' for q in seqs) + ". Write \"none\" only if that's true")
     extra[-1]["sig"] = hashlib.md5(json.dumps([[c["sequence"], c["track"], round(c["start"], 2), round(c["end"], 2), c["file"], round(c["src_in"], 2)] for c in tl if not c["text"]]).encode()).hexdigest()[:12]
+    pics, dark, seen = [], [], picture_notes.load(work)   # blur and shake (picture_check.py): known in the scrub, settled in the rough cut
+    if kind == "scrub":
+        tags, every = load(work, "take_tags.json", {}), [t for L in by for t in by[L]]; todo = [t for t in every if picture_notes.worth(t, tags) and not picture_notes.of(seen, t)]
+        if todo: item("PICTURE", (f"Blur and shake weren't checked on {plural(len(todo), 'take')} (" + ", ".join(f"{t['line']} take {t['take']}" for t in todo[:8]) + (" and more" if len(todo) > 8 else "") + ")" if seen else "Blur and shake weren't checked on any take") + f'. Run picture_check.py "{work}", build the labels again, or say why not')
+        dark = [t for t in every if picture_notes.worth(t, tags) and picture_notes.worst(seen, t) > 0]
+    else:
+        for q in info:
+            p, s = picture_notes.load(work, picture_notes.slug(q)), picture_notes.shots(tl, q, info[q]["tick"])
+            if not s: continue
+            how = f'picture_check.py "{work}" --sequence "{prproj}" "{q}"'
+            if not p: pics.append(f"nobody checked {q} for blur and shake. Run {how}")
+            elif p.get("sig") != picture_notes.sig(s): pics.append(f"the pictures in {q} changed after the blur and shake check. Run it again (it only looks at the new shots): {how}")
+            elif not p.get("passed"): pics.append(f"the blur and shake check of {q} didn't pass. Run {how} and settle what it lists")
     open_ = []
     for r in res:
         r["sig"] = sig(r); n = notes.get(f"{kind}|{r['line']}"); r["note"] = n["note"] if n and n["sig"] == r["sig"] else ""
@@ -356,7 +371,7 @@ def main(a):
             elif miss or stale:
                 tr = next((x[3] for x in have if x[0].startswith("NOTE")), None) or max([int(c["track"][1:]) for c in tl if c["sequence"] == q and c["track"][0] == "V"] + [3]) + 1
                 place.append(dict(sequence=q, missing=len(miss), old=len(stale), command=f'ppro_labels.py "{prproj}" {info[q]["id"]} "{f}" --track V{tr} --notes'))
-    ok = not (open_ or openx or bad or gone or hole or place or words) and clips > 0
+    ok = not (open_ or openx or bad or gone or hole or place or words or pics) and clips > 0
     save(os.path.join(work, f"handover_{kind}.json"), dict(kind=kind, passed=ok, at=time.time(), prproj=prproj, sequences=seqs, lines=res, extra=extra, silent=bad, holes=hole, onscreen=place, searched=docs))
     # the list for the chat
     o, count = [], {}
@@ -373,16 +388,19 @@ def main(a):
     for q, rows in count3:
         block(f"{q}: every line that isn't in it exactly 3 times:", [f"- {v['title']}: {v['n']}. " + (v["why"] or N.get(f"BEST3 {v['line']}") or "why is still open") + (f" [{v['what']}]" if v["n"] > 3 else "") for v in rows])
     block("Added, left out or chosen for you:", [f"- {e['note'] or 'still open'}" for e in extra if e["line"] in ("CHOICES", "BEST3 SHOTS", "BEST3 COUNT")])
-    block("Also found:", [f"- {e['note'] or e['text']}" for e in extra if e["line"] in ("CREW", "CAMERAS")])
+    block("Also found:", [f"- {e['note'] or e['text']}" for e in extra if e["line"] in ("CREW", "CAMERAS", "PICTURE")])
+    block("No camera is clean all the way through (blur, shake or a swing):", [f"- line {num(L)}, take{'s' * (len(z) > 1)} {', '.join(str(t['take']) for t in z)}" for L in by for z in [[t for t in dark if t["line"] == L]] if z])
+    if kind == "roughcut" and not pics: o.append("\nBlur and shake: every shot checked.")
     o.append(f"\nSilent clips: " + (f"{len(bad)} of {clips}" if bad else f"none in {clips} audio clips") + f". Gaps: {len(hole) or 'none'} ({', '.join(seqs)}).")
     save(os.path.join(work, f"handover_{kind}.txt"), "\n".join(o) + "\n")
     if ok:
         print("\n".join(o)); print(f"\nPASSED. Put the list above in the chat with the hand-over (also in {os.path.join(work, f'handover_{kind}.txt')})."); return
-    print(f"NOT READY TO HAND OVER: {plural(len(open_) + len(openx), 'thing')} to read, {plural(len(bad), 'silent clip')}, {plural(len(hole), 'gap')}" + (f", on-screen notes missing" if place or words else "") + ".\n")
+    print(f"NOT READY TO HAND OVER: {plural(len(open_) + len(openx), 'thing')} to read, {plural(len(bad), 'silent clip')}, {plural(len(hole), 'gap')}" + (f", on-screen notes missing" if place or words else "") + (", the picture isn't checked" if pics else "") + ".\n")
     for s in gone: print(f"No sequence called \"{s}\" in the saved project. Save it in Premiere first, or check the name.")
     if not clips and not gone: print("No audio clips in those sequences: nothing was checked.")
     for b in bad: print(f"SILENT: {b['sequence']}, {b['track']} at {clock(b['at'])}, {b['clip']}. Put that piece in again with premiere_place_clip (node_id of the clip in the project, not a path), save, run this again.")
     for h in hole: print(f"GAP: {h['sequence']}, {clock(h['start'])} to {clock(h['end'])}, nothing plays. Close it with premiere_ripple_delete_ranges (a long label over it comes off first and goes back after), save, run this again.")
+    for x in pics: print("PICTURE: " + x)
     if words: print("ON SCREEN: these need a few words of their own for the screen (the third part of the note, for example: he says \"hundreds of thousands\", the script says \"100,000\"; or \"-\" when the meaning is the same):\n    " + ", ".join(r["line"] for r in words))
     if place and not (open_ or openx or words):
         for x in place:

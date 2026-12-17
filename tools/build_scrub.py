@@ -20,7 +20,7 @@ GAP_TAKE, GAP_LINE, HANDLE = 0.0, 0.0, 0.5   # the editor: no gaps anywhere, lab
 TAIL = 0.5   # after the last word: Whisper ends words early, and a falling last word ("...more info") needs room to finish
 if RC: GAP_TAKE, GAP_LINE, HANDLE, TAIL = 0.0, 0.0, 0.2, 0.4   # seconds between takes / between lines; air kept around each take
 from channels import lavs, pan
-import sections
+import picture_notes, sections
 LAVS = next((l for l in (lavs(W, p) for p in SRC.values() if os.path.exists(p)) if l), [])   # work/channels.json: the recorder's lav channels when 1 and 2 are a mix
 REC_TRACK = LAVS[0] + 1 if LAVS else 1        # unbaked scrub only; baked pieces pick the speaker's own channel (best_channel)
 CAMS = [("A", "sync_a_ok.jsonl"), ("B", "sync_b_ok.jsonl")]   # A shown on top, B underneath, ready to switch
@@ -195,7 +195,7 @@ LBL = []   # labels for the multicam scrub export (for a reviewer): "CAM A - Tak
 # LABELS=png draws them as pictures in the XML instead (only when the editor asks for pictures, or there's no bridge).
 PNG_LABELS = os.environ.get("LABELS", "text").lower() == "png"
 TXT, OTHER = [], {}   # text labels; OTHER: second camera -> [[start, end], ...], takes in a row share one label
-WHITE, SUB, NOTE, BLUE = "#FFFFFF", "#FFD666", "#E1E1E1", "#7FB2FF"   # a take's own words are in its section's colour (sections.py)
+WHITE, SUB, NOTE, BLUE, PIC = "#FFFFFF", "#FFD666", "#E1E1E1", "#7FB2FF", "#FF9A3D"   # a take's own words are in its section's colour (sections.py)
 TAG_COL = {"IMPROV": "#FFE14D", "OWN WORDS": "#FFE14D", "PART": "#FFE14D", "PART OF THE LINE": "#FFE14D"}   # yellow; every other tag (FLUB, REHEARSAL, ...) is red
 LN = lambda L: L[1:].lstrip("0") or "0"   # line id -> label number (L07b -> 7b)
 _tg = os.path.join(W, "take_tags.json"); TAGS = json.load(open(_tg)) if os.path.exists(_tg) else {}
@@ -219,6 +219,20 @@ def checked(L, tnum, tk):   # Astra's word for this exact take, only where it is
     ours = "line_feed" if tk.get("off_mic") or tk.get("part_feed") else "take"   # a hand tag in take_tags.json wins before this
     grp = lambda k: {"take": "full", "part": "part"}.get(k, "skip")
     return ASTRA_TAG[c["kind"]] if grp(c["kind"]) != grp(ours) else ""
+# picture_check.py: blur, shake and fast camera moves per take and camera. On the labels of that camera's half, and the
+# rough cut takes the camera that is clean. Nothing changes when it hasn't run.
+PICTURE = picture_notes.load(W)
+def seen_wrong(tk, cam, s0):   # "SHAKY 0:04" for one camera of this take, counted from the start of its clip in the scrub
+    r = picture_notes.of(PICTURE, dict(tk, take=tk.get("take"))).get(cam) if PICTURE else None
+    return picture_notes.words(r, 2, tk["start"] - s0) if r else ""
+def steady(tk, a, b):   # camera -> is its picture clean between a and b (recorder time)? True when nobody measured it
+    R = picture_notes.of(PICTURE, tk) if PICTURE else {}
+    return lambda cam: cam not in R or picture_notes.clean(R[cam], a - tk["start"], b - tk["start"])
+def next_look(have, look, ok):   # another camera, a clean one first; none: stay and punch in
+    other = [c for c in have if c != look[0]]; good = [c for c in other if ok(c)]
+    if good: return (good[0], 1.0)
+    if not other or (look[0] in have and ok(look[0])): return (look[0], 1.0 if look[1] != 1.0 else PUNCH)
+    return (other[0], 1.0)
 def heard(L, tnum, tk=None):   # (note dict, option number) for this exact take, or (None, 0)
     rec = LISTEN.get(L, {}); h = rec.get("takes", {}).get(str(tnum))
     if h and tk and (h["id"][0] != tk["src"] or abs(h["id"][1] - tk["start"]) > 0.05): h = None   # takes rebuilt since
@@ -242,23 +256,24 @@ def label_words(L, tnum, have, pos, of, tk):   # what a take's label says and it
     return dict(own=bool(own), tag="PART OF THE LINE" if own and tag == "PART" else tag, badge="" if own else badge, h=h, name=name, head=own.get("top") or sec, extra="EXTRA" if own.get("extra") else "", sub=own["sub"].split("\n") if own.get("sub") else [] if own else [f"Line {LN(L)}", f"take {tnum}"],
                 opt=f"OPTION {opt}" if opt else "", note=own.get("note", f"Astra {h['score']}/10: {h['note']}" if h else ""))
 def half(k): return SW // 4 + k * SW // 2   # the middle of a camera's half of the frame
-def label_text(L, tnum, have, pos, of, tk, start, length):   # the same words as label_png, as editable text
+def label_text(L, tnum, have, pos, of, tk, start, length, s0=None):   # the same words as label_png, as editable text
     z = label_words(L, tnum, have, pos, of, tk); cams = [c for c, _ in CAMS]
     k = next((i for i, c in enumerate(cams) if c in have), 0); cam = f"CAM {cams[k]}" + (" ONLY" if k else "") if have else "SOUND ONLY"
     col = TAG_COL.get(z["tag"].rstrip("?"), "#FF4D4D"); sc = sections.of(LINES[L].get("beat") if L in LINES else "")[2]
     top = ([[z["badge"] + "   ", sc]] if z["badge"] else []) + [[f"{cam} - {z['head']}" if z["head"] else cam, sc]]
     up = [[[x, sc]] for x in z["sub"][:-1]] if z["own"] else []   # "OPTION 1 OF 3, CLAUDE'S PICK" gets a line of its own
     sub = [[x, c] for x, c in ((z["extra"], "#FFE14D"), ("   ".join(z["sub"][len(up):]), sc), (z["tag"], col), (z["opt"], WHITE)) if x]; sub = [[("   " if i else "") + x, c] for i, (x, c) in enumerate(sub)]
-    TXT.append(dict(name=z["name"], start=start, end=start + length, x=half(k), y=75, lines=[top] + up + [sub] * bool(sub) + ([[[z["note"], NOTE]]] if z["note"] else [])))
+    bad = {c: seen_wrong(dict(tk, line=L), c, tk["start"] if s0 is None else s0) for c in have} if tk else {}
+    TXT.append(dict(name=z["name"], start=start, end=start + length, x=half(k), y=75, lines=[top] + up + [sub] * bool(sub) + ([[[bad[cams[k]], PIC]]] if bad.get(cams[k]) else []) + ([[[z["note"], NOTE]]] if z["note"] else [])))
     for i, c in enumerate(cams):
         if i == k: OTHER.setdefault(c, []).append(None)   # its words are on this half already
-        elif i > k: OTHER.setdefault(c, []).append([start, start + length] if c in have else None)
-def other_labels():   # "CAM B" over the other half: one long label across takes in a row, none where that camera is missing
+        elif i > k: OTHER.setdefault(c, []).append([start, start + length, bad.get(c, "")] if c in have else None)
+def other_labels():   # "CAM B" over the other half: one long label across takes in a row, none where that camera is missing; what is wrong with its picture gets the take's own label
     for i, (c, _) in enumerate(CAMS):
         run = None
         for e in OTHER.get(c, []) + [None]:
-            if e and run: run["end"] = e[1]
-            elif e: run = dict(name=f"CAM {c}", start=e[0], end=e[1], x=half(i), y=245, track=1, lines=[[[f"CAM {c}", WHITE]]]); TXT.append(run)
+            if e and run and not e[2] and len(run["lines"]) == 1: run["end"] = e[1]
+            elif e: run = dict(name=f"CAM {c}", start=e[0], end=e[1], x=half(i), y=245, track=1, lines=[[[f"CAM {c}", WHITE]]] + ([[[e[2], PIC]]] if e[2] else [])); TXT.append(run)
             else: run = None
 def label_png(L, tnum, have, pos=None, of=None, tk=None):
     """approved review label (Wajo 2.0, 2026-11-16): yellow pick badge "2/3" + two-line box per camera half,
@@ -545,10 +560,9 @@ for L in order:
             if path: have[cam] = (path, at)
         look = (next(iter(have), None), 1.0)
         if RC and have:   # a take change on the same framing is a jump cut (faces shift): change angle, or punch in
-            if L in JOIN_IN and LOOK[0] in have: look = LOOK      # same take running on: keep the shot
-            else:
-                other = [c for c in have if c != LOOK[0]]
-                look = (other[0], 1.0) if other else (LOOK[0], 1.0 if LOOK[1] != 1.0 else PUNCH)
+            ok = steady(tk, s0, s1)
+            if L in JOIN_IN and LOOK[0] in have and ok(LOOK[0]): look = LOOK      # same take running on: keep the shot
+            else: look = next_look(have, LOOK, ok)
             LOOK = look
         piece = bake(wav, s0, s1, n, mute_in=mi, mute_out=mo) if wav and BAKE else None
         if piece: PIECES[os.path.basename(piece)] = dict(line=L, take=tk["take"], src=tk["src"], s0=round(s0, 3), s1=round(s1, 3))
@@ -557,8 +571,7 @@ for L in order:
         t_start = t; length = 0
         for j, (a0, a1) in enumerate(segs):
             if j:   # a tightened pause is a cut inside the line: hide it like a take change
-                other = [c for c in have if c != look[0]]
-                look = (other[0], 1.0) if other else (look[0], 1.0 if look[1] != 1.0 else PUNCH); LOOK = look
+                look = next_look(have, look, steady(tk, s0 + a0, s0 + a1)); LOOK = look
             sl = fr(s0 + a1) - fr(s0 + a0); cid = f"{n}" if not j else f"{n}_{j}"
             for cam, (path, at) in have.items():
                 if cam == CAMS[0][0] and MAIN_PATH is None: MAIN_PATH = path
@@ -572,7 +585,7 @@ for L in order:
             cam_snd(f"c{cid}", have, t, a0, sl, wav=wav if piece else None, s0=s0, n=n)
             t += sl; length += sl
         if GRID and length and PNG_LABELS: LBL.append(label_clip(f"lbl{n}", label_png(L, tk.get("take", k), have, k, len(ts), tk), t_start, length))
-        elif GRID and length: label_text(L, tk.get("take", k), have, k, len(ts), tk, t_start, length)
+        elif GRID and length: label_text(L, tk.get("take", k), have, k, len(ts), tk, t_start, length, s0)
         t = t_start
         if len(segs) > 1: TIGHT.append((L, len(segs) - 1, round((s1 - s0) - sum(b - a for a, b in segs), 2)))
         flag = "" if tk.get("flag") == "green" else ", reworded or rough"
@@ -593,6 +606,7 @@ for L in order:
             if tk.get("wind_db", -99) > 12: why.append("wind gust")
             if max((w["end"] - w["start"] for w in tk.get("words", []) if len(w["w"]) < 12), default=0) > 0.9: why.append("dragged word")
             if len(segs) > 1: why.append("pause tightened")
+            if not steady(tk, s0, s1)(look[0]): why.append(f"camera {look[0]}: {seen_wrong(tk, look[0], s0).lower()}")
             if tk.get("flag") != "green": why.append("reworded")
             if tk.get("part_feed"): why.append("cameraman reads part of it")   # only if you chose it in the Take Finder
             sc = SCRUB_AT.get((L, tnum))

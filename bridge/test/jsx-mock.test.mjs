@@ -925,3 +925,74 @@ test("speed: a failed call leaves no snapshot when nothing changed, and keeps it
   assert.equal(w.seqs.length, 2);
   assert.equal(r.snapshot, w.seqs[1].name);
 });
+
+// ------------------------------------------------------------------ Lumetri
+
+// Lumetri's properties in Premiere 27's own order (from a saved project): repeated names, blank section checkboxes.
+const LUMETRI = "Blob|b|;  |;Basic Correction|;  |on;Input LUT|0;HDR White|100;Intensity|50;Color|;White Balance|0;Temperature|0;Tint|0;Saturation|100;Light|;Exposure|0;Contrast|0;Highlights|0;Shadows|0;Whites|0;Blacks|0;HDR Specular|0;Creative|;  |on;Look|0;Intensity|100;Adjustments|;Faded Film|0;Sharpen|0;Vibrance|0;Saturation|100;Tint Balance|0;Curves|;  |on;RGB Curves|;Color Wheels|;  |on;HDR White|100;HSL Secondary|;  |on;Denoise|0;Blur|0;Temperature|0;Tint|0;Contrast|0;Sharpen|0;Saturation|100;Vignette|;  |on;Amount|0;Midpoint|50;Roundness|0;Feather|50";
+function lumetri({ off = [], stuck = [] } = {}) {
+  let sec = "";
+  const props = LUMETRI.split(";").map((x) => {
+    const [name, v] = x.split("|");
+    if (["Basic Correction", "Creative", "Curves", "Color Wheels", "HSL Secondary", "Vignette"].includes(name)) sec = name;
+    const p = { displayName: name, _v: v === "on" ? !off.includes(sec) : v === "" ? false : isNaN(v) ? v : Number(v), _key: false };
+    const id = sec + ">" + name;
+    Object.assign(p, { id, getValue: () => p._v, setValue: (n) => { if (!stuck.includes(name)) p._v = n; }, isTimeVarying: () => p._key, setTimeVarying: (k) => { p._key = k; } });
+    return p;
+  });
+  const c = { displayName: "Lumetri Color", matchName: "AE.ADBE Lumetri", properties: coll(props), _p: props };
+  c.at = (id) => props.find((p) => p.id === id);
+  return c;
+}
+function gradeWorld() {
+  const { w, v1 } = cutWorld();
+  const copies = withCopies(w), L = [lumetri(), lumetri(), lumetri()];
+  v1._clips.forEach((c, i) => { c._fx = [L[i]]; Object.defineProperty(c, "components", { get: () => coll(c._fx) }); });
+  const call = (a) => w.call("v2_lumetri", { sequence_id: w.seq.sequenceID, ...a });
+  return { w, v1, L, copies, call };
+}
+
+test("Lumetri: sets many sliders on every clip of a camera, each in its own section, and reads them back", () => {
+  const { L, copies, call } = gradeWorld();
+  const r = call({ source: "TAKE", set: { exposure: 0.5, saturation: 110, creative_saturation: 90, vignette_amount: -1 } });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.result.results.length, 3);
+  for (const l of L) {
+    assert.deepEqual(["Basic Correction>Exposure", "Basic Correction>Saturation", "Creative>Saturation", "HSL Secondary>Saturation", "Vignette>Amount"].map((k) => l.at(k).getValue()), [0.5, 110, 90, 100, -1]);
+  }
+  assert.deepEqual({ ...r.result.results[0].changed.exposure }, { 0: 0, 1: 0.5 });
+  assert.equal(copies.length, 1);   // several clips: a snapshot first
+  const read = call({ source: "take2" }).result.clips;
+  assert.equal(read.length, 1);
+  assert.deepEqual({ ...read[0].values }, { saturation: 110, exposure: 0.5, creative_saturation: 90, vignette_amount: -1 });
+});
+
+test("Lumetri: reading changes nothing; one clip needs no snapshot; reset puts back what set doesn't name", () => {
+  const { L, copies, call } = gradeWorld();
+  call({ clips: [{ track: "V1", index: 0 }], set: { contrast: 20, blacks: -10 } });
+  assert.equal(copies.length, 0);
+  assert.equal(L[1].at("Basic Correction>Contrast").getValue(), 0);
+  const before = JSON.stringify(L.map((l) => l._p.map((p) => p._v)));
+  call({ tracks: ["V1"] });
+  assert.equal(JSON.stringify(L.map((l) => l._p.map((p) => p._v))), before);
+  const r = call({ clips: [{ track: "V1", index: 0 }], set: { contrast: 5 }, reset: true });
+  assert.ok(r.ok, r.error);
+  assert.deepEqual([L[0].at("Basic Correction>Contrast").getValue(), L[0].at("Basic Correction>Blacks").getValue()], [5, 0]);
+});
+
+test("Lumetri: refuses before changing anything (keyframes, no match, missing effect), and says when a section is off", () => {
+  const { v1, L, copies, call } = gradeWorld();
+  L[2].at("Basic Correction>Exposure")._key = true;
+  let r = call({ source: "take", set: { exposure: 1 } });
+  assert.match(r.error, /'exposure' on 'take3' has keyframes.*Nothing was changed/);
+  assert.equal(L[0].at("Basic Correction>Exposure").getValue(), 0);
+  assert.equal(copies.length, 0);
+  assert.match(call({ source: "B001", set: { exposure: 1 } }).error, /No video clip/);
+  v1._clips[0]._fx = [];
+  assert.match(call({ source: "take1", set: { exposure: 1 }, add_if_missing: false }).error, /has no Lumetri Color\. Nothing was changed/);
+  v1._clips[1]._fx = [lumetri({ off: ["Creative"] })];
+  r = call({ source: "take2", set: { sharpen: 20, exposure: 1 } });
+  assert.match(r.result.results[0].warning, /^Creative is switched off/);
+  v1._clips[1]._fx = [lumetri({ stuck: ["Exposure"] })];
+  assert.match(call({ source: "take2", set: { exposure: 1 } }).error, /asked for 1, Premiere reads 0/);
+});

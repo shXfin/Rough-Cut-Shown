@@ -6,6 +6,8 @@ work/best3/ is a work folder of its own (each block is one "line"), so the scrub
   build_scrub.py work/best3 <best3>.xml      cut_check.py work/best3 <best3>.xml --astra      ppro_markers.py work/best3 "<name>"
 Runs are found in script order only. It is a first pick, not the last word: read best3/BEST3_PICKS.txt, change blocks by hand, then listen before handing over."""
 import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # finds picture_notes.py under python -I too
+import picture_notes
 if len(sys.argv) < 2 or not os.path.isdir(sys.argv[1]): sys.exit(__doc__)
 W = os.path.abspath(sys.argv[1]); N = int(sys.argv[2]) if len(sys.argv) > 2 else 3; D = os.path.join(W, "best3")
 GAP, TALK, LOOSE = 5.0, 2, 6   # seconds and stray words allowed between two lines; how far under the line's best wording still counts as right
@@ -37,8 +39,9 @@ by = {}
 for t in TAKES: by.setdefault(t["line"], []).append(t)
 best = {L: max(t["score"] for t in ts) for L, ts in by.items()}
 right = lambda t: usable(t) and (t["score"] >= best[t["line"]] - LOOSE or TAGS.get(key(t)) == "OWN WORDS")
+PICTURE = picture_notes.load(W)   # picture_check.py: a take whose every camera is blurred or shaky counts for less
 def value(t):   # 0 to 10
-    h = note(t); return h["score"] if h else t["score"] / 10
+    h = note(t); return (h["score"] if h else t["score"] / 10) - 3 * picture_notes.worst(PICTURE, t)
 def flows(a, b):
     if a["src"] != b["src"] or not -1.0 <= b["start"] - a["end"] < GAP: return False
     return sum(a["end"] + 0.05 <= w["start"] and w["end"] <= b["start"] - 0.05 for w in words(a["src"])) <= TALK
@@ -69,7 +72,7 @@ blocks.sort(key=lambda b: b[:2])
 os.makedirs(D, exist_ok=True)
 for n in ("words", "audio", "sources.json", "sync_a_ok.jsonl", "sync_b_ok.jsonl", "slates.json", "channels.json"):
     if os.path.exists(os.path.join(W, n)) and not os.path.lexists(os.path.join(D, n)): os.symlink(os.path.join(W, n), os.path.join(D, n))
-lines, takes, tags, fix, lab, txt, shown, times, extra = [], [], {}, {}, {}, [], set(), {}, set()
+lines, takes, tags, fix, lab, txt, shown, times, extra, pic = [], [], {}, {}, {}, [], set(), {}, set(), {}
 for i, (_, _, kind, rs) in enumerate(blocks, 1):
     P = f"L{i:02d}"; a, b = rs[0][0]["line"], rs[0][-1]["line"]; info = INFO[a]
     title = f"LINES {num(a)} TO {num(b)}" if kind == "run" else f"LINE {num(a)}"
@@ -84,6 +87,9 @@ for i, (_, _, kind, rs) in enumerate(blocks, 1):
         ws = r[0]["words"] if kind == "one" else [w for w in words(src) if w["start"] >= s - 0.02 and w["end"] <= e + 0.02]
         takes.append(dict(r[0], line=P, take=n, pos=n, start=s, end=e, script=said, words=ws,
                           text=r[0]["text"] if kind == "one" else " ".join(w["w"] for w in ws)))
+        for c in {c for t in r for c in picture_notes.of(PICTURE, t)}:   # this piece's own picture notes: its takes' notes, in its own time
+            z = [(t["start"] - s, picture_notes.of(PICTURE, t).get(c)) for t in r]; bad = [dict(b, kind="face" if b["kind"] == "maybe" else b["kind"], a=round(b["a"] + d, 2), b=round(b["b"] + d, 2)) for d, x in z if x for b in picture_notes.real(x)]
+            pic.setdefault(f"{P}|{n}", {})[c] = dict(id=[src, s, e], dur=round(e - s, 2), bad=bad)
         f = {k: FIX[q][k] for k, q in (("in", f'{key(r[0])}|{src}'), ("out", f'{key(r[-1])}|{src}')) if k in FIX.get(q, {})}
         if f: fix[f"{P}|{n}|{src}"] = f
         if kind == "one" and TAGS.get(key(r[0])): tags[f"{P}|{n}"] = TAGS[key(r[0])]
@@ -105,7 +111,7 @@ none = [num(L) for L in order if L not in shown]
 if none: txt.append("NO USABLE TAKE: line " + ", ".join(none))
 count = {L: sum(t["line"] == L for b in blocks for r in b[3] for t in r) for L in order}; over = [f"line {num(L)} ({n} times)" for L, n in count.items() if n > N]
 if over: txt.append(f"MORE THAN {N} VERSIONS, long one-shots counted: {', '.join(over)}. Take the weakest out, or tell the editor why it stays.")
-for n, o in (("lines.json", lines), ("takes.json", takes), ("take_tags.json", tags), ("cut_fixes.json", fix), ("label_text.json", lab)):
+for n, o in (("lines.json", lines), ("takes.json", takes), ("take_tags.json", tags), ("cut_fixes.json", fix), ("label_text.json", lab), *([("picture_check.json", dict(takes=pic))] if PICTURE else [])):
     json.dump(o, open(os.path.join(D, n), "w"), indent=1)
 open(os.path.join(D, "BEST3_PICKS.txt"), "w").write("\n".join(["Continuous runs come first: one unbroken recording. The first piece in each block is the best.",
                                                                "Take numbers are the ones in the full scrub; the labels on screen say OPTION 1 OF 3 instead.", ""] + txt) + "\n")

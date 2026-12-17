@@ -133,7 +133,7 @@
       for (i = 0; i < steps.length && finished(steps[i]); i++) {}
       big.appendChild(doc.createTextNode(String(doneAll)));
       big.appendChild(el("small", "", "/" + hand));
-      hint.appendChild(el("b", "", "Next: "));
+      hint.appendChild(el("b", "", steps[i].unchecked ? "In Premiere, not checked yet: " : "Next: "));
       hint.appendChild(doc.createTextNode(steps[i].title));
       hint.title = steps[i].n + ". " + steps[i].title;
     }
@@ -218,7 +218,7 @@
       for (var j = 0; j < steps.length; j++) {
         var st = steps[j], stState = s.project ? st.state || "todo" : "todo", row = el("div", "st " + stState);
         row.appendChild(el("span", "badge", stState === "done" ? "✓" : String(st.n)));
-        row.appendChild(el("span", "title", st.title + (stState === "skip" ? " (skipped)" : "")));
+        row.appendChild(el("span", "title", st.title + (stState === "skip" ? " (skipped)" : st.unchecked ? " (in Premiere, not checked yet)" : "")));
         body.appendChild(row);
       }
       list.appendChild(body);

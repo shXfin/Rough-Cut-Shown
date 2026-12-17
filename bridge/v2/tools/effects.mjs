@@ -97,6 +97,52 @@ export function register(def, { z, S }) {
     }
   );
 
+  const Slider = (d) => z.number().optional().describe(d);
+  def(
+    "premiere_lumetri",
+    "Read or set Lumetri Color on one clip or many at once. Without set or reset it reads: every slider that isn't neutral, per clip. Sliders by name, also the ones that share a name in Premiere (saturation is Basic Correction's, creative_saturation is Creative's). Adds Lumetri where it's missing, checks each value really changed, and gives before and after. Choose clips with clips, or with source (part of a file or clip name, e.g. one camera's) and tracks. Curves, color wheels, LUTs and looks can't be read or set by script: use Paste Attributes, or ask the editor.",
+    {
+      ...S.Common,
+      clips: z.array(S.ClipRef).min(1).optional(),
+      source: z.string().min(2).optional().describe('Every video clip whose file or clip name has this in it, e.g. "A001C0"'),
+      tracks: z.array(z.string()).optional().describe('With source: only these tracks. Alone: every clip on them, e.g. ["V1"]'),
+      set: z
+        .object({
+          temperature: Slider("-100 cool to 100 warm"), tint: Slider("-100 green to 100 magenta"), saturation: Slider("100 = unchanged"),
+          exposure: Slider("stops, 0 = unchanged"), contrast: Slider("-100 to 100"), highlights: Slider("-100 to 100"), shadows: Slider("-100 to 100"),
+          whites: Slider("-100 to 100"), blacks: Slider("-100 to 100"),
+          look_intensity: Slider("100 = unchanged"), faded_film: Slider("0 to 100"), sharpen: Slider("-100 to 100"), vibrance: Slider("-100 to 100"),
+          creative_saturation: Slider("100 = unchanged"), tint_balance: Slider("-100 to 100"),
+          vignette_amount: Slider("-3 dark to 3 light"), vignette_midpoint: Slider("50 = unchanged"), vignette_roundness: Slider("-100 to 100"), vignette_feather: Slider("50 = unchanged")
+        })
+        .strict()
+        .optional(),
+      reset: z.boolean().optional().describe("Put every slider not in set back to neutral (curves, wheels and LUTs stay)"),
+      add_if_missing: z.boolean().optional().describe("Default true"),
+      snapshot: S.Safety.snapshot,
+      expect_layout: S.Safety.expect_layout
+    },
+    async (a) => {
+      if (!a.clips && !a.source && !a.tracks) throw new Error("Which clips? Give clips, source or tracks.");
+      const { info, clock } = await seqClock(a.sequence_id);
+      const writes = !!a.reset || (a.set && Object.keys(a.set).length > 0);
+      const args = { sequence_id: info.id, clips: a.clips ? a.clips.map((c) => clipRef(clock, c)) : null, source: a.source || null, tracks: a.tracks || null };
+      const tidy = (r) => {
+        for (const x of r.clips || r.results || []) if (typeof x.start === "number") x.start = clock.tc(x.start);
+        return r;
+      };
+      if (!writes) return tidy(await P.call("v2_lumetri", args));
+      const expect = await expectFor(info, clock, a.expect_layout, null);
+      Object.assign(args, { set: a.set || null, reset: !!a.reset, add_if_missing: a.add_if_missing, snapshot: a.snapshot, expect });
+      return withActivity(`grading in "${info.name}"`, async () => {
+        const r = tidy(await P.call("v2_lumetri", args, { timeoutMs: 180000, label: "Lumetri" }));
+        const note = snapshotNote(r);
+        if (note) r.snapshot = note;
+        return r;
+      });
+    }
+  );
+
   def(
     "premiere_copy_effects",
     "Copy effects from one clip to others like Paste Attributes, including keyframes (placed at the same offset from each clip's start, speed-aware) and non-numeric values where Premiere accepts them. Returns, per clip, what was copied and every parameter it could NOT copy (e.g. Lumetri curves/LUT data Premiere won't take from a script); for those, use Edit > Paste Attributes. Motion/Opacity are copied too unless include_motion_opacity is false. Copied effects keep the source's order and go above the target's own effects (Premiere adds new effects at the top of the stack).",

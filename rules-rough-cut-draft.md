@@ -578,6 +578,29 @@ Vision
   Never stack extra boxes under the label or let anything touch the picture.
 - Order the scrub by the script the team names as the source of truth, clip to clip: no gaps between lines or sections (2026-12-15).
 
+## Blur and shake: found before the scrub, not after the rough cut (2026-12-16)
+A rough cut went out with a swinging, a soft and a tilting camera in it, because nothing looked at the picture. The editor:
+the scrub should see the shaky camera itself, not the final rough cut. Tool: `tools/picture_check.py`.
+- **Every usable take, every camera, before picking.** A camera that is bad in one take is often bad in most of them: on the
+  shoot this was measured on, the locked A camera was clean in nearly every take and the handheld B in few of them.
+- **Measure the camera at the edges of the frame.** In a close-up the middle is the person, and their movement reads as shake.
+- **Shake and a swing are different things.** Take the smooth move out of the camera's path first; what is left is shake. Limits:
+  4 px of jitter (a second, at 1920 wide) and 15 px a frame for a swing. Planted shake of 2, 4 and 8 px read as 1.9, 3.8 and 7.5.
+- **Focus: whole picture under 0.50 is soft, under 0.30 blurred. The face alone under 0.32 is out of focus,** even when the wall
+  behind it is sharp. Measured on the camera original; a proxy only says where to look (95% of the soft moments, in 7% of the frames).
+- **"Soft" also means softer than this camera usually is.** A close-up that was slightly out of focus passed every fixed limit and
+  the editor still sent it back. Compare a face with the same camera's other takes at the same size, camera noise taken out (noise
+  reads as fine detail). Two readings in a row under 80% of normal is a maybe; it only counts when Astra, shown that face next to
+  the camera's sharpest one, says it is out of focus. Alone it would be wrong too often: people's faces differ.
+- **Astra can't play video, so show it what a still can show.** On 24 moments with a known answer, it called 13 of 13 bad ones a
+  mistake from a watch card (8 frames, full-size crops of the softest and the sharpest moment, and a motion picture where shake
+  is a wavy stripe) and only 7 of 13 from small frame sheets, where it called the soft office shot "clear". No false alarm for
+  blur or shake on the 11 good ones, either way. It once saw a person walking in and not the shake, so the numbers decide and Astra explains.
+- **"Crew in the picture" from Astra is a question.** An actor in plain clothes looks like crew to it.
+- **A swing can be right, but somebody looks at it.** The camera following someone to the desk stays: say so with `--seen` and the
+  reason. Astra alone can't settle it in a rough cut: it was sure a quick tilt was on purpose, and the editor had sent that one back.
+  Blur is never right.
+
 ## When to cut to cam B (2026-11-09, measured + researched)
 - Measured: one editor rough cut (3:54) uses cam B ZERO times; every shot is A (the hook's VFX shot is A cam plus
   VFX). Another launched cut: 2 B shots in the whole video. So: A is the default,
