@@ -20,7 +20,7 @@ Claude ──(MCP, on your Mac)──> server.mjs ──(http://127.0.0.1, secre
 - **Everything stays on your Mac.** The bridge itself needs no internet. Claude does: it is the one deciding which tools to call.
 - **ffmpeg** (optional, `brew install ffmpeg`) cuts stills and WAVs out of renders and draws title cards.
 
-Version 2 adds 32 tools. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
+Version 2 adds 34 tools. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
 
 ## Install, upgrade, roll back
 
@@ -73,6 +73,24 @@ Every v2 tool accepts a time in any of these forms:
 **23.976 (non-drop):** timecode counts 24 frames per "second", but each real second is 1.001 s long. So `00:01:00:00` is frame 1440 = **60.06 s**, not 60 s. Seconds that fall between frames snap to the nearest frame. `premiere_timecode` shows any conversion. 29.97/59.94 drop-frame and sequences starting at `01:00:00:00` are handled too.
 
 **Results:** every v2 result gives timecode and seconds side by side.
+
+## Quiet mode
+
+The agent works in one sequence while the editor works in another. It is off until the editor says yes, and the agent asks every time: one yes covers one sequence and one task. `premiere_quiet` refuses to start without the editor's answer.
+
+```json
+{ "action": "start", "sequence_id": "Rough cut v03", "task": "swap three takes", "editor_said": "yes go ahead" }
+```
+
+While it's on, for every Claude session on that Mac:
+- **One sequence.** Edits go only to the sequence the editor named. Any other sequence is refused, with what to ask. Reading is always fine.
+- **Free moments.** Every script waits until Premiere isn't playing and nobody touched the keyboard or mouse in it for 2.5 seconds (8 seconds for an edit that needs its sequence in front or a save). After half of the longest wait, half that pause is enough. Work in another app is no reason to wait. The result says how long it waited and the longest time Premiere was held.
+- **The editor's sequence stays in front.** Cuts, moves, speed, effects and transitions need their sequence in front. The script flips to it, does the edit and flips back before it ends, so no click or key lands in the wrong timeline. The same happens for anything else that opens a sequence, such as an XML import.
+- **Not done at all:** opening sequences or projects, closing and reopening the project, relinking media that other sequences use, and scripts that use `activeSequence`. Renders and frame grabs need the editor's OK (`renders: true`).
+- **Stop** in the panel ends it before the next step. The agent has to ask again before it goes on.
+- It ends with `premiere_quiet` `stop`, or by itself after 6 hours.
+
+What it can't change: Undo is shared by the whole project, so Cmd+Z right after a change by the agent takes that change back first. A long edit still holds Premiere while it runs. Big jobs, such as a whole rough cut, are best built as XML outside Premiere and imported once.
 
 ## Safety
 
@@ -405,7 +423,20 @@ Lists the captions already on a sequence's caption tracks (C1, C2...): number, t
 { "project": "~/Project/edit.prproj", "sequence_id": "Main cut", "contains": "soso" }
 ```
 
+#### premiere_captions_to_graphics
+Copies a caption track into text graphics on a video track, live, so the captions can be changed later without closing the project. Words, times, font, size, outline and word colours come from the saved project file. After that `premiere_edit_graphics` changes them live.
+- **Try one first:** where a caption sits on screen isn't read from the file. `try_one: true` places only the first one; the editor compares it with the real caption, then the rest is placed with the right `position` and `size_scale`.
+- **Track:** an empty video track above everything, or a new one. `to_track` picks one.
+- **The caption track stays as it was.** No script can hide or remove it, so the editor hides it with its eye icon. It is still there for an SRT export.
+- **By hand:** Premiere has its own command for selected captions, Graphics and Titles > Upgrade Caption to Graphic.
+- If a later caption can't be placed, the ones placed before it are taken off again.
+```json
+{ "sequence_id": "Main cut", "track": "C1", "try_one": true }
+```
+
 #### premiere_edit_captions
+To change captions without closing the project, turn them into text graphics first (`premiere_captions_to_graphics`).
+
 Changes existing captions: words, text colour (the whole caption or single words), font, size and outline. Timing, position and everything else stay exactly as they were.
 - **Colour:** `fill: "#FDDA3A"` for a whole caption. For single words: `highlight: { "words": ["license"], "fill": "#FDDA3A" }` (whole words, any case; `rest` colours the other words), or spell the caption out as `runs: [{ "text": "our " }, { "text": "character", "fill": "#FDDA3A" }]`. A caption with no stored colour is white.
 - **Font, size, outline:** `font` (the PostScript name, e.g. `Helvetica-Bold`, `LibreBaskerville-Bold`), `size`, `stroke` (outline colour) and `stroke_width`. A font this Mac doesn't have (Adobe Fonts activated in Creative Cloud count) is flagged; Premiere shows a substitute until it's installed.
@@ -428,7 +459,7 @@ Changes existing captions: words, text colour (the whole caption or single words
 | Read or change graphic text (Type tool, Essential Graphics) | `premiere_read_graphics` reads the saved project file; `premiere_edit_graphics` and `premiere_add_text_graphics` place one-off templates with the text already in them, live (keyframed ones too) |
 | Style captions while building them | Save a Track Style once in the Properties panel and apply it to each new caption track; afterwards `premiere_edit_captions` changes font, size, outline and colours on the saved project |
 | Delete a caption track | Delete or hide the old one by hand after making a new version |
-| Read or change caption words | `premiere_read_captions` / `premiere_edit_captions` work on the saved project file |
+| Read or change caption words | `premiere_captions_to_graphics` once, then `premiere_edit_graphics` changes them live; `premiere_read_captions` / `premiere_edit_captions` work on the saved project file (closes and reopens the project) |
 | Copy Lumetri curves / LUT data | Edit > Paste Attributes (the copy report lists what was skipped) |
 | Set the work area | The bridge uses the sequence In/Out instead and restores them |
 | Undo reliably | Snapshots (see Safety) |
@@ -477,12 +508,13 @@ It also has gaps:
 ## Testing
 
 ```bash
-node --test test/unit.test.mjs test/jsx-mock.test.mjs test/graphic-text.test.mjs
+node --test test/*.test.mjs
 ```
 
 No Premiere needed.
 - **unit.test.mjs:** timecode, transcripts, caption cues and bleep ranges.
 - **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept), the keyframe fades (key times and levels), speed changes (graphics and still pictures refused with nothing changed, normal clips as before, no unused snapshot left by a failed call), placing text graphics (one template for all, or each its own), live graphic edits (the copy takes the old clip's exact place, name and on/off state; keyframes kept, a transition at an edge added back, a locked track locked again; refusals for a speed of its own, a transition a script can't add, or a moved clip; a copy that doesn't match, or whose keyframes would land elsewhere, taken back with Undo), and that saving and closing for an edit reach only the project being edited.
+- **quiet.test.mjs:** quiet mode: off changes nothing; on, only the named sequence, waiting while the editor works or plays, the flip to the agent's sequence and back inside one script (also when it fails), Stop in the panel, and never starting without the editor's answer. Also the look of captions turned into graphics.
 - **graphic-text.test.mjs:** reading and editing text graphics on a made-up project: words, line breaks, colours, outline, position, shared records, find/replace, refusals, new graphics from a template, and the checks that catch a lost or moved graphic. Also the one-off templates on a made-up `.mogrt`: words, coloured words, position, length and frame size built in, text control left out, templates whose text is in Premiere's older form, and the zip writer. And the whole-graphic copies for live edits: every layer, value and binary value copied with the edit in it, the template link kept, nothing left pointing at a missing object, keyframes copied and the copy starting at the same point of its media, and shared graphics refused; `highlight` leaving other words' colours alone.
 
 ```bash

@@ -413,6 +413,15 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             if (!same && (!V.proj || sameProject(V.proj, app.project))) { try { same = q.name === seq.name && project().activeSequence && String(project().activeSequence.sequenceID) === String(seq.sequenceID); } catch (e2) {} }
             if (same) { return q; }
         }
+        // Quiet mode (v2/lib/quiet.mjs): the agent's own sequence may come to the front for this one script; the wrapper
+        // around the script puts the editor's project and sequence back when it ends, so nothing of theirs lands in between.
+        var Q = B.quiet;
+        if (Q && Q.front && inList(Q.seqs, String(seq.sequenceID))) {
+            if (V.proj && !sameProject(V.proj, app.project)) { frontProject(V.proj.path); }
+            project().openSequence(String(seq.sequenceID));
+            q = qe.project.getActiveSequence();
+            try { if (q && String(q.guid) === String(seq.sequenceID)) { return q; } } catch (e3) {}
+        }
         fail("This edit needs '" + seq.name + "' to be the active sequence in the Timeline" + (V.proj && !sameProject(V.proj, app.project) ? ", in " + V.proj.name + " brought to the front" : "") + ". Open it (premiere_open_sequence) and try again.");
     }
 
@@ -1156,6 +1165,23 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
     F.v2_clone = function (a) {
         var seq = getSeq(a.sequence_id);
         return copyInfo(cloneSeq(seq, a.name || (seq.name + " copy"), a.bin || null));
+    };
+
+    // Add one empty video track on top of a sequence (QE works on the active sequence only: it comes to the front for
+    // this and the one that was there goes back).
+    F.v2_add_video_track = function (a) {
+        var seq = getSeq(a.sequence_id), n = seq.videoTracks.numTracks, active = project().activeSequence ? String(project().activeSequence.sequenceID) : null;
+        try {
+            if (active !== String(seq.sequenceID)) { project().openSequence(String(seq.sequenceID)); }
+            qeSeqFor(seq).addTracks(1, n, 0);
+        } catch (e) {
+            fail("Couldn't add a video track to '" + seq.name + "' (" + e.message + ").");
+        } finally {
+            if (active && active !== String(seq.sequenceID)) { try { project().openSequence(active); } catch (e2) {} }
+        }
+        if (seq.videoTracks.numTracks !== n + 1) { fail("Couldn't add a video track to '" + seq.name + "'."); }
+        did("added " + label("video", n));
+        return { track: label("video", n) };
     };
 
     // Add one empty audio track at the end of a sequence (opens it: QE works on the active sequence only).

@@ -68,6 +68,9 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 - Sequences go in only through `ppro_swap.py`. Never change the sequence the editor is cutting without saying so first.
   Ask before any render, export, panel reload or Premiere restart. While Premiere exports, nothing else runs.
 
+**The editor wants to keep working meanwhile?** Ask first, every time, then use quiet mode (`premiere_quiet`,
+bridge/README.md): you work in the one sequence they named, in free moments, and theirs stays in front.
+
 ## One continuous shot first
 
 **The editor always prefers one continuous shot over anything else, as long as the lines are correct.** Several lines in

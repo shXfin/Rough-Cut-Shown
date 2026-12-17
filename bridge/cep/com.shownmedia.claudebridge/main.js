@@ -9,7 +9,7 @@
 function bootBridgePanel() {
   "use strict";
 
-  var BRIDGE_VERSION = "2.2.1";
+  var BRIDGE_VERSION = "2.3.0";
   var PORTS = { PPRO: 47811, AEFT: 47812 };
   var MAX_BODY = 8 * 1024 * 1024;
 
@@ -45,6 +45,7 @@ function bootBridgePanel() {
   function $(id) { return doc ? doc.getElementById(id) : null; }
   var STEPS_POINTER = path.join(os.homedir(), ".shown", "agent_steps.json");   // written by tools/steps.py
   var CONFIG_FILE = path.join(BRIDGE_HOME, "config.json");
+  var QUIET_FILE = path.join(BRIDGE_HOME, "quiet.json");   // quiet mode, written by v2/lib/quiet.mjs
 
   var lastStatus = { state: "", text: "", detail: "" };
   function setStatus(state, text, detail) {
@@ -147,6 +148,19 @@ function bootBridgePanel() {
     catch (e4) { log("cancel failed: " + e4.message, true); }
   }
 
+  // Quiet mode: the agent works in one sequence while the editor works in another. Stop ends it: the server refuses every
+  // further edit until the agent has asked the editor again.
+  function readQuiet() {
+    var q = readJSON(QUIET_FILE), jobs = [], i;
+    for (i = 0; q && q.jobs && i < q.jobs.length; i++) if (Date.now() - Date.parse(q.jobs[i].since) < 6 * 3600e3) jobs.push(q.jobs[i]);
+    return jobs;
+  }
+  function stopQuiet() {
+    var names = readQuiet().map(function (j) { return j.name; });
+    try { fs.writeFileSync(QUIET_FILE, JSON.stringify({ jobs: [], stopped: { at: new Date().toISOString(), names: names } })); log("You stopped the quiet work"); }
+    catch (e) { log("stop failed: " + e.message, true); }
+  }
+
   // Never throws: it runs inside the /eval handler (through log), so a bad file must not stop a reply to Claude.
   function redraw() {
     if (!doc || !window.PanelUI) return;
@@ -157,8 +171,8 @@ function bootBridgePanel() {
         if (Object.prototype.toString.call(acts[i].jobs) === "[object Array]") jobs = jobs.concat(acts[i].jobs);
       }
       var st = readSteps();
-      window.PanelUI.render({ status: lastStatus, version: BRIDGE_VERSION, project: st.project, list: st.list, editing: editing, jobs: jobs, events: events },
-                            { cancel: cancelJob, redraw: redraw });
+      window.PanelUI.render({ status: lastStatus, version: BRIDGE_VERSION, project: st.project, list: st.list, editing: editing, jobs: jobs, events: events, quiet: readQuiet() },
+                            { cancel: cancelJob, redraw: redraw, stopQuiet: stopQuiet });
     } catch (e) { console.error("panel draw failed: " + e.message); }
   }
 

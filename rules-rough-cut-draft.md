@@ -253,6 +253,22 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - Each line keeps 0.4 s after its last word, so a falling last word ("...more info") finishes. (Since 2026-12-15 the
   out point is set at the quiet after the voice instead: see "Cut points from the sound".)
 
+### Working while the editor works (quiet mode, 2026-12-17)
+- Ask first, every time, in plain words: which sequence, what you'll do, and that they can keep working in another one.
+  Start `premiere_quiet` only with their yes. One yes is one sequence and one task.
+- Build what you can outside Premiere (XML, text, sound files) and bring it in once. One short pause beats a hundred.
+- Warn them once: Undo is shared, so Cmd+Z right after a change of yours takes yours back first.
+- When it's done: `premiere_quiet` stop, then say what changed and where.
+
+### Captions that may change later (2026-12-17)
+- A caption on a caption track can only be changed by closing and reopening the project. A text graphic changes live.
+- Expect changes? Run `premiere_captions_to_graphics` once (try one first) and edit the graphics from then on.
+
+### Short clips in a demo or montage (2026-12-17)
+- Never cut the sound by time. Each clip starts and ends in the quiet around a whole sentence, with a soft fade.
+- If the sentence is longer than the shot, make the shot longer. Keep picture and voice on the same source time.
+- Transcribe the finished sound once: every sentence must read as whole.
+
 ## Take Finder (visual swap, 2026-11-04)
 - `take_finder.py work_dir 4310` (run in a Terminal, not the preview runner: it needs the T7). Opens a page with one
   row per script line: the rough cut's pick first (green), then every other take as A/B thumbnails with take number,

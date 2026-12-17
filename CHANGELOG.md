@@ -5,6 +5,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 ## 2026-12-17
 
 ### Added
+- Bridge: quiet mode (the editor: "take one sequence and work on it quietly, I want to work on a different timeline", and "always ask me first"). `premiere_quiet` starts only with the editor's own yes, for one sequence and one task. Then edits go only there, every step waits for a moment when the editor isn't playing or working in Premiere, and an edit that needs its sequence in front flips to it and back inside one script. Opening sequences, reopening the project and relinking shared media are refused; renders need an OK. Stop in the panel ends it. Off, nothing changes. Tested with a stand-in for Premiere, not yet in live Premiere
+- Bridge: `premiere_captions_to_graphics` copies a caption track into text graphics, live, with the same words, times, font, size, outline and colours, so later changes no longer close and reopen the project. 408 captions from a test project were built with no difference from the originals; placing them in live Premiere is not tested yet
 - A blur and shake check, before anything is picked (the editor: the scrub should see the shaky camera itself, not the final rough cut). New `tools/picture_check.py` looks at every usable take on every synced camera: out of focus, a soft face in front of a sharp wall, a face softer than that camera usually gives, shaking, fast swings. About 4 seconds a take. It searches on the proxies and opens the camera's big files only where something looks wrong, and skips flubs and rehearsals. A run that is stopped halfway carries on where it was. Measured on a past shoot and on the shots its editor sent back
 - Astra can look at blur and shake now. It can't play video, so each doubtful moment becomes one picture, a watch card: 8 frames, full-size crops of the softest and the sharpest moment, and a motion picture where a steady camera is a straight stripe and a shaky one is wavy. In a blind test it called all 13 bad moments a mistake and raised no false blur or shake alarm on 11 good ones; with small frame sheets it found 7 of 13. It only gets the cards its answer can change, and it can't clear plain blur or hard shake. Without Codex the measurements work alone
 - `picture_check.py --sequence <project.prproj> "<rough cut>"`: the same for every shot you can see in a rough cut, cutaways too, read from the saved project. Astra also looks through the whole cut for crew, bad framing and jumps, and text that misses a cut by a few frames is listed. Each bad shot is changed or accepted with a reason (`--seen`), and a camera swing always needs a look: Astra was once sure about a tilt the editor had sent back
@@ -13,8 +15,10 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 ### Changed
 - What the blur and shake check finds is used everywhere, and nothing changes in a project where it hasn't run: orange words on that camera's scrub label (SHAKY 0:04), the take tag's comment, a lower rank for takes with no clean camera (`pick.py`, `best3.py`), and the rough cut takes the clean camera. On a past shoot the agent's own first rough cut went from 3 bad shots in 26 to none
 - `tools/handover_check.py`: a scrub says when takes weren't checked and lists takes with no clean camera. A rough cut fails until `picture_check.py --sequence` passed for exactly the pictures it shows
+- Premiere Bridge panel 2.3.0: shows where the agent works quietly, with a Stop button
 - Premiere Bridge panel 2.2.1: a scrub or rough cut in Premiere that hasn't passed its hand-over check reads "not checked yet" instead of done
 - `tools/check_setup.sh` also checks for OpenCV
+- Rules: short clips in a demo or montage end on a whole sentence, never in the middle of a word
 
 ## 2026-12-16
 

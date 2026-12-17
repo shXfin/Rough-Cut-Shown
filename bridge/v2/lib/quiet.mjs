@@ -1,0 +1,186 @@
+// Quiet mode: the agent works in one sequence while the editor works in another (the editor: "take one sequence and
+// work on it quietly, I want to work on a different timeline"). OFF unless the editor said yes to this very task:
+// premiere_quiet start needs their answer, and one yes covers one task.
+//
+// While it's on, for every session on this Mac:
+//  - edits only go to the sequences the editor named; anything else is refused with what to ask;
+//  - every script waits until the editor isn't playing, typing or dragging in Premiere;
+//  - a script that has to bring its sequence to the front does it, works and puts the editor's own back in one go, so
+//    no click or key of theirs can land in between;
+//  - nothing opens projects or sequences, closes or reopens the project, or renders without the editor's OK.
+// server.mjs sends every Premiere script through before(); tool() checks each tool call. With quiet mode off, both
+// hand everything through unchanged.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { BRIDGE_HOME } from "./files.mjs";
+
+export const QUIET_FILE = path.join(BRIDGE_HOME, "quiet.json");
+export const HOURS = 6;             // a forgotten quiet mode ends by itself
+export const IDLE = { edit: 2.5, front: 8 };   // seconds without a key or mouse touch, when Premiere is the app in front
+const WAIT = { first: 90, later: 15, job: 600 };   // longest wait, seconds; after half of it a pause half as long will do
+const AWAY = 120;
+
+const READS = new Set(["adobe_status", "premiere_get_project", "premiere_get_sequence", "premiere_read_timeline", "premiere_read_captions", "premiere_read_graphics",
+  "premiere_find_words", "premiere_list_effects", "premiere_job_status", "premiere_job_cancel", "premiere_timecode", "premiere_versioned_path", "premiere_quiet"]);
+const NEW = new Set(["premiere_import", "premiere_build_sequence", "premiere_save"]);   // add to the project, touch no sequence
+const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_render_frames", "premiere_render_source", "premiere_bleep"]);
+const SCREEN = new Set(["premiere_open_sequence", "premiere_open_project"]);
+// May have to bring the sequence to the front (or freeze Premiere a little longer): these wait for a longer pause.
+const FRONT = new Set(["premiere_save", "premiere_import", "premiere_build_sequence", "premiere_lumetri", "premiere_set_effect_param", "premiere_copy_effects", "premiere_transition",
+  "premiere_audio_fade", "premiere_place_clip", "premiere_ripple_delete", "premiere_ripple_delete_ranges", "premiere_insert_gap", "premiere_move_range", "premiere_set_speed",
+  "premiere_edit_graphics", "premiere_add_text_graphics", "premiere_captions_to_graphics", "premiere_captions_from_transcripts", "premiere_bleep", "premiere_render_source", "premiere_title_card"]);
+
+export const ASK = 'Ask the editor first, every time, in plain words: which sequence, what you\'ll do, and that they can keep working in another one. Wait for their yes.';
+
+const ctx = new AsyncLocalStorage();
+let deps = { request: null, BridgeError: Error, signals: null, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+let lastClear = 0;
+export function init(d) { deps = { ...deps, ...d }; lastClear = 0; }
+const stop = (msg) => new deps.BridgeError(msg);
+
+// ------------------------------------------------------------------ state
+
+/** { jobs: [{ sequence_id, name, project, task, said, renders?, since }], stopped: { at, names } | null }, or null when off. */
+export function state(file = QUIET_FILE, now = Date.now()) {
+  let d;
+  try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
+  const fresh = (t) => Number.isFinite(Date.parse(t)) && now - Date.parse(t) < HOURS * 3600e3;
+  const jobs = (Array.isArray(d.jobs) ? d.jobs : []).filter((j) => j && j.sequence_id && fresh(j.since));
+  const stopped = d.stopped && fresh(d.stopped.at) ? d.stopped : null;
+  return jobs.length || stopped ? { jobs, stopped } : null;
+}
+function write(s, file = QUIET_FILE) {
+  if (!s || (!s.jobs.length && !s.stopped)) { fs.rmSync(file, { force: true }); return; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 1));
+  fs.renameSync(tmp, file);
+}
+export function start(job, file = QUIET_FILE) {
+  const s = state(file) || { jobs: [], stopped: null };
+  write({ jobs: [...s.jobs.filter((j) => j.sequence_id !== job.sequence_id), job], stopped: null }, file);
+}
+/** Ends one sequence's quiet work (or all of it) -> the names that ended. */
+export function end(which, file = QUIET_FILE) {
+  const s = state(file);
+  if (!s) return [];
+  const gone = s.jobs.filter((j) => !which || is(j, which));
+  write({ jobs: s.jobs.filter((j) => !gone.includes(j)), stopped: null }, file);
+  return gone.map((j) => j.name);
+}
+const is = (j, v) => String(v) === j.sequence_id || String(v).toLowerCase() === String(j.name).toLowerCase();
+const names = (s) => s.jobs.map((j) => `"${j.name}"`).join(" and ");
+
+// ------------------------------------------------------------------ what a tool may do
+
+/** Checks a tool call against quiet mode. -> the arguments to use (the sequence filled in). Throws when it isn't allowed. */
+export function check(name, args, s) {
+  if (!s || !name.startsWith("premiere_") || READS.has(name)) return args;
+  if (s.stopped && !s.jobs.length) {
+    throw stop(`The editor pressed Stop in the Premiere Bridge panel, so nothing was changed (it stopped ${(s.stopped.names || []).join(", ") || "the quiet work"}). Tell them where you are and ask how to go on. Then premiere_quiet start (with their yes) or premiere_quiet stop (quiet mode off).`);
+  }
+  if (SCREEN.has(name)) throw stop(`Quiet mode is on: the editor is working in Premiere, so ${name} (it changes what's on their screen) wasn't run. You don't need a sequence open to work in it: pass its sequence_id.`);
+  if (name === "premiere_replace_media") throw stop("Quiet mode is on: premiere_replace_media changes a file in every sequence that uses it, so it could change the one the editor is in. Nothing was changed. Ask them, or do it after premiere_quiet stop.");
+  if (args.reopen === true) throw stop("Quiet mode is on: reopen would close the project the editor is working in. Nothing was changed. To change captions without closing anything, use premiere_captions_to_graphics; else wait until they're done.");
+  if (RENDERS.has(name) && args.even_if_busy !== true && !s.jobs.some((j) => j.renders)) throw stop(`Quiet mode is on: ${name} makes Premiere or the Mac slow while the editor works, so it wasn't started. Ask them; when they say go, premiere_quiet start again with renders: true.`);
+  if (name === "premiere_run_jsx" || name === "premiere_job_start") {
+    const src = name === "premiere_run_jsx" ? String(args.script || "") : JSON.stringify(args);
+    if (/\bactiveSequence\b|\bopenSequence\b|\bgetActiveSequence\b/.test(src)) throw stop(`Quiet mode is on: the script uses the sequence in front (activeSequence, openSequence or getActiveSequence), and that's the editor's. Nothing was run. Find ${names(s)} by its sequenceID in app.project.sequences instead.`);
+    return args;
+  }
+  if (NEW.has(name)) return args;
+  const given = args.sequence_id !== undefined && args.sequence_id !== "";
+  if (!given && s.jobs.length > 1) throw stop(`Quiet mode is on for ${names(s)}: pass the sequence_id of the one you mean.`);
+  const j = given ? s.jobs.find((x) => is(x, args.sequence_id)) : s.jobs[0];
+  if (!j) throw stop(`Quiet mode is on for ${names(s)} only; "${args.sequence_id}" may be the one the editor is working in, so nothing was changed. ${ASK} Then premiere_quiet start with that sequence too.`);
+  return { ...args, sequence_id: j.sequence_id, ...(args.project ? {} : { project: j.project }) };
+}
+
+/** Runs a tool's handler with quiet mode's rules; the result says how long it waited and the longest freeze. */
+export async function tool(name, args, handler) {
+  const s = state();
+  if (!s) return handler(args);
+  const a = check(name, args ?? {}, s);
+  const c = { name, edits: !READS.has(name), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };
+  const r = await ctx.run(c, () => handler(a));
+  if (c.calls && r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `quiet: waited ${(c.waited / 1000).toFixed(1)} s for a free moment; Premiere was held at most ${(c.longest / 1000).toFixed(1)} s at a time` }] };
+  return r;
+}
+
+// ------------------------------------------------------------------ is the editor busy right now?
+
+const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 3000 }, (e, out) => resolve(e ? "" : String(out))));
+/** { idle: seconds since the last key or mouse touch, premiere: is Premiere the app in front }, nulls when unknown. */
+export async function macSignals() {
+  if (process.platform !== "darwin") return { idle: null, premiere: null };
+  const [io, asn] = await Promise.all([run("ioreg", ["-r", "-k", "HIDIdleTime", "-d", "1"]), run("lsappinfo", ["front"])]);
+  const m = io.match(/"HIDIdleTime" = (\d+)/);
+  const app = asn.trim() ? await run("lsappinfo", ["info", "-only", "bundleid", asn.trim()]) : "";
+  return { idle: m ? Number(m[1]) / 1e9 : null, premiere: app ? /com\.adobe\.premierepro/i.test(app) : null };
+}
+/** Why it isn't a good moment (null = it is). still: the playhead didn't move; here: the agent's own sequence is in front. */
+export function notNow(sig, need, { still = true, here = false } = {}) {
+  const inPremiere = sig.premiere !== false, idle = sig.idle === null ? Infinity : sig.idle;
+  if (inPremiere && idle < need) return "they're working in Premiere";
+  if (!still) return "Premiere is playing";
+  if (here && inPremiere && idle < AWAY) return "they have that sequence open in front";
+  return null;
+}
+
+const PROBE = '(function(){var p=app.project,s=p?p.activeSequence:null;return (s?String(s.sequenceID):"")+"|"+(s?String(s.getPlayerPosition().ticks):"");})()';
+async function probe() {
+  const d = await deps.request("ppro", "POST", "/eval", { script: PROBE, timeoutMs: 20000, label: "waited for a free moment", quiet: false }, 20000);
+  const [seq, at] = String(d.raw).split("|");
+  return { seq, at };
+}
+
+/** Waits for a moment the editor won't notice. Throws when none comes before the first script of a tool ran. */
+async function moment(c) {
+  const t0 = deps.now(), full = c.front ? IDLE.front : IDLE.edit, signals = deps.signals || macSignals;
+  const limit = (c.job ? WAIT.job : c.calls ? WAIT.later : WAIT.first) * 1000;
+  for (let why; ;) {
+    const need = deps.now() - t0 > limit / 2 ? full / 2 : full;
+    why = notNow(await signals(), need);
+    if (!why && deps.now() - lastClear > 1500) {
+      const p = await probe();
+      await deps.sleep(250);
+      const q = await probe();
+      why = notNow(await signals(), need, { still: p.at === q.at && p.seq === q.seq, here: c.edits && c.seqs.includes(q.seq) });
+    }
+    if (!why) { lastClear = deps.now(); break; }
+    if (deps.now() - t0 > limit) {
+      if (c.calls && !c.job) break;   // halfway through a tool: finish it rather than leave the sequence half done
+      throw stop(`Nothing was ${c.calls ? "changed by this step" : "changed"}: ${why}, and no free moment came in ${Math.round(limit / 1000)} s. ${why.includes("in front") ? "Ask them which sequence they want to work in." : "Try again in a minute or two; don't ask them to stop."}`);
+    }
+    await deps.sleep(500);
+  }
+  c.waited += deps.now() - t0;
+}
+
+/** The script wrapped so the editor's project and sequence are back in front when it ends, whatever it did. */
+export function wrapScript(script, seqs, front) {
+  return `(function(){var B=__claudeBridge,P=app.project,f=null,pp=null,r;` +
+    `try{pp=P?String(P.path):null;f=P&&P.activeSequence?String(P.activeSequence.sequenceID):null;}catch(e){}` +
+    `B.quiet={seqs:${JSON.stringify(seqs)},front:${front ? "true" : "false"}};` +
+    `try{r=eval(${JSON.stringify(script).replace(/[\u2028\u2029]/g, (c) => (c === "\u2028" ? "\\u2028" : "\\u2029"))});}finally{B.quiet=null;` +
+    `try{if(pp&&app.project&&String(app.project.path)!==pp){app.openDocument(pp,true,true,true);}}catch(e1){}` +
+    `try{if(f&&(!app.project.activeSequence||String(app.project.activeSequence.sequenceID)!==f)){app.project.openSequence(f);}}catch(e2){}}` +
+    `return r;})()`;
+}
+
+const STOPPED = "The editor pressed Stop in the Premiere Bridge panel, so this step wasn't run. Tell them where you are and ask how to go on; then premiere_quiet start (with their yes) or premiere_quiet stop (quiet mode off).";
+
+/** Called by server.mjs for every script on its way to Premiere -> { body, done(ms) }, or null when quiet mode is off. */
+export async function before(body) {
+  if (body.quiet === false) return null;
+  let c = ctx.getStore();
+  const s = state(), on = !!(s && s.jobs.length);
+  if (!on && s && s.stopped && (!c || (c.seqs && c.job))) throw stop(STOPPED);
+  if (!on && !(c && c.seqs && c.calls)) return null;   // off; a tool that was halfway when it ended still puts the editor's sequence back
+  if (!c) c = { name: "script", edits: true, front: true, job: false, seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };   // a repo tool from the command line
+  await moment(c);
+  c.calls++;
+  return { body: { ...body, script: wrapScript(body.script, c.seqs, c.front) }, done: (ms) => { c.longest = Math.max(c.longest, ms); } };
+}

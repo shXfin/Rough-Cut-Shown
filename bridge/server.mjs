@@ -36571,7 +36571,19 @@ function notReachable(host) {
     `${h.label} isn't reachable. Make sure ${h.label} is open and the Premiere Bridge panel is running (Window \u2192 Extensions \u2192 Premiere Bridge). If the panel isn't listed, re-run install.sh and restart ${h.label}.`
   );
 }
+// Quiet mode (v2/lib/quiet.mjs): while the editor works in Premiere, every script waits for a free moment and puts their
+// sequence back in front. Off: nothing changes here.
 async function request(host, method, route, body, timeoutMs = 6e4) {
+  const q = host === "ppro" && route === "/eval" && body && V2 && V2.quiet ? await V2.quiet.before(body) : null;
+  if (!q) return send(host, method, route, body, timeoutMs);
+  const t0 = Date.now();
+  try {
+    return await send(host, method, route, q.body, timeoutMs);
+  } finally {
+    q.done(Date.now() - t0);
+  }
+}
+async function send(host, method, route, body, timeoutMs = 6e4) {
   const h = HOSTS[host];
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs + 5e3);
@@ -36759,15 +36771,16 @@ function bridgeInstructions() {
   }
   return [
     "Claude Adobe bridge: runs scripts inside Premiere Pro and After Effects. The app must be open with the Premiere Bridge panel running (Window > Extensions > Premiere Bridge). Call adobe_status first.",
-    "In Premiere, target the project by its .prproj path and each sequence by its ID, never the project or sequence that happens to be in front: the editor may switch projects while you work, and never has to open a sequence for you. Never change a sequence the editor is working in without saying so first, and ask before any render, export, panel reload or Premiere restart.",
+    "In Premiere, target the project by its .prproj path and each sequence by its ID, never the project or sequence that happens to be in front: the editor may switch projects while you work, and never has to open a sequence for you. Never change a sequence the editor is working in without saying so first, and ask before any render, export, panel reload or Premiere restart. To work while the editor works in another sequence, use quiet mode (premiere_quiet): ask the editor first, every time, and start it only with their yes.",
     "Shown rough-cut work (a launch shoot into a Premiere scrub and rough cut): the tools, rules and step-by-step runbook are in the rough-cut repo" + (repo ? ` at ${repo}` : "") + " (GitHub: shXfin/Rough-Cut-Shown). Run git pull --ff-only there, then follow RUNBOOK.md and rules-rough-cut-draft.md. New person or new Mac: RUNBOOK.md step 0. A project someone already started: read its STATUS.md first."
   ].join("\n\n");
 }
 function buildServer() {
   const server = new McpServer({ name: "adobe-bridge", version: VERSION }, { instructions: bridgeInstructions() });
   const tool = (name, description, inputSchema, handler) => {
-    HANDLERS.set(name, safe(handler));
-    return server.registerTool(name, { description, inputSchema }, safe(handler));
+    const run = safe(V2 && V2.quiet ? (args) => V2.quiet.tool(name, args, handler) : handler);
+    HANDLERS.set(name, run);
+    return server.registerTool(name, { description, inputSchema }, run);
   };
   tool("adobe_status", "Check whether Premiere Pro and After Effects are connected, plus their versions and open projects. Call this first.", {}, async () => {
     const out = {};

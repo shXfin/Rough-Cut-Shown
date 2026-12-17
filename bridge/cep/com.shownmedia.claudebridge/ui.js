@@ -10,7 +10,8 @@
  *   list:    null | { groups: [...], steps: [{ n, group, title }], handover_step },   // the steps, for a new user too
  *   editing: [label, ...],                       // "Claude is editing ..." (from the bridge's activity files)
  *   jobs:    [{ id, label, progress: { done, total, message } }],
- *   events:  [{ t, text, count, err, detail }]   // bridge calls, newest last
+ *   events:  [{ t, text, count, err, detail }],  // bridge calls, newest last
+ *   quiet:   [{ name, task }]                    // quiet mode: the sequences the agent may work in
  * }
  */
 (function () {
@@ -143,6 +144,21 @@
     var box = $("now"), list = $("nowlist");
     clear(list);
     var any = false, i;
+    for (i = 0; i < (s.quiet || []).length; i++) {
+      var q = el("div", "nowitem"), qt = el("div", "row between"), qw = el("span", "what", "Quiet, only in: " + s.quiet[i].name);
+      qw.title = s.quiet[i].task || "";
+      qt.appendChild(qw);
+      if (!i) {
+        var halt = el("button", "link", "Stop");
+        halt.title = "The agent stops before its next step and asks you";
+        halt.addEventListener("click", function (ev) { ev.target.textContent = "Stopped"; if (handlers && handlers.stopQuiet) handlers.stopQuiet(); });
+        qt.appendChild(halt);
+      }
+      q.appendChild(qt);
+      if (s.quiet[i].task) { var qm = el("div", "meta", s.quiet[i].task); qm.style.whiteSpace = "normal"; q.appendChild(qm); }
+      list.appendChild(q);
+      any = true;
+    }
     for (i = 0; i < (s.editing || []).length; i++) {
       var ed = el("div", "editing");
       ed.appendChild(el("span", "", "Editing: "));

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as P from "./lib/premiere.mjs";
+import * as quiet from "./lib/quiet.mjs";
 import { schemas } from "./lib/common.mjs";
 import { findTool, BRIDGE_HOME } from "./lib/files.mjs";
 import { waitForJobs as wait } from "./lib/jobs.mjs";
@@ -16,6 +17,10 @@ import * as captions from "./tools/captions.mjs";
 import * as audio from "./tools/audio.mjs";
 import * as captionText from "./tools/caption-text.mjs";
 import * as graphicText from "./tools/graphic-text.mjs";
+import * as captionGraphics from "./tools/caption-graphics.mjs";
+import * as quietTool from "./tools/quiet.mjs";
+
+export { quiet };   // server.mjs sends every Premiere script and tool call through it
 
 export const V2_VERSION = "2.0.0";
 let ctxRef = null;
@@ -51,10 +56,11 @@ function wrap(ctx, handler) {
 export function register(ctx) {
   ctxRef = ctx;
   P.init(ctx);
+  quiet.init({ request: ctx.request, BridgeError: ctx.BridgeError });
   const S = schemas(ctx.z);
   const def = (name, description, shape, handler) => ctx.tool(name, description, shape, wrap(ctx, handler));
   const c = { ...ctx, S };
-  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions, captionText, graphicText]) mod.register(def, c);
+  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions, captionText, graphicText, captionGraphics, quietTool]) mod.register(def, c);
 }
 
 /** Extra fields for adobe_status. */
