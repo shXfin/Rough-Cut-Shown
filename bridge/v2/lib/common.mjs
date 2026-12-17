@@ -2,6 +2,7 @@
 import * as P from "./premiere.mjs";
 import { makeClock, TPS } from "./timecode.mjs";
 import { makeToken, parseToken, remembered_ } from "./layout.mjs";
+import { state as quietState } from "./quiet.mjs";
 
 export function schemas(z) {
   const Time = z
@@ -131,4 +132,44 @@ export function snapshotNote(r) {
 export function durationTicks(clock, v, what) {
   const t = typeof v === "string" && /[:;]/.test(v) ? clock.tcToFrames(v) * clock.frameTicks : clock.parse(v, what);
   return clock.snap(t);
+}
+
+/** How long one script may hold Premiere before it stops and the next one carries on: short while the editor works beside the agent. */
+export const holdMs = () => { const q = quietState(); return q && q.jobs.length ? 1500 : 8000; };
+
+/** Runs `fn` (a script that stops after budget_ms and returns what it did in r[key]) until every item is done. */
+async function inPieces(fn, key, sequence_id, items, label, sameItem, done) {
+  let left = items.map((_, n) => n);
+  while (left.length) {
+    const r = await P.call(fn, { sequence_id, items: left.map((n) => items[n]), budget_ms: holdMs() }, { timeoutMs: 120000, label });
+    const got = (r[key] || []).map((x, k) => ({ x, n: left[sameItem(x, k)] }));
+    if (!got.length) throw new Error(`Premiere did nothing more; ${left.length} of ${items.length} are left.`);
+    done.push(...got);
+    const ready = new Set(got.map((g) => g.n));
+    left = left.filter((n) => !ready.has(n));
+  }
+  return done;
+}
+
+/** Places text graphics; all or nothing: if a later one fails, the earlier ones are taken off again. */
+export async function placeGraphics(sequence_id, items, label = "placing the graphics") {
+  const done = [];
+  try {
+    await inPieces("v2_add_graphics", "placed", sequence_id, items, label, (x) => x.n, done);
+  } catch (e) {
+    if (done.length) await P.call("v2_remove_graphics", { sequence_id, items: done.map((g) => g.x) }).catch(() => {});
+    throw new Error(`${e.message}${done.length ? ` The ${done.length} placed before that were taken off again.` : ""}`);
+  }
+  return done.map((g) => ({ ...g.x, n: g.n })).sort((a, b) => a.n - b.n);
+}
+
+/** Swaps text graphics for edited copies, in order. */
+export async function swapGraphics(sequence_id, items, label = "changing the graphics") {
+  const done = [];
+  try {
+    await inPieces("v2_swap_graphics", "swapped", sequence_id, items, label, (_, k) => k, done);
+  } catch (e) {
+    throw new Error(`${e.message}${done.length ? ` Changed live before that: graphic ${done.map((g) => g.x.n).join(", ")}.` : ""}`);
+  }
+  return done.map((g) => g.x);
 }

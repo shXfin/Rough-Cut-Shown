@@ -86,6 +86,8 @@ While it's on, for every Claude session on that Mac:
 - **One sequence.** Edits go only to the sequence the editor named. Any other sequence is refused, with what to ask. Reading is always fine.
 - **Free moments.** Every script waits until Premiere isn't playing and nobody touched the keyboard or mouse in it for 2.5 seconds (8 seconds for an edit that needs its sequence in front or a save). After half of the longest wait, half that pause is enough. Work in another app is no reason to wait. The result says how long it waited and the longest time Premiere was held.
 - **The editor's sequence stays in front.** Cuts, moves, speed, effects and transitions need their sequence in front. The script flips to it, does the edit and flips back before it ends, so no click or key lands in the wrong timeline. The same happens for anything else that opens a sequence, such as an XML import.
+- **Two projects open.** When the agent's sequence is in another open project, that project comes to the front only for the length of one edit. Save, import and free scripts then work in the agent's project, never in the editor's.
+- **Short pieces.** Placing or changing many text graphics stops after about 1.5 seconds each time, so the editor can go on in between.
 - **Not done at all:** opening sequences or projects, closing and reopening the project, relinking media that other sequences use, and scripts that use `activeSequence`. Renders and frame grabs need the editor's OK (`renders: true`).
 - **Stop** in the panel ends it before the next step. The agent has to ask again before it goes on.
 - It ends with `premiere_quiet` `stop`, or by itself after 6 hours.
@@ -420,12 +422,15 @@ Lists the captions already on a sequence's caption tracks (C1, C2...): number, t
 - **Source:** the saved `.prproj`, because Premiere's scripting can't read caption text. Anything typed in Premiere since the last save isn't in it.
 - **Filters:** `track`, `contains`, `start`/`end`, `limit`. Without a sequence it lists the sequences that have captions.
 ```json
-{ "project": "~/Project/edit.prproj", "sequence_id": "Main cut", "contains": "soso" }
+{ "project": "~/Project/edit.prproj", "sequence_id": "Main cut", "contains": "nova" }
 ```
 
 #### premiere_captions_to_graphics
 Copies a caption track into text graphics on a video track, live, so the captions can be changed later without closing the project. Words, times, font, size, outline and word colours come from the saved project file. After that `premiere_edit_graphics` changes them live.
-- **Try one first:** where a caption sits on screen isn't read from the file. `try_one: true` places only the first one; the editor compares it with the real caption, then the rest is placed with the right `position` and `size_scale`.
+- **Same place, same lines:** each one sits where its caption sits (read from the file), and a long caption breaks at the same word as Premiere breaks it. Checked against a finished vertical export with 124 captions: the last line on the same pixel row, the five long ones broken at the same word. Other frame shapes aren't measured yet, and a caption that isn't bottom centre gets a guessed place (the result says so).
+- **Try one first** in those cases: `try_one: true` places only the first. The editor compares it with the real caption, then the rest goes in with the right `position` or `size_scale`.
+- **Speed:** about 10 a second when the Mac is free. It works in short pieces, so Premiere is never held for long.
+- **Not in frame grabs:** `premiere_render_frames` and `premiere_export_frame` don't show a caption track, only the graphics.
 - **Track:** an empty video track above everything, or a new one. `to_track` picks one.
 - **The caption track stays as it was.** No script can hide or remove it, so the editor hides it with its eye icon. It is still there for an SRT export.
 - **By hand:** Premiere has its own command for selected captions, Graphics and Titles > Upgrade Caption to Graphic.
@@ -438,7 +443,7 @@ Copies a caption track into text graphics on a video track, live, so the caption
 To change captions without closing the project, turn them into text graphics first (`premiere_captions_to_graphics`).
 
 Changes existing captions: words, text colour (the whole caption or single words), font, size and outline. Timing, position and everything else stay exactly as they were.
-- **Colour:** `fill: "#FDDA3A"` for a whole caption. For single words: `highlight: { "words": ["license"], "fill": "#FDDA3A" }` (whole words, any case; `rest` colours the other words), or spell the caption out as `runs: [{ "text": "our " }, { "text": "character", "fill": "#FDDA3A" }]`. A caption with no stored colour is white.
+- **Colour:** `fill: "#FDDA3A"` for a whole caption. For single words: `highlight: { "words": ["today"], "fill": "#FDDA3A" }` (whole words, any case; `rest` colours the other words), or spell the caption out as `runs: [{ "text": "the " }, { "text": "launch", "fill": "#FDDA3A" }]`. A caption with no stored colour is white.
 - **Font, size, outline:** `font` (the PostScript name, e.g. `Helvetica-Bold`, `LibreBaskerville-Bold`), `size`, `stroke` (outline colour) and `stroke_width`. A font this Mac doesn't have (Adobe Fonts activated in Creative Cloud count) is flagged; Premiere shows a substitute until it's installed.
 - **A whole track:** `{ "all": true, ... }` with any of `fill`, `font`, `size`, `stroke`, `stroke_width`, `highlight` (highlight colours those words wherever they appear).
 - **Which captions:** by number from `premiere_read_captions` with `was` (the current words; a mismatch is refused), by `at` time, or `find`/`replace` across the sequence (whole words and case-sensitive by default). A replacement inside a coloured word keeps its colour.
@@ -448,7 +453,7 @@ Changes existing captions: words, text colour (the whole caption or single words
 - **Not yet:** line breaks inside a caption, timing and position changes, adding or deleting captions, shadow and background box.
 - **How it works:** each caption is a binary record (a FlatBuffer after a 12-byte header) holding runs of text, each with a style table (size, fill, outline colour, width), plus the font list. An edit appends new runs, styles and strings to the end of the record and repoints to them, so nothing else in it moves. Identical records are stored once and referenced by `BinaryHash`. An edited caption gets its own record, and if other captions shared the old one, they keep it.
 ```json
-{ "sequence_id": "Main cut", "edits": [ { "caption": 27, "was": "Just like Soso", "text": "Just like SoSo" }, { "find": "Kuala lumpur", "replace": "Kuala Lumpur" }, { "caption": 30, "highlight": { "words": "license", "fill": "#FDDA3A" } }, { "all": true, "font": "Helvetica-Bold", "size": 52 } ], "reopen": true }
+{ "sequence_id": "Main cut", "edits": [ { "caption": 27, "was": "Just like Nova", "text": "Just like NoVa" }, { "find": "New york", "replace": "New York" }, { "caption": 30, "highlight": { "words": "today", "fill": "#FDDA3A" } }, { "all": true, "font": "Helvetica-Bold", "size": 52 } ], "reopen": true }
 ```
 
 ## What scripting can't do (Premiere 27), and the workaround

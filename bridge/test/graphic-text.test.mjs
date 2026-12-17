@@ -11,8 +11,8 @@ import { loadProjectFile, writePatched, parseCaptions } from "../v2/lib/prcaptio
 import { makeHash, restyle, hex } from "../v2/lib/prtext.mjs";
 import { readZip, mogrtInfo, basicTitle, writeZip, templateParts, templateText, buildTextMogrt, decodeLegacyText, applySplices, cloneSource, cloneProblem, mogrtLink, buildCloneMogrt } from "../v2/lib/mogrt.mjs";
 
-// A real formatted-text record (Premiere 25, "I keep getting", Libre Baskerville Bold, size 48): graphics use the same format.
-const REC = Buffer.from("qAEAAAAAAABEMyIRDAAAAAAABgAKAAQABgAAAGQAAAAAAF4APAAYABQAAAAAADgANAAAAAAAAAAAADAAAAAsAAAAKAAkACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAADwAAAAgAAAAAAB8ABwBeAAAAAAAAATQAAAAAAAABPAAAAEwAAABsAAAAAAAAAAAAQEEAAMBAAABAQAAAyEIoAAAAAgAAAAIAAABA////AAAKAAgAAAAAAAQACgAAAEREiL48////Uv///wAAAAABAAAABAAAABUAAABMaWJyZUJhc2tlcnZpbGxlLUJvbGQAAAABAAAADAAAAAgADgAEAAgACAAAAIgAAAA8AAAAAAA2ACAAAAAcAAAAAAAYABcAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAgABAA2AAAAAgAAABgAAAAcAAAAAADgQAAAAAEgAAAAAABAQuD///8EAAYABAAAAAAACgAIAAUABgAHAAoAAAAAAAAABAAEAAQAAAAOAAAASSBrZWVwIGdldHRpbmcAAA==", "base64");
+// A real formatted-text record (Premiere 25, "First try line", Libre Baskerville Bold, size 48): graphics use the same format.
+const REC = Buffer.from("qAEAAAAAAABEMyIRDAAAAAAABgAKAAQABgAAAGQAAAAAAF4APAAYABQAAAAAADgANAAAAAAAAAAAADAAAAAsAAAAKAAkACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAADwAAAAgAAAAAAB8ABwBeAAAAAAAAATQAAAAAAAABPAAAAEwAAABsAAAAAAAAAAAAQEEAAMBAAABAQAAAyEIoAAAAAgAAAAIAAABA////AAAKAAgAAAAAAAQACgAAAEREiL48////Uv///wAAAAABAAAABAAAABUAAABMaWJyZUJhc2tlcnZpbGxlLUJvbGQAAAABAAAADAAAAAgADgAEAAgACAAAAIgAAAA8AAAAAAA2ACAAAAAcAAAAAAAYABcAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAgABAA2AAAAAgAAABgAAAAcAAAAAADgQAAAAAEgAAAAAABAQuD///8EAAYABAAAAAAACgAIAAUABgAHAAoAAAAAAAAABAAEAAQAAAAOAAAARmlyc3QgdHJ5IGxpbmUAAA==", "base64");
 const VIDEO = "228cda18-3625-4d2d-951e-348879e4ed93";
 const DATA = "d8143ffe-eec4-4d2a-a909-d5f7bf094dc5";
 const TPS = 254016000000;
@@ -44,7 +44,7 @@ function makeProject({ sequences, captionRef = false, frame = [1080, 1920] }) {
       el("VideoComponentChain", `ObjectID="${chain}" ClassID="x" Version="3"`, `\n\t\t<ComponentChain Version="3">\n\t\t\t<Components Version="1">${comps.map((c, i) => `\n\t\t\t\t<Component Index="${i}" ObjectRef="${c}"/>`).join("")}\n\t\t\t</Components>\n\t\t</ComponentChain>`);
       comps.forEach((c, k) => {
         const src = ++id, pos = ++id, scale = ++id;
-        const text = k ? `${g.text || "I keep getting"} ${k + 1}` : g.text || "I keep getting";
+        const text = k ? `${g.text || "First try line"} ${k + 1}` : g.text || "First try line";
         el("VideoFilterComponent", `ObjectID="${c}" ClassID="x" Version="9"`, `\n\t\t<Component Version="7">\n\t\t\t<Params Version="1">\n\t\t\t\t<Param Index="0" ObjectRef="${src}"/>\n\t\t\t\t<Param Index="1" ObjectRef="${pos}"/>\n\t\t\t\t<Param Index="2" ObjectRef="${scale}"/>\n\t\t\t</Params>\n\t\t\t<DisplayName>Text</DisplayName>\n\t\t\t<InstanceName>${text}</InstanceName>\n\t\t</Component>\n\t\t<MatchName>AE.ADBE Text</MatchName>`);
         const bytes = k ? restyle(REC, { text }) : g.text ? restyle(REC, { text: g.text }) : REC;
         const h = g.hash || (k || g.text ? makeHash(bytes) : HASH);
@@ -98,7 +98,7 @@ test("edit: words with a line break, colour, size, outline, position; nothing el
   const buf = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2) }, { track: 0, start: s(5), end: s(7), text: "Other" }] }] });
   const m = G.parseGraphics(buf);
   const seq = m.sequences[0];
-  const changes = G.planGraphicEdits(seq, [{ graphic: 1, was: "I keep getting", text: "Big\nnews", fill: "#FDDA3A", size: 90, stroke: "#000000", stroke_width: 6, position: [540, 300] }]);
+  const changes = G.planGraphicEdits(seq, [{ graphic: 1, was: "First try line", text: "Big\nnews", fill: "#FDDA3A", size: 90, stroke: "#000000", stroke_width: 6, position: [540, 300] }]);
   assert.equal(changes.length, 1);
   assert.match(changes[0].summary, /colour #FFFFFF -> #FDDA3A/);
   const { model } = await writeAndCheck(buf, m, changes);
@@ -118,11 +118,11 @@ test("edit a graphic whose bytes other elements share: the next one takes them o
   // graphic 1 holds HASH, graphic 2 (another sequence) and a caption block refer to it
   const buf = makeProject({ captionRef: true, sequences: [{ name: "A", graphics: [{ track: 0, start: 0, end: s(2) }] }, { name: "B", graphics: [{ track: 0, start: 0, end: s(2), ref: true }] }] });
   const m = G.parseGraphics(buf);
-  assert.equal(m.sequences[1].graphics[0].layers[0].rec.text, "I keep getting");
+  assert.equal(m.sequences[1].graphics[0].layers[0].rec.text, "First try line");
   const changes = G.planGraphicEdits(m.sequences[0], [{ graphic: 1, text: "Changed" }]);
   const { after, model } = await writeAndCheck(buf, m, changes);
   assert.equal(model.sequences[0].graphics[0].layers[0].rec.text, "Changed");
-  assert.equal(model.sequences[1].graphics[0].layers[0].rec.text, "I keep getting");
+  assert.equal(model.sequences[1].graphics[0].layers[0].rec.text, "First try line");
   const occ = G.occurrences(after, HASH);
   assert.equal(occ.length, 2);
   assert.equal(occ[0].inline, true);
@@ -147,7 +147,7 @@ test("find/replace across graphics, single-word colour, all: true style", async 
 test("refusals: wrong was, animated position, several layers without layer, unknown graphic, nothing to change", () => {
   const buf = makeProject({ sequences: [{ name: "Cut", graphics: [{ track: 0, start: 0, end: s(2), keyframedPos: true }, { track: 1, start: s(3), end: s(4), layers: 2 }] }] });
   const seq = G.parseGraphics(buf).sequences[0];
-  assert.throws(() => G.planGraphicEdits(seq, [{ graphic: 1, was: "Something else", text: "x" }]), /says "I keep getting"/);
+  assert.throws(() => G.planGraphicEdits(seq, [{ graphic: 1, was: "Something else", text: "x" }]), /says "First try line"/);
   assert.throws(() => G.planGraphicEdits(seq, [{ graphic: 1, position: [10, 10] }]), /animated position/);
   assert.throws(() => G.planGraphicEdits(seq, [{ graphic: 2, text: "x" }]), /2 text layers/);
   assert.throws(() => G.planGraphicEdits(seq, [{ graphic: 9, text: "x" }]), /graphics 1 to 2/);
@@ -155,7 +155,7 @@ test("refusals: wrong was, animated position, several layers without layer, unkn
   assert.throws(() => G.planGraphicEdits(seq, [{ find: "absent", replace: "x" }]), /isn't in any text graphic/);
   const two = G.planGraphicEdits(seq, [{ graphic: 2, layer: 2, text: "Second" }]);
   assert.equal(two[0].L.layer, 2);
-  assert.equal(G.planGraphicEdits(seq, [{ graphic: 1, text: "I keep getting" }]).length, 0); // already like that
+  assert.equal(G.planGraphicEdits(seq, [{ graphic: 1, text: "First try line" }]).length, 0); // already like that
 });
 
 test("new graphic from a template clip: copies the look and transform of an existing graphic; Premiere's template properties stay", async () => {
@@ -203,7 +203,7 @@ test("captions in the same project still read the same after a graphic edit", as
   assert.equal(occ[0].tag, "FormattedTextData");
   assert.equal(occ[0].inline, true);
   const c = parseCaptions(after);
-  assert.equal(c.textOf.get(HASH).text, "I keep getting");
+  assert.equal(c.textOf.get(HASH).text, "First try line");
 });
 
 test("zip reader and template info", async () => {
@@ -249,7 +249,7 @@ function makeTemplate({ sourceText, media } = {}) {
   const def = {
     apiVersion: "1.4", authorApp: "ppro", capsuleID: "original-capsule", capsuleName: "Test Title",
     clientControls: [
-      { id: "3", type: 6, uiName: { strDB: [{ localeString: "en_US", str: "TextLayer" }] }, value: { strDB: [{ localeString: "en_US", str: "I keep getting" }] } },
+      { id: "3", type: 6, uiName: { strDB: [{ localeString: "en_US", str: "TextLayer" }] }, value: { strDB: [{ localeString: "en_US", str: "First try line" }] } },
       { id: "4", type: 2, uiName: { strDB: [{ localeString: "en_US", str: "Box size" }] }, value: 50 }
     ],
     sourceInfoLocalized: { en_US: { duration: { scale: 12000, value: 60000 }, framesize: { size: { x: 1920, y: 1080 }, topleft: { x: 0, y: 0 } }, id: "source-1", hasaudio: false } },

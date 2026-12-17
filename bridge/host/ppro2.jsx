@@ -401,6 +401,19 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
     function frameTicks(seq) { return Number(seq.timebase); }
 
+    // The sequence in front of the Timeline can belong to another open project than the one app.project names (Premiere 27:
+    // every project's activeSequence is that one sequence), so putting it back means finding the project that holds it.
+    function frontSequenceId() { try { var s = app.project.activeSequence; return s ? String(s.sequenceID) : null; } catch (e) { return null; } }
+    function putBack(id) {
+        if (!id || frontSequenceId() === String(id)) { return; }
+        var ps = openProjects();
+        for (var i = 0; i < ps.length; i++) {
+            for (var k = 0; k < ps[i].sequences.numSequences; k++) {
+                if (String(ps[i].sequences[k].sequenceID) === String(id)) { try { ps[i].openSequence(String(id)); } catch (e) {} if (frontSequenceId() === String(id)) { return; } }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ QE (needed for razor, speed, effects, transitions)
     function qeSeqFor(seq) {
         app.enableQE();
@@ -417,10 +430,12 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         // around the script puts the editor's project and sequence back when it ends, so nothing of theirs lands in between.
         var Q = B.quiet;
         if (Q && Q.front && inList(Q.seqs, String(seq.sequenceID))) {
-            if (V.proj && !sameProject(V.proj, app.project)) { frontProject(V.proj.path); }
-            project().openSequence(String(seq.sequenceID));
-            q = qe.project.getActiveSequence();
-            try { if (q && String(q.guid) === String(seq.sequenceID)) { return q; } } catch (e3) {}
+            for (var k = 0; k < 2; k++) {   // its project only comes to the front when opening the sequence isn't enough
+                if (k) { if (!V.proj || sameProject(V.proj, app.project)) { break; } frontProject(V.proj.path); }
+                project().openSequence(String(seq.sequenceID));
+                q = qe.project.getActiveSequence();
+                try { if (q && String(q.guid) === String(seq.sequenceID)) { return q; } } catch (e3) {}
+            }
         }
         fail("This edit needs '" + seq.name + "' to be the active sequence in the Timeline" + (V.proj && !sameProject(V.proj, app.project) ? ", in " + V.proj.name + " brought to the front" : "") + ". Open it (premiere_open_sequence) and try again.");
     }
@@ -825,9 +840,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         copy.name = newName;
         var labelled = labelClaude(copy);
         if (binName) { try { copy.projectItem.moveBin(getBin(binName, true, home)); } catch (e) {} }
-        if (active && p.activeSequence && String(p.activeSequence.sequenceID) !== active) {
-            try { p.openSequence(active); } catch (e2) {}
-        }
+        putBack(active);
         return { seq: copy, project: home, labelled: labelled };
     }
 
@@ -1137,7 +1150,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         if (a.copy_effects !== false) {
             copied = copyEffects(seq, f, tmp, tclip, { skip_intrinsic: a.copy_motion !== true, only: a.effects || null, needQE: false });
         }
-        if (active) { try { if (!project().activeSequence || String(project().activeSequence.sequenceID) !== active) { project().openSequence(active); } } catch (e4) {} }
+        putBack(active);
         return {
             temp_id: String(tmp.sequenceID), temp_name: tmp.name, timebase: String(tmp.timebase), width: tmp.frameSizeHorizontal, height: tmp.frameSizeVertical,
             clip_start: tk(tclip.clip.start), clip_in: tk(tclip.clip.inPoint), clip_end: tk(tclip.clip.end),
@@ -1152,7 +1165,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         if (tmp) { removed = !!project().deleteSequence(tmp); }
         var bin = getBin(BIN_TEMP, false);
         if (bin && bin.children.numItems === 0) { try { bin.deleteBin(); } catch (e) {} }
-        if (a.active) { try { if (!project().activeSequence || String(project().activeSequence.sequenceID) !== String(a.active)) { project().openSequence(a.active); } } catch (e2) {} }
+        putBack(a.active);
         return { removed: removed };
     };
 
@@ -1169,6 +1182,18 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
     // Add one empty video track on top of a sequence (QE works on the active sequence only: it comes to the front for
     // this and the one that was there goes back).
+    // Only what's needed to pick a track: every question to Premiere waits for its main thread, so a full timeline read
+    // (hundreds of them) can take a minute while the Mac is busy.
+    F.v2_video_tracks = function (a) {
+        var seq = getSeq(a.sequence_id), out = [], n = seq.videoTracks.numTracks;
+        for (var i = 0; i < n; i++) {
+            var t = seq.videoTracks[i], locked = false;
+            try { locked = !!t.isLocked(); } catch (e) {}
+            out.push({ label: label("video", i), locked: locked, clips: t.clips.numItems });
+        }
+        return { tracks: out };
+    };
+
     F.v2_add_video_track = function (a) {
         var seq = getSeq(a.sequence_id), n = seq.videoTracks.numTracks, active = project().activeSequence ? String(project().activeSequence.sequenceID) : null;
         try {
@@ -1177,7 +1202,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         } catch (e) {
             fail("Couldn't add a video track to '" + seq.name + "' (" + e.message + ").");
         } finally {
-            if (active && active !== String(seq.sequenceID)) { try { project().openSequence(active); } catch (e2) {} }
+            putBack(active);
         }
         if (seq.videoTracks.numTracks !== n + 1) { fail("Couldn't add a video track to '" + seq.name + "'."); }
         did("added " + label("video", n));
@@ -2027,7 +2052,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         try {
             return addQEEffect(seq, f, name);
         } finally {
-            if (switched && active) { try { project().openSequence(active); } catch (e) {} }
+            if (switched) { putBack(active); }
         }
     }
 
@@ -2529,6 +2554,19 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
     // (item.natural, else a.natural ticks) before any trim, so each item needs its track free from start to the
     // later of its end and start + natural. Everything is checked before the first clip is placed, and if any
     // placement fails the ones already placed are removed again.
+    // The graphic importMGT just put on a track, looked for only where it can be: at its start, else a clip that starts
+    // where none did before (known = the clips from before and the ones being placed).
+    function landedOn(track, start, known) {
+        var cl = track.clips, k, j;
+        for (k = cl.numItems - 1; k >= 0; k--) { if (absf(tk(cl[k].start) - start) < TPS / 200) { return cl[k]; } }
+        for (k = cl.numItems - 1; k >= 0; k--) {
+            var s = tk(cl[k].start), old = false;
+            for (j = 0; j < known.length && !old; j++) { old = absf(known[j].s - s) < TPS / 200; }
+            if (!old) { return cl[k]; }
+        }
+        return null;
+    }
+
     F.v2_add_graphics = function (a) {
         var seq = getSeq(a.sequence_id);
         var items = a.items || [], plan = [], busy = {}, i, k;
@@ -2542,7 +2580,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             if (!busy[t.index]) {
                 busy[t.index] = [];
                 var cl = t.track.clips;
-                for (k = 0; k < cl.numItems; k++) { busy[t.index].push({ s: tk(cl[k].start), e: tk(cl[k].end), name: String(cl[k].name) }); }
+                for (k = 0; k < cl.numItems; k++) { busy[t.index].push({ s: tk(cl[k].start), e: tk(cl[k].end), k: k }); }
             }
             plan.push({ n: i, t: t, start: it.start, end: it.end, mogrt: it.mogrt || a.mogrt, natural: num(it.natural, num(a.natural, 0)) });
         }
@@ -2553,21 +2591,29 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                 if (b[k].s < room && b[k].e > P.start) {
                     fail("Graphic " + (P.n + 1) + " needs " + label("video", P.t.index) + " free from " + secs(P.start) + " s to " + secs(room) + " s" +
                         (room > P.end ? " (Premiere places the template at its own length, " + secs(P.natural) + " s, before trimming it)" : "") +
-                        ", but '" + b[k].name + "' is there (" + secs(b[k].s) + " s to " + secs(b[k].e) + " s). Use an empty track or another time. Nothing was placed.");
+                        ", but '" + (b[k].name || String(P.t.track.clips[b[k].k].name)) + "' is there (" + secs(b[k].s) + " s to " + secs(b[k].e) + " s). Use an empty track or another time. Nothing was placed.");
                 }
             }
             b.push({ s: P.start, e: P.end, name: "new graphic " + (P.n + 1) });
         }
         if (a.check_only) { return { checked: plan.length }; }
-        var made = [], placed = [];
+        var made = [], placed = [], began = new Date().getTime();
         try {
             for (i = 0; i < plan.length; i++) {
-                var Q = plan[i], before = newClipIds(seq);
-                seq.importMGT(Q.mogrt, tstr(Q.start), Q.t.index, 0);
-                var fresh = clipsNotIn(seq, before), got = null;
-                for (k = 0; k < fresh.length; k++) {
-                    if (fresh[k].kind === "video" && fresh[k].ti === Q.t.index && !got) { got = fresh[k].clip; made.push(got); }
-                    else { try { fresh[k].clip.remove(false, false); } catch (e2) {} }
+                if (i && a.budget_ms && new Date().getTime() - began > a.budget_ms) { break; }   // the rest in a next script, so Premiere isn't held
+                var Q = plan[i], a1n = seq.audioTracks.numTracks ? seq.audioTracks[0].clips.numItems : 0;
+                // Premiere now and then ignores one when many come in a row (seen live: 1 in 39), so a missing one is asked for again
+                var got = null, tries = 0;
+                while (!got && tries < 3) {
+                    if (tries) { try { $.sleep(150); } catch (e5) {} got = landedOn(Q.t.track, Q.start, busy[Q.t.index]); if (got) { break; } }
+                    seq.importMGT(Q.mogrt, tstr(Q.start), Q.t.index, 0);
+                    got = landedOn(Q.t.track, Q.start, busy[Q.t.index]);
+                    tries++;
+                }
+                if (got) { made.push(got); }
+                var a1 = seq.audioTracks.numTracks ? seq.audioTracks[0].clips : null;
+                if (a1 && a1.numItems > a1n) {   // sound that came with the template
+                    for (k = a1.numItems - 1; k >= 0; k--) { if (absf(tk(a1[k].start) - Q.start) < TPS / 200) { try { a1[k].remove(false, false); } catch (e2) {} } }
                 }
                 if (!got) { fail("Premiere didn't place graphic " + (Q.n + 1) + " from " + Q.mogrt + "."); }
                 if (absf(tk(got.start) - Q.start) > TPS / 200) { fail("Graphic " + (Q.n + 1) + " landed at " + secs(tk(got.start)) + " s instead of " + secs(Q.start) + " s."); }
@@ -2770,8 +2816,9 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             for (k = 0; k < problems.length; k++) { lines.push("graphic " + problems[k].n + ": " + problems[k].why); }
             fail("Can't change these live: " + lines.join("; ") + ". Nothing was changed.");
         }
-        var done = [];
+        var done = [], began = new Date().getTime();
         for (i = 0; i < items.length; i++) {
+            if (i && a.budget_ms && new Date().getTime() - began > a.budget_ms) { break; }
             var it = items[i], f = found[i], t = f.t, old = f.clip, oldId = String(old.nodeId), oldName = String(old.name), oldOff = false;
             try { oldOff = !!old.disabled; } catch (e) {}
             var others = [], cl = t.track.clips;
@@ -2799,8 +2846,11 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                         // Take back what this graphic did (placing the copy is one step in Premiere's undo history; a
                         // transition added back is one or two more), stopping as soon as the old clip is back, so
                         // nothing the editor did before is undone.
+                        // Undo works on the project in front, so this one has to be there: never undo in the editor's other project.
+                        if (V.proj && !sameProject(V.proj, app.project)) { try { frontProject(V.proj.path); } catch (e7) {} }
+                        var mine = !V.proj || sameProject(V.proj, app.project);
                         try { app.enableQE(); } catch (e6) {}
-                        for (k = 0; k < steps && !back; k++) {
+                        for (k = 0; mine && k < steps && !back; k++) {
                             try { qe.project.undo(); } catch (e5) {}
                             back = !!clipById(t, oldId, it.start, it.end);
                         }

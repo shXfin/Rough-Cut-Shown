@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "quiet-test-"));
 process.env.HOME = HOME;   // the state file goes to a throwaway home, never the real bridge's
 const Q = await import("../v2/lib/quiet.mjs");
-const { captionLook, freeTrack } = await import("../v2/tools/caption-graphics.mjs");
+const { captionLook, captionPlace, freeTrack, wrapRuns } = await import("../v2/tools/caption-graphics.mjs");
 const JSX = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "host", "ppro2.jsx"), "utf8");
 test.after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 
@@ -168,6 +168,48 @@ test("premiere_quiet never starts without the editor's own answer", async () => 
   assert.equal(Q.state(), null);
 });
 
+test("on, with a second project open: the editor's sequence comes back from the project that holds it", () => {
+  // As Premiere 27 does it: every project's activeSequence is the one sequence in front, whichever project it belongs to.
+  const coll = (a, k) => { const o = { [k]: a.length }; a.forEach((v, i) => (o[i] = v)); return o; }, w = { front: { sequenceID: "id-editor" } };
+  const proj = (path, ids) => { const seqs = ids.map((id) => ({ sequenceID: id })); return { path, get activeSequence() { return w.front; }, sequences: coll(seqs, "numSequences"), openSequence(id) { const x = seqs.find((q) => q.sequenceID === id); if (x) w.front = x; return !!x; } }; };
+  const a = proj("/p/editor.prproj", ["id-editor"]), b = proj("/p/agent.prproj", ["id-other", "id-agent"]);
+  const ctx = { app: { project: b, projects: coll([b, a], "numProjects"), openDocument() {} }, $: {}, __claudeBridge: { stringify: JSON.stringify, exec: null } };
+  vm.createContext(ctx);
+  vm.runInContext(Q.wrapScript('app.project.openSequence("id-agent"); 1', ["id-agent"], true), ctx);
+  assert.equal(w.front.sequenceID, "id-editor");
+  vm.runInContext("app.project.openSequence('id-agent')", ctx);
+  vm.runInContext(JSX, ctx);
+  assert.equal(w.front.sequenceID, "id-agent");
+});
+
+test("on, with a second project open: save, import and free scripts work in the agent's project, never in the editor's", async () => {
+  const coll = (a, k) => { const o = { [k]: a.length }; a.forEach((v, i) => (o[i] = v)); return o; }, saved = [];
+  const mk = (path, id) => ({ path, sequences: coll([{ sequenceID: id, getPlayerPosition: () => ({ ticks: "0" }) }], "numSequences"), save() { saved.push(path); }, openSequence() { front.seq = id; return true; }, get activeSequence() { return { sequenceID: front.seq, getPlayerPosition: () => ({ ticks: "0" }) }; } });
+  const front = { seq: "id-editor" }, E = mk("/p/editor.prproj", "id-editor"), A = mk("/p/a.prproj", "id-agent");
+  let open = [E, A];
+  const app = { project: E, get projects() { return coll(open, "numProjects"); }, openDocument(p) { const x = open.find((q) => q.path === p); if (!x) throw new Error("would open it"); app.project = x; front.seq = x.sequences[0].sequenceID; } };
+  const ctx = { app, $: {}, __claudeBridge: { stringify: JSON.stringify, exec: null } };
+  vm.createContext(ctx);
+  const run = (s) => vm.runInContext(s, ctx);
+  Q.init({ BridgeError, now: Date.now, sleep: async () => {}, signals: async () => ({ idle: 999, premiere: false }), request: async (h, m, r, b) => ({ raw: run(b.script) }) });
+  on();
+  let out;
+  const send = async (script) => { const b = await Q.before({ script }); out = run(b.body.script); b.done(1); return { content: [] }; };
+  for (const [tool, args] of [["premiere_save", {}], ["premiere_run_jsx", { script: "app.project.save()" }], ["premiere_add_markers", { sequence_id: "id-agent" }]]) {
+    await Q.tool(tool, args, () => send("app.project.save()"));
+    assert.deepEqual([saved.pop(), saved.length, app.project.path, front.seq], ["/p/a.prproj", 0, "/p/editor.prproj", "id-editor"], tool);
+  }
+  await Q.tool("premiere_read_timeline", { sequence_id: "id-agent" }, () => send("app.project.path"));
+  assert.equal(out, "/p/editor.prproj", "reading never brings another project to the front");
+  open = [E];   // the agent's project was closed meanwhile
+  await Q.tool("premiere_save", {}, () => send("app.project.save()"));
+  assert.match(out, /isn't open/);
+  assert.deepEqual([saved.length, app.project.path], [0, "/p/editor.prproj"]);
+  on(job(), job({ sequence_id: "b", name: "B", project: "/p/other.prproj" }));
+  assert.throws(() => Q.check("premiere_save", {}, Q.state()), /two projects/);
+  Q.end();
+});
+
 test("captions as graphics: each keeps its words, colours, font, size and outline", () => {
   const c = { text: "one two three", runs: [{ text: "one two ", fill: [255, 255, 255] }, { text: "three", fill: [253, 218, 58] }], font: "Helvetica-Bold", size: 48, stroke: { colour: [0, 0, 0], width: 7 } };
   assert.deepEqual(captionLook(c, { position: [540, 1600] }), { runs: [{ text: "one two ", fill: "#FFFFFF" }, { text: "three", fill: "#FDDA3A" }], font: "Helvetica-Bold", size: 48, stroke: "#000000", stroke_width: 7, position: [540, 1600] });
@@ -175,8 +217,30 @@ test("captions as graphics: each keeps its words, colours, font, size and outlin
   assert.deepEqual(captionLook({ text: "two\rlines", fill: [1, 2, 3], font: "X", size: 20 }, { position: [0, 0] }).runs, [{ text: "two\nlines", fill: "#010203" }]);
 });
 
+test("captions as graphics: a space at the end goes, one between words stays", () => {
+  const t = (...x) => captionLook({ text: x.join(""), runs: x.map((text) => ({ text, fill: [255, 255, 255] })) }, { position: [0, 0] }).runs.map((r) => r.text);
+  assert.deepEqual([t("one two  "), t("one ", "two "), t("one ", " ")], [["one two"], ["one ", "two"], ["one"]]);
+});
+
+test("captions as graphics: they sit and break where Premiere shows the caption", () => {
+  const at = (x, y, ok = true) => ({ place: { offset: [x, y], bottom_centre: ok } });
+  assert.deepEqual(captionPlace(at(0, -514 / 1920), [1080, 1920]), [540, 1310]);   // measured on a finished export
+  assert.deepEqual(captionPlace(at(0.1, 0), [1920, 1080]), [1152, 1026]);
+  assert.equal(captionPlace(at(0, 0, false), [1920, 1080]), null);
+  assert.equal(captionPlace({}, [1920, 1080]), null);
+  const ten = (t) => t.length * 10, W = "#FFFFFF", Y = "#FDDA3A";
+  assert.deepEqual(wrapRuns([{ text: "one two ", fill: W }, { text: "three", fill: Y }], ten, 70), [{ text: "one two\n", fill: W }, { text: "three", fill: Y }]);
+  assert.deepEqual(wrapRuns([{ text: "one two three", fill: W }], ten, 130), [{ text: "one two three", fill: W }]);
+  assert.deepEqual(wrapRuns([{ text: "aaaa bb\ncc dd ee", fill: W }], ten, 50), [{ text: "aaaa\nbb\ncc dd\nee", fill: W }]);
+  assert.deepEqual(wrapRuns([{ text: "toolongword x", fill: W }], ten, 50), [{ text: "toolongword\nx", fill: W }]);
+  const c = { text: "one two three", font: "F", size: 50 }, widths = { F: { " ": 10, one: 60, two: 60, three: 100 } };
+  const r = captionLook(c, { position: [100, 500], widths, frame: [100, 1000] });   // 75 px wide: "one two" (65) / "three"
+  assert.deepEqual([r.runs[0].text, r.position], ["one two\nthree", [100, 440]]);
+  assert.deepEqual(captionLook(c, { position: [100, 500], widths: {}, frame: [100, 1000] }).position, [100, 500]);   // font not on this Mac: as it was
+});
+
 test("captions as graphics: placed on the lowest empty track above everything, or a new one", () => {
-  const v = (...n) => n.map((k, i) => ({ kind: "video", label: "V" + (i + 1), clips: Array(Math.max(0, k)), locked: k < 0 }));
+  const v = (...n) => n.map((k, i) => ({ label: "V" + (i + 1), clips: Math.max(0, k), locked: k < 0 }));
   assert.equal(freeTrack(v(3, 0, 2, 0, 0)), "V4");
   assert.equal(freeTrack(v(3, 0, 2, -1, 0)), "V5");
   assert.equal(freeTrack(v(3, 2)), null);

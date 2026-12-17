@@ -759,6 +759,75 @@ test("live graphic edit: keyframes kept, a transition at an edge added back, a l
   assert.equal(undo.count, 0);
 });
 
+test("add graphics: finds each one without reading every clip, removes sound that came along, and takes back one that landed elsewhere", () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video"), a1 = w.track(w.seq, "audio");
+  let asked = 0;
+  for (let i = 0; i < 50; i++) { const c = w.clip(w.seq, v1, "shot " + i, F(i * 10), F(i * 10 + 10), 0, "/m/a.mov", null, "Video"), id = c.nodeId; Object.defineProperty(c, "nodeId", { get: () => (asked++, id) }); }
+  w.clip(w.seq, a1, "voice", F(0), F(30), 0, "/m/v.wav", null, "Audio");
+  withImportMGT(w, F(10));
+  const put = w.seq.importMGT;
+  w.seq.importMGT = (...x) => { const c = put(...x); w.clip(w.seq, a1, "whoosh", c._s, c._e, 0, "/m/w.wav", null, "Audio"); return c; };
+  const items = [40, 60].map((x) => ({ track: "V2", start: F(x), end: F(x + 10), mogrt: "/t.mogrt", natural: F(10) }));
+  const r = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual([v2._clips.map((c) => c._s / FT), a1._clips.map((c) => c.name), asked], [[40, 60], ["voice"], 0]);
+  let n = 0;
+  w.seq.importMGT = (...x) => (n++ ? put(...x) : null);   // Premiere ignored the first request
+  const again = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items: [{ ...items[0], start: F(80), end: F(90) }] });
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.deepEqual([n, v2._clips.filter((c) => c._s === F(80)).length], [2, 1]);
+  v2._clips.pop();
+  w.seq.importMGT = () => null;
+  assert.match(w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items: [{ ...items[0], start: F(80), end: F(90) }] }).error, /didn't place graphic 1/);
+  w.seq.importMGT = (f, t, vi, ai) => put(f, Number(t) + F(3), vi, ai);
+  const bad = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items: [{ ...items[0], start: F(100), end: F(110) }] });
+  assert.match(bad.error, /landed at .* instead of/);
+  assert.equal(v2._clips.length, 2);
+  assert.deepEqual(w.call("v2_video_tracks", { sequence_id: w.seq.sequenceID }).result.tracks.map((t) => [t.label, t.clips, t.locked]), [["V1", 50, false], ["V2", 2, false]]);
+});
+
+test("graphics in pieces: a script stops when its time is up and says what it did; the rest goes in the next one", async () => {
+  const w = makeWorld();
+  const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video");
+  withImportMGT(w, F(10));
+  const items = [0, 20, 40].map((x) => ({ track: "V1", start: F(x), end: F(x + 10), mogrt: "/t.mogrt", natural: F(10) }));
+  const r = w.call("v2_add_graphics", { sequence_id: w.seq.sequenceID, items, budget_ms: -1 });   // time is up after the first
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.result.placed.map((p) => p.n), [0]);
+  v1._clips.length = 0;
+  graphicClip(v2, F(0), F(24)); graphicClip(v2, F(48), F(72));
+  withSwapMGT(w, {});
+  const two = [[1, 0, 24], [2, 48, 72]].map(([n, a, b]) => ({ n, track: "V2", start: F(a), end: F(b), mogrt: "/c.mogrt" }));
+  const q = w.call("v2_swap_graphics", { sequence_id: w.seq.sequenceID, items: two, budget_ms: -1 });
+  assert.equal(q.ok, true, JSON.stringify(q));
+  assert.deepEqual(q.result.swapped.map((x) => x.n), [1]);
+});
+
+test("graphics in pieces: every one is placed once, whatever each script manages; a failure takes the earlier ones off again", async () => {
+  const P = await import("../v2/lib/premiere.mjs"), { placeGraphics, swapGraphics } = await import("../v2/lib/common.mjs");
+  const calls = [];
+  let failAt = 99;
+  P.init({ request: async (_h, _m, _r, { script }) => {
+    const [, fn, args] = script.match(/B\.v2\.call\("(\w+)",(.*),null\);\}\)\(\)$/), a = JSON.parse(args);
+    calls.push([fn, a.items.length]);
+    if (fn === "v2_remove_graphics") return { raw: JSON.stringify({ ok: true, result: { removed: a.items.length } }) };
+    if (calls.length === failAt) return { raw: JSON.stringify({ ok: false, error: "No room." }) };
+    assert.ok(a.budget_ms > 0);
+    const some = a.items.map((x, n) => ({ ...x, at: n })).sort((x, y) => x.start - y.start).slice(0, 2);   // by time, as the real script
+    return { raw: JSON.stringify({ ok: true, result: fn === "v2_add_graphics" ? { placed: some.map((x) => ({ n: x.at, start: x.start, name: "T", text: true })) } : { swapped: a.items.slice(0, 2).map((x) => ({ n: x.n })) } }) };
+  } });
+  const items = [50, 10, 40, 20, 30].map((start) => ({ track: "V1", start }));
+  assert.deepEqual((await placeGraphics("s", items)).map((p) => [p.n, p.start]), [[0, 50], [1, 10], [2, 40], [3, 20], [4, 30]]);
+  assert.deepEqual(calls.map((c) => c[1]), [5, 3, 1]);
+  assert.deepEqual((await swapGraphics("s", [7, 8, 9].map((n) => ({ n })))).map((x) => x.n), [7, 8, 9]);
+  calls.length = 0; failAt = 2;
+  await assert.rejects(placeGraphics("s", items), /No room\..*The 2 placed before that were taken off again/s);
+  assert.deepEqual(calls.at(-1), ["v2_remove_graphics", 2]);
+  calls.length = 0;
+  await assert.rejects(swapGraphics("s", [7, 8, 9].map((n) => ({ n }))), /Changed live before that: graphic 7, 8\./);
+});
+
 test("live graphic edit: copies whose keyframes would land elsewhere are taken back; a speed of its own or a transition a script can't add is refused up front", () => {
   const w = makeWorld();
   const v1 = w.track(w.seq, "video"), v2 = w.track(w.seq, "video");

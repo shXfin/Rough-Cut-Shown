@@ -181,6 +181,7 @@ export function register(def, { z, S }) {
       const { info, clock } = await seqClock(a.sequence_id);
       const speed = typeof a.speed === "string" ? (/%$/.test(a.speed.trim()) ? parseFloat(a.speed) / 100 : parseFloat(a.speed)) : a.speed;
       if (!(speed > 0)) throw new Error(`Can't read speed "${a.speed}". Use 0.5 or "50%".`);
+      if (speed > 100) throw new Error(`Speed ${a.speed} would be ${Math.round(speed * 100)}%, and Premiere's highest is 10000%. 1 is 100%: for ${a.speed}% pass "${a.speed}%". Nothing was changed.`);
       const ref = clipRef(clock, a.clip);
       const point = ref.at ?? 0;
       const expect = await expectFor(info, clock, a.expect_layout, a.expect_layout ? [point, point] : null);

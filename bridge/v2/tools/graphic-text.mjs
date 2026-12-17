@@ -15,7 +15,7 @@ import * as G from "../lib/prgraphics.mjs";
 import { loadProjectFile, writePatched } from "../lib/prcaptions.mjs";
 import { hex } from "../lib/prtext.mjs";
 import { makeClock } from "../lib/timecode.mjs";
-import { seqClock, durationTicks } from "../lib/common.mjs";
+import { seqClock, durationTicks, placeGraphics, swapGraphics } from "../lib/common.mjs";
 import { mogrtInfo, basicTitle, templateParts, templateText, buildTextMogrt, applySplices, cloneSource, cloneProblem, mogrtLink, buildCloneMogrt } from "../lib/mogrt.mjs";
 import { outputFolder, safeName, stamp } from "../lib/files.mjs";
 import { withActivity } from "../lib/jobs.mjs";
@@ -179,8 +179,8 @@ async function editLive(file, seqId, edits, report) {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "bridge-graphics-"));
     try {
       for (const b of built) { b.file = path.join(dir, `graphic-${b.g.n}.mogrt`); await fsp.writeFile(b.file, b.buf); }
-      const r = await P.inProject(file, () => P.call("v2_swap_graphics", { sequence_id: seq.id, items: built.map((b) => ({ n: b.g.n, track: b.g.track, start: b.g.start, end: b.g.end, mogrt: b.file })) }, { timeoutMs: 120000, label: "changing the graphics" }));
-      const kept = (r.swapped || []).flatMap((x) => {
+      const swapped = await P.inProject(file, () => swapGraphics(seq.id, built.map((b) => ({ n: b.g.n, track: b.g.track, start: b.g.start, end: b.g.end, mogrt: b.file }))));
+      const kept = swapped.flatMap((x) => {
         const bits = [];
         if (x.keyframes_kept) bits.push(`${x.keyframes_kept} keyframed setting${x.keyframes_kept === 1 ? "" : "s"} kept`);
         if (x.transitions_added_back) bits.push(`${x.transitions_added_back.join(", ")} added back`);
@@ -189,7 +189,7 @@ async function editLive(file, seqId, edits, report) {
       });
       return {
         ...(await report(seq, changes)),
-        changed_live: (r.swapped || []).length,
+        changed_live: swapped.length,
         ...(kept.length ? { also: kept } : {}),
         note: "Changed live: the project was saved first (to read the graphics), then each graphic was replaced by an edited copy of itself at the same place, with its other layers, effects, keyframes and settings. Nothing was closed or reopened. Edit > Undo in Premiere takes a graphic back (one more Undo for each transition put back). The change isn't saved yet; premiere_read_graphics shows it once the project is saved."
       };
@@ -418,7 +418,7 @@ export function register(def, ctx) {
         const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "bridge-graphics-"));
         try {
           for (const [n, x] of items.entries()) { x.file = path.join(dir, `graphic-${n + 1}.mogrt`); await fsp.writeFile(x.file, x.built.buf); }
-          const placed = (await P.inProject(file, () => P.call("v2_add_graphics", { sequence_id: si.id, items: items.map((x) => ({ track: x.track, start: x.start, end: x.end, mogrt: x.file, natural: x.end - x.start })) }, { timeoutMs: 120000, label: "placing the graphics" }))).placed;
+          const placed = await P.inProject(file, () => placeGraphics(si.id, items.map((x) => ({ track: x.track, start: x.start, end: x.end, mogrt: x.file, natural: x.end - x.start }))));
           const bad = placed.filter((p) => !p.text);
           if (bad.length) {
             await P.inProject(file, () => P.call("v2_remove_graphics", { sequence_id: si.id, items: placed })).catch(() => {});

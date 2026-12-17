@@ -90,7 +90,10 @@ export function check(name, args, s) {
     if (/\bactiveSequence\b|\bopenSequence\b|\bgetActiveSequence\b/.test(src)) throw stop(`Quiet mode is on: the script uses the sequence in front (activeSequence, openSequence or getActiveSequence), and that's the editor's. Nothing was run. Find ${names(s)} by its sequenceID in app.project.sequences instead.`);
     return args;
   }
-  if (NEW.has(name)) return args;
+  if (NEW.has(name)) {
+    if (new Set(s.jobs.map((j) => j.project)).size > 1) throw stop(`Quiet mode is on in two projects (${names(s)}), so ${name} can't tell which one you mean. Nothing was changed. Stop one of them first (premiere_quiet stop with its sequence_id).`);
+    return args;
+  }
   const given = args.sequence_id !== undefined && args.sequence_id !== "";
   if (!given && s.jobs.length > 1) throw stop(`Quiet mode is on for ${names(s)}: pass the sequence_id of the one you mean.`);
   const j = given ? s.jobs.find((x) => is(x, args.sequence_id)) : s.jobs[0];
@@ -103,7 +106,9 @@ export async function tool(name, args, handler) {
   const s = state();
   if (!s) return handler(args);
   const a = check(name, args ?? {}, s);
-  const c = { name, edits: !READS.has(name), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };
+  const mine = s.jobs.filter((j) => a.sequence_id === undefined || a.sequence_id === j.sequence_id), where = new Set(mine.map((j) => j.project));
+  const own = !READS.has(name) && where.size === 1 ? mine[0].project || null : null;
+  const c = { name, own, edits: !READS.has(name), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };
   const r = await ctx.run(c, () => handler(a));
   if (c.calls && r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `quiet: waited ${(c.waited / 1000).toFixed(1)} s for a free moment; Premiere was held at most ${(c.longest / 1000).toFixed(1)} s at a time` }] };
   return r;
@@ -159,14 +164,23 @@ async function moment(c) {
   c.waited += deps.now() - t0;
 }
 
-/** The script wrapped so the editor's project and sequence are back in front when it ends, whatever it did. */
-export function wrapScript(script, seqs, front) {
+/**
+ * The script wrapped so the editor's project and sequence are back in front when it ends, whatever it did. own: the
+ * agent's project, brought to the front for this one script: older tools and free scripts work on the project in front,
+ * which would be the editor's when two are open.
+ */
+export function wrapScript(script, seqs, front, own = null) {
   return `(function(){var B=__claudeBridge,P=app.project,f=null,pp=null,r;` +
     `try{pp=P?String(P.path):null;f=P&&P.activeSequence?String(P.activeSequence.sequenceID):null;}catch(e){}` +
     `B.quiet={seqs:${JSON.stringify(seqs)},front:${front ? "true" : "false"}};` +
-    `try{r=eval(${JSON.stringify(script).replace(/[\u2028\u2029]/g, (c) => (c === "\u2028" ? "\\u2028" : "\\u2029"))});}finally{B.quiet=null;` +
+    (own ? `var O=${JSON.stringify(own)},n=0,q;if(pp!==O){for(q=0;q<app.projects.numProjects;q++){if(String(app.projects[q].path)===O){n=1;}}` +
+      `if(n){try{app.openDocument(O,true,true,true);}catch(e3){}}if(!n||String(app.project.path)!==O){B.quiet=null;n=2;}}` : "") +
+    `try{r=${own ? `n===2?B.stringify({ok:false,error:"Quiet mode: the project being worked in ("+O+") isn't open or couldn't come to the front, so nothing was changed."}):` : ""}eval(${JSON.stringify(script).replace(/[\u2028\u2029]/g, (c) => (c === "\u2028" ? "\\u2028" : "\\u2029"))});}finally{B.quiet=null;` +
     `try{if(pp&&app.project&&String(app.project.path)!==pp){app.openDocument(pp,true,true,true);}}catch(e1){}` +
-    `try{if(f&&(!app.project.activeSequence||String(app.project.activeSequence.sequenceID)!==f)){app.project.openSequence(f);}}catch(e2){}}` +
+    // the sequence in front may belong to another open project than app.project: find the one that holds it
+    `try{var A=function(){return app.project.activeSequence?String(app.project.activeSequence.sequenceID):null;},L=[app.project],i,k;` +
+    `for(i=0;i<app.projects.numProjects;i++){L.push(app.projects[i]);}` +
+    `for(i=0;f&&i<L.length&&A()!==f;i++){for(k=0;k<L[i].sequences.numSequences;k++){if(String(L[i].sequences[k].sequenceID)===f){L[i].openSequence(f);break;}}}}catch(e2){}}` +
     `return r;})()`;
 }
 
@@ -182,5 +196,5 @@ export async function before(body) {
   if (!c) c = { name: "script", edits: true, front: true, job: false, seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };   // a repo tool from the command line
   await moment(c);
   c.calls++;
-  return { body: { ...body, script: wrapScript(body.script, c.seqs, c.front) }, done: (ms) => { c.longest = Math.max(c.longest, ms); } };
+  return { body: { ...body, script: wrapScript(body.script, c.seqs, c.front, /\bB\.v2\.call\(/.test(body.script) ? null : c.own) }, done: (ms) => { c.longest = Math.max(c.longest, ms); } };
 }

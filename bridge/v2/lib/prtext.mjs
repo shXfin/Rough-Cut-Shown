@@ -160,6 +160,15 @@ function styleOf(fb, ST) {
   return { fill: colourAt(fb, ST, 2) || [255, 255, 255], size: f32At(fb, ST, 1), stroke: colourAt(fb, ST, 4), stroke_on: u8At(fb, ST, 5), stroke_width: f32At(fb, ST, 6) };
 }
 
+/** Where a caption sits: its offset from its usual place as a share of the frame ([right, down]), and whether it is
+ *  bottom centre (the only place whose pixels were measured). */
+export function placeOf(d) {
+  checkHead(d);
+  const fb = d.subarray(FBH), { T1 } = paragraph(fb), p = fieldPos(fb, T1, 33), t = p ? p + u32(fb, p) : 0;
+  const f = (i) => { const q = t && isTable(fb, t) ? fieldPos(fb, t, i) : 0; return q ? fb.readFloatLE(q) : 0; };
+  return { offset: [f(1), f(2)], bottom_centre: u8At(fb, T1, 4) === 2 && u8At(fb, T1, 5) === 2 };
+}
+
 /** { text, runs: [{ text, fill, size, stroke, stroke_on, stroke_width }], fonts } */
 export function readRecord(d) {
   checkHead(d);

@@ -57,6 +57,18 @@ export async function missingFonts(names) {
   }));
 }
 
+/** Widths at size 100 of texts in a font (PostScript name): { font: { text: width } }. Fonts this Mac doesn't have are left out. */
+export async function textWidths(wanted) {
+  if (process.platform !== "darwin" || !Object.keys(wanted).length) return {};
+  const js = `function run(a) { ObjC.import("AppKit"); var w = JSON.parse(a[0]), o = {};
+    for (var f in w) { var n = $.NSFont.fontWithNameSize(f, 100); if (n.isNil()) continue; var at = $.NSDictionary.dictionaryWithObjectForKey(n, "NSFont"); o[f] = {};
+      w[f].forEach(function (t) { o[f][t] = $(t).sizeWithAttributes(at).width; }); }
+    return JSON.stringify(o); }`;
+  return new Promise((res) => execFile("osascript", ["-l", "JavaScript", "-e", js, JSON.stringify(wanted)], { timeout: 20000, maxBuffer: 1 << 24 }, (err, out) => {
+    try { res(err ? {} : JSON.parse(String(out).trim())); } catch { res({}); }
+  }));
+}
+
 /** File time in this Mac's own time zone, e.g. "2026-12-06 00:50 (UTC+6)". */
 export const savedAt = (d) => {
   const off = -d.getTimezoneOffset(), a = Math.abs(off);

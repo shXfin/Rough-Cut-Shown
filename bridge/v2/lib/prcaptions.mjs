@@ -16,7 +16,7 @@ import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { Readable, PassThrough } from "node:stream";
-import { readRecord, restyle, highlightRuns, overRuns, parseColour, hex, makeHash } from "./prtext.mjs";
+import { readRecord, placeOf, restyle, highlightRuns, overRuns, parseColour, hex, makeHash } from "./prtext.mjs";
 export { readRecord, restyle, highlightRuns, parseColour, hex, makeHash } from "./prtext.mjs";
 
 const gunzip = promisify(zlib.gunzip);
@@ -26,7 +26,7 @@ const VIDEO_MEDIA_TYPE = "228cda18-3625-4d2d-951e-348879e4ed93";
 /** base64 record -> readRecord() + its bytes, or throws. */
 export function decodeRecord(b64) {
   const bytes = Buffer.from(String(b64).trim(), "base64");
-  return { ...readRecord(bytes), bytes };
+  return { ...readRecord(bytes), place: placeOf(bytes), bytes };
 }
 
 // ------------------------------------------------------------------ the project file
@@ -77,7 +77,8 @@ function look(r) {
     fill: fills.size === 1 ? r0.fill : null,
     font: r.fonts[0] || null,
     size: r0.size,
-    stroke: r0.stroke_on ? { colour: r0.stroke, width: r0.stroke_width } : null
+    stroke: r0.stroke_on ? { colour: r0.stroke, width: r0.stroke_width } : null,
+    place: r.place || null
   };
 }
 
