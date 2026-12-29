@@ -8,7 +8,7 @@
 #   1. gets the latest version from GitHub (with git, or as a plain download on a Mac without it)
 #   2. gets Node.js and ffmpeg into ~/.shown if the Mac has none (Node checked against nodejs.org's own checksums)
 #   3. runs install.sh: the bridge, the Premiere Bridge panel and Take Finder, with a backup of what was there
-#   4. adds the bridge to Claude (app and terminal), so there is no command to paste
+#   4. adds the bridge to Claude (app and terminal), and to ChatGPT's agent (Codex) if this Mac has it
 #   5. says the one thing left to do, if there is one
 # A folder with somebody's own changes in it is never touched: a fresh copy goes next to it.
 #
@@ -121,15 +121,19 @@ main() {
   SHOWN_SETUP=1 bash "$REPO/install.sh" >"$TMP/install.log" 2>&1 </dev/null || { cat "$TMP/install.log"; die "install.sh failed (above)."; }
   ok "$(sed -n 's/^Installed: //p' "$TMP/install.log")"
 
-  # ---------- 4. tell Claude about it ----------
+  # ---------- 4. tell Claude and ChatGPT about it ----------
   local ADDED
   ADDED="$(node "$REPO/tools/add_to_claude.mjs" "$(command -v node)" "$BR/server.mjs")" || { note "$ADDED"; ADDED=problem; }
   case "$ADDED" in added) ok "added to Claude" ;; same) ok "Claude already has it" ;; esac
+  local GPT
+  GPT="$(node "$REPO/tools/add_to_codex.mjs" "$(command -v node)" "$BR/server.mjs")" || { note "$GPT"; GPT=problem; }
+  case "$GPT" in added) ok "added to ChatGPT (Codex)" ;; same) ok "ChatGPT (Codex) already has it" ;; esac
 
   # ---------- 5. what is left ----------
   step "Done."
   local n=0; todo() { n=$((n+1)); [ $n = 1 ] && printf 'Left to do, once:\n'; printf '  %s. %s\n' "$n" "$*"; }
   if [ "$ADDED" = added ] || [ -z "$HAD_SELF" ]; then todo "Quit Claude and open it again."; fi
+  if [ "$GPT" = added ]; then todo "Quit ChatGPT and open it again."; fi
   if [ -z "$HAD_PANEL" ]; then
     if pgrep -f "/MacOS/Adobe Premiere Pro" >/dev/null 2>&1; then todo "Save your project, quit Premiere and open it again."; fi
     todo "In Premiere: Window > Extensions > Premiere Bridge. Keep it open while Claude works."

@@ -12,6 +12,9 @@ It is the same for a new Mac, an old version, or just to update. It needs nothin
 password. The first time, one or two things are left for you: quit Claude and open it again, and open the panel in Premiere
 (**Window > Extensions > Premiere Bridge**).
 
+If the ChatGPT app is on the Mac and Codex has been used in it, the same install adds the bridge there too, so either one can
+work in Premiere.
+
 After that there is nothing to paste: Claude says when there is a new version, you say yes, and it loads by itself.
 
 Rather use Terminal? The part from `curl` to `bash` is the whole install.

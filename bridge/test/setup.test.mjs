@@ -91,6 +91,24 @@ test("adding the bridge to Claude keeps everything else and leaves a broken sett
   fs.writeFileSync(f, "{ broken"); const r = run(); assert.equal(r.status, 1); assert.equal(read(f), "{ broken");
 });
 
+test("adding it to ChatGPT's agent: only when it's there, only its own part, and never in a file it isn't sure about", () => {
+  const h = home("codex"), dir = path.join(h, ".codex"), f = path.join(dir, "config.toml"), tool = path.join(REPO, "tools", "add_to_codex.mjs");
+  const run = () => spawnSync(process.execPath, [tool, process.execPath, "/x/server.mjs"], { env: { HOME: h }, encoding: "utf8" });
+  const mine = `[mcp_servers.adobe-bridge]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ["/x/server.mjs"]\n`;
+  assert.equal(run().stdout.trim(), "none"); assert.ok(!fs.existsSync(dir));
+  fs.mkdirSync(dir); assert.equal(run().stdout.trim(), "added"); assert.equal(read(f), mine);
+  const other = 'model = "m"\n\n[mcp_servers.other]\ncommand = "o"';
+  fs.writeFileSync(f, other, { mode: 0o600 }); assert.equal(run().stdout.trim(), "added");
+  assert.equal(read(f), `${other}\n\n${mine}`); assert.equal(fs.statSync(f).mode & 0o777, 0o600); assert.equal(read(`${f}.before-bridge`), other);
+  assert.equal(run().stdout.trim(), "same");
+  const tail = '\n[mcp_servers.adobe-bridge.env]\nK = "v"\n\n[z]\na = [\n  1,\n]\n';   // its Node is gone: repaired, the rest stays
+  fs.writeFileSync(f, `${other}\n\n[mcp_servers.adobe-bridge]\ncommand = "/gone/node"\nargs = ["/x/server.mjs"]\nenabled = true\n${tail}`);
+  assert.equal(run().stdout.trim(), "added"); assert.equal(read(f), `${other}\n\n${mine}enabled = true\n${tail}`);
+  for (const odd of ['mcp_servers = { "adobe-bridge" = { command = "n" } }\n', '[mcp_servers]\nadobe-bridge = { command = "n" }\n', '[mcp_servers.adobe-bridge]\ncommand = "/gone/n"\nargs = [\n  "/x",\n]\n']) {
+    fs.writeFileSync(f, odd); const r = run(); assert.equal(r.status, 1, odd); assert.match(r.stdout, /left alone/); assert.equal(read(f), odd);
+  }
+});
+
 test("no repo, or GitHub not answering: nothing to say", async () => {
   const h = home("quiet"); fs.mkdirSync(br(h));
   assert.equal(await newerOnGitHub(br(h), async () => "b".repeat(40)), null); assert.deepEqual(updateCheck(br(h), "2.4.0"), []);
