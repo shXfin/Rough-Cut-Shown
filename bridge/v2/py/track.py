@@ -3,7 +3,6 @@
 live tools (v2/tools/live.mjs), never by hand:
 
     track.py track <job.json>    movie + box on one frame -> where the object is on every frame (position, size, tilt)
-    track.py screen <job.json>   movie + a point on a green or blue screen -> the screen's four corners on every frame
     track.py cover <job.json>    the frame it was pointed out on + an area -> a clean patch (or a matte) as a PNG
 
 How it follows: features found inside the box are followed from frame to frame (position, size, tilt; checked forwards and
@@ -205,88 +204,6 @@ def track(job):
         try: os.remove(tmp)
         except OSError: pass
 
-EXACT = "accurate_rnd+full_chroma_int+full_chroma_inp"
-
-def chroma(bgr):
-    c = cv2.cvtColor(bgr.astype(np.float32) / 255, cv2.COLOR_BGR2YCrCb); return np.stack([c[..., 2] - 0.5, c[..., 1] - 0.5], -1)
-
-def likeness(bgr, K):
-    """0 = nothing of the screen's colour, 1 = the screen, one half on its edge; stored as 0 to 200"""
-    v = chroma(bgr); n = float(np.hypot(*K)); along = (v @ (K / n)) / n; off = np.abs(v @ np.array([-K[1], K[0]]) / n) / n
-    return (np.clip(along - np.maximum(0, off - 0.15), 0, 1.25) * 200).astype(np.uint8)
-
-def ring(q):
-    """corners in order: top left, top right, bottom right, bottom left"""
-    q = np.asarray(q, float).reshape(4, 2); c = q.mean(0); q = q[np.argsort(np.arctan2(q[:, 1] - c[1], q[:, 0] - c[0]))]
-    return np.roll(q, -int(np.argmin(q.sum(1))), axis=0)
-
-def fit_quad(L, q, reach, step=0.5):
-    """moves each side of q onto the edge it lies near (rounded corners left out; what covers part of a side is ignored) -> quad, share of each side seen"""
-    c = q.mean(0); lines = []; seen = []; Lf = L.astype(np.float32)
-    for i in range(4):
-        a, b = q[i], q[(i + 1) % 4]; d = (b - a) / max(1e-6, np.linalg.norm(b - a)); n = np.array([d[1], -d[0]]); n = n if np.dot(n, (a + b) / 2 - c) > 0 else -n
-        t = np.linspace(0.16, 0.84, 90); o = np.arange(-reach, reach + step / 2, step); P = a + (b - a) * t[:, None]; G = P[:, None] + n * o[None, :, None]
-        v = cv2.remap(Lf, G[..., 0].astype(np.float32), G[..., 1].astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0) / 200.0
-        pts = []; k = max(2, int(1.5 / step))
-        for j in range(len(t)):
-            r = v[j]; hit = np.nonzero((r[:-1] >= 0.5) & (r[1:] < 0.5))[0]
-            hit = [h for h in hit if r[max(0, h - 3 * k):h + 1].mean() > 0.6 and r[h + 1:h + 1 + 2 * k].mean() < 0.35]
-            if hit: h = hit[-1]; pts.append(G[j, h] + n * step * float((r[h] - 0.5) / max(1e-6, r[h] - r[h + 1])))
-        if len(pts) < 14: lines.append(None); seen.append(0.0); continue
-        pts = np.array(pts); best = None; rg = np.random.default_rng(0); tol = max(0.7, reach * 0.04)
-        for _ in range(120):
-            u, w = pts[rg.choice(len(pts), 2, replace=False)]; e = w - u; ln = np.linalg.norm(e)
-            if ln < 5 or abs(np.dot(e / ln, d)) < 0.94: continue
-            m = np.array([-e[1], e[0]]) / ln; ok = np.abs((pts - u) @ m) < tol
-            if best is None or ok.sum() > best.sum(): best = ok
-        if best is None or best.sum() < 12: lines.append(None); seen.append(0.0); continue
-        g = pts[best]; m0 = g.mean(0); _, _, V = np.linalg.svd(g - m0); lines.append((m0, V[0])); seen.append(float(best.sum() / len(t)))
-    for i in range(4):          # a side that is covered or out of the picture keeps its last place
-        if lines[i] is None: a, b = q[i], q[(i + 1) % 4]; lines[i] = (a, (b - a) / np.linalg.norm(b - a))
-    out = []
-    for i in range(4):
-        (p1, d1), (p2, d2) = lines[i - 1], lines[i]; A = np.stack([d1, -d2], 1)
-        if abs(np.linalg.det(A)) < 0.05: return q, seen
-        out.append(p1 + d1 * np.linalg.solve(A, p2 - p1)[0])
-    return np.array(out), seen
-
-def screen(job):
-    W, H, n, kp = job["width"], job["height"], job["frames"], job["point"] - job["first"]; ff = [job["ffmpeg"], "-nostdin", "-v", "error", "-i", job["movie"]]
-    k = min(1.0, MAXW / W); w, h = (int(round(W * k / 2)) * 2, int(round(H * k / 2)) * 2) if k < 1 else (W, H); k = w / W
-    one = subprocess.run(ff + ["-vf", "select='eq(n\\,%d)',scale=%d:%d:flags=%s" % (kp, w, h, EXACT), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, check=True).stdout
-    im = np.frombuffer(one, np.uint8).reshape(h, w, 3); x, y = [int(round(v * k)) for v in job["at"]]; a = im[max(0, y - 6):y + 7, max(0, x - 6):x + 7].reshape(-1, 3); K = np.median(chroma(a[None])[0], axis=0)
-    if np.hypot(*K) < 0.045: raise SystemExit("that point isn't on a green or blue screen (it has almost no colour)")
-    L0 = likeness(im, K); m = cv2.morphologyEx((L0 > 100).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); _, lab, st, _ = cv2.connectedComponentsWithStats(m); i = lab[y, x]
-    if i == 0 or st[i, 4] < 400: raise SystemExit("no screen found around that point")
-    if st[i, 4] > 0.6 * w * h: raise SystemExit("that colour fills the picture: this is for a phone or monitor in the shot, not a green room")
-    hull = cv2.convexHull(cv2.findContours((lab == i).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0][0]); q0 = ring(cv2.boxPoints(cv2.minAreaRect(hull))); size = math.sqrt(st[i, 4])
-    for reach in (0.16 * size, 0.08 * size, 0.04 * size, 6): q0, seen0 = fit_quad(L0, q0, max(6, reach))
-    q0 = ring(q0)
-    path = job["movie"] + ".key"; mm = np.memmap(path, np.uint8, "w+", shape=(n, h, w)); p = subprocess.Popen(ff + ["-frames:v", str(n), "-vf", "scale=%d:%d:flags=%s" % (w, h, EXACT), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
-    try:
-        for i in range(n):
-            b = p.stdout.read(w * h * 3)
-            if len(b) < w * h * 3: raise SystemExit("the render has %d frames, the shot needs %d" % (i, n))
-            mm[i] = likeness(np.frombuffer(b, np.uint8).reshape(h, w, 3), K)
-        Q = np.zeros((n, 4, 2)); see = np.zeros((n, 4)); Q[kp], see[kp] = q0, seen0
-        for rng in (range(kp + 1, n), range(kp - 1, -1, -1)):
-            q, vel = q0.copy(), np.zeros((4, 2)); far = max(10, 0.09 * size)
-            for i in rng:
-                g, s1 = fit_quad(mm[i], q + vel, far); g, s1 = fit_quad(mm[i], g, max(5, far * 0.35)); area = cv2.contourArea(g.astype(np.float32)); was = cv2.contourArea(q.astype(np.float32))
-                if not (0.7 * was < area < 1.4 * was) or max(s1) == 0: g, s1 = q + vel * 0.5, [0, 0, 0, 0]
-                vel = 0.6 * (g - q) + 0.4 * vel; q = g; Q[i], see[i] = g, s1
-        Q = smooth(Q.reshape(n, 8), 5).reshape(n, 4, 2); weak = [job["first"] + i for i in range(n) if see[i].min() < 0.25]
-        tiles = []
-        for i in np.linspace(0, n - 1, min(8, n)).astype(int):
-            t = cv2.cvtColor(np.asarray(mm[i]), cv2.COLOR_GRAY2BGR); cv2.polylines(t, [np.round(Q[i]).astype(np.int32)], True, (255, 0, 255), max(2, w // 480), cv2.LINE_AA); tiles.append(cv2.resize(t, (480, max(2, round(480 * h / w))), interpolation=cv2.INTER_AREA))
-        while len(tiles) % 4: tiles.append(np.full_like(tiles[0], 255))
-        cv2.imwrite(job["sheet"], np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]), [cv2.IMWRITE_JPEG_QUALITY, 85]); b, g, r = np.median(a, axis=0)
-        return dict(quads=[[[round(float((v + 0.5) / k), 3) for v in c] for c in f] for f in Q], weak=weak, key=[int(r), int(g), int(b)])
-    finally:
-        p.stdout.close(); p.wait(); del mm
-        try: os.remove(path)
-        except OSError: pass
-
 def surface(im, x, y, w, h):
     """what is behind the text in an area: a smooth surface (flat or a gradient) fitted to everything that isn't text"""
     c = im[y:y + h, x:x + w].astype(float); v, u = np.mgrid[0:h, 0:w]; u = u / max(1, w - 1) * 2 - 1; v = v / max(1, h - 1) * 2 - 1
@@ -348,4 +265,4 @@ def drawn(job):
 
 if __name__ == "__main__":
     job = json.load(open(sys.argv[2], encoding="utf-8"))
-    print(json.dumps({"track": track, "screen": screen, "cover": cover, "drawn": drawn}[sys.argv[1]](job)))
+    print(json.dumps({"track": track, "cover": cover, "drawn": drawn}[sys.argv[1]](job)))

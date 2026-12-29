@@ -20,17 +20,20 @@ export const QUIET_FILE = path.join(BRIDGE_HOME, "quiet.json");
 export const HOURS = 6;             // a forgotten quiet mode ends by itself
 export const IDLE = { edit: 2.5, front: 8 };   // seconds without a key or mouse touch, when Premiere is the app in front
 const WAIT = { first: 90, later: 15, job: 600 };   // longest wait, seconds; after half of it a pause half as long will do
+// Halfway through a tool the rest has to get done, but not in the middle of a word, a drag or a playback: after `later`
+// the first short gap will do, and only after `last` it goes ahead anyway.
+const GAP = 0.8, LAST = 120;
 const AWAY = 120;
 
 const READS = new Set(["adobe_status", "premiere_get_project", "premiere_get_sequence", "premiere_read_timeline", "premiere_read_captions", "premiere_read_graphics",
   "premiere_find_words", "premiere_list_effects", "premiere_job_status", "premiere_job_cancel", "premiere_timecode", "premiere_versioned_path", "premiere_quiet"]);
 const NEW = new Set(["premiere_import", "premiere_build_sequence", "premiere_save"]);   // add to the project, touch no sequence
-const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_look", "premiere_render_frames", "premiere_render_source", "premiere_bleep", "premiere_track_object", "premiere_fill_screen"]);
+const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_look", "premiere_render_frames", "premiere_render_source", "premiere_bleep", "premiere_track_object"]);
 const SCREEN = new Set(["premiere_open_sequence", "premiere_open_project"]);
 // May have to bring the sequence to the front (or freeze Premiere a little longer): these wait for a longer pause.
 const FRONT = new Set(["premiere_save", "premiere_import", "premiere_build_sequence", "premiere_lumetri", "premiere_set_effect_param", "premiere_copy_effects", "premiere_transition",
   "premiere_audio_fade", "premiere_place_clip", "premiere_place_clips", "premiere_change_clips", "premiere_look", "premiere_ripple_delete", "premiere_ripple_delete_ranges", "premiere_insert_gap", "premiere_move_range", "premiere_set_speed",
-  "premiere_edit_graphics", "premiere_add_text_graphics", "premiere_captions_to_graphics", "premiere_captions_from_transcripts", "premiere_bleep", "premiere_render_source", "premiere_title_card", "premiere_follow_object", "premiere_live_timer", "premiere_cover_area", "premiere_fill_screen"]);
+  "premiere_edit_graphics", "premiere_add_text_graphics", "premiere_captions_to_graphics", "premiere_captions_from_transcripts", "premiere_bleep", "premiere_render_source", "premiere_title_card", "premiere_follow_object", "premiere_live_timer", "premiere_cover_area"]);
 
 // A look without pictures only reads; with them its sequence has to come to the front.
 const reads = (name, args) => READS.has(name) || (name === "premiere_look" && args.frames === 0 && !args.times);
@@ -149,7 +152,7 @@ async function moment(c) {
   const t0 = deps.now(), full = c.front ? IDLE.front : IDLE.edit, signals = deps.signals || macSignals;
   const limit = (c.job ? WAIT.job : c.calls ? WAIT.later : WAIT.first) * 1000;
   for (let why; ;) {
-    const need = deps.now() - t0 > limit / 2 ? full / 2 : full;
+    const gone = deps.now() - t0, halfway = c.calls && !c.job, need = halfway && gone > limit ? GAP : gone > limit / 2 ? full / 2 : full;
     why = notNow(await signals(), need);
     if (!why && deps.now() - lastClear > 1500) {
       const p = await probe();
@@ -159,7 +162,11 @@ async function moment(c) {
     }
     if (!why) { lastClear = deps.now(); break; }
     if (deps.now() - t0 > limit) {
-      if (c.calls && !c.job) break;   // halfway through a tool: finish it rather than leave the sequence half done
+      if (halfway) {   // finish it rather than leave the sequence half done
+        if (why.includes("in front") || deps.now() - t0 > LAST * 1000) break;
+        await deps.sleep(200);
+        continue;
+      }
       throw stop(`Nothing was ${c.calls ? "changed by this step" : "changed"}: ${why}, and no free moment came in ${Math.round(limit / 1000)} s. ${why.includes("in front") ? "Ask them which sequence they want to work in." : "Try again in a minute or two; don't ask them to stop."}`);
     }
     await deps.sleep(500);

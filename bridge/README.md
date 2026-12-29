@@ -91,7 +91,7 @@ The agent works in one sequence while the editor works in another. It is off unt
 
 While it's on, for every Claude session on that Mac:
 - **One sequence.** Edits go only to the sequence the editor named. Any other sequence is refused, with what to ask. Reading is always fine.
-- **Free moments.** Every script waits until Premiere isn't playing and nobody touched the keyboard or mouse in it for 2.5 seconds (8 seconds for an edit that needs its sequence in front or a save). After half of the longest wait, half that pause is enough. Work in another app is no reason to wait. The result says how long it waited and the longest time Premiere was held.
+- **Free moments.** Every script waits until Premiere isn't playing and nobody touched the keyboard or mouse in it for 2.5 seconds (8 seconds for an edit that needs its sequence in front or a save). After half of the longest wait, half that pause is enough. Work in another app is no reason to wait. When the editor gets busy while an edit is already halfway, it waits up to 15 seconds for such a pause, then for the first short gap (0.8 seconds), so it never lands in the middle of a word, a drag or a playback; after two minutes it finishes what it started. The result says how long it waited and the longest time Premiere was held.
 - **The editor's sequence stays in front.** Cuts, moves, speed, effects and transitions need their sequence in front. The script flips to it, does the edit and flips back before it ends, so no click or key lands in the wrong timeline. The same happens for anything else that opens a sequence, such as an XML import.
 - **Two projects open.** When the agent's sequence is in another open project, that project comes to the front only for the length of one edit. Save, import and free scripts then work in the agent's project, never in the editor's.
 - **Short pieces.** Placing or changing many text graphics stops after about 1.5 seconds each time, so the editor can go on in between.
@@ -476,16 +476,6 @@ Hides something on a tracked object for the whole shot: `clean` (a patch of the 
 Makes any clip follow a tracked object. Put it where it should sit on the frame the object was pointed out on, then call this. `tilt: false` keeps a label level. A clip that already moves is only changed with `replace_keyframes`.
 ```json
 { "sequence_id": "...", "track_file": ".../track.json", "clips": [{ "track": "V4", "at": "00:00:12:10" }] }
-```
-
-#### premiere_fill_screen
-Puts a screen recording, video or picture onto a filmed phone, laptop or TV with a green or blue screen. It finds the screen's four corners on every frame, also while the device moves, tilts and turns, pins the media to them, and lays a keyed copy of the shot on top, so rounded corners, the camera hole and fingers stay in front.
-- **Stays live:** three normal clips. Swap the recording with `premiere_replace_media` (one with the same proportions), or slip it to another moment. Move or trim the three together.
-- **Accuracy:** within 0.6 of a pixel on made-up 1080p shots with a known answer, with a finger crossing the glass. Also tried on real footage, down to a phone 38 pixels wide.
-- **Needs** a visible green or blue screen, a media clip at normal speed, and Python with OpenCV as above. Not for a black or switched-on screen. An edge that is covered or out of the picture keeps its last place, and the answer names those frames.
-- **Check** full-size frames: the recording is as sharp as its file, so on a soft or graded shot it may want a little blur or the same grade.
-```json
-{ "sequence_id": "...", "clip": { "track": "V1", "at": "00:00:21:00" }, "at": "00:00:21:12", "point": [950, 560], "media": "/path/app-recording.mov" }
 ```
 
 - **Keeping up with the edit:** a track belongs to its shot. When the shot was moved or trimmed since, the tools use its new place. The track, its still and the patches live in "Claude Bridge/Live tracking" next to the project: patches are media in the project, so don't delete that folder.

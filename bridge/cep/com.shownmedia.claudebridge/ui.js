@@ -149,7 +149,7 @@
       qw.title = s.quiet[i].task || "";
       qt.appendChild(qw);
       if (!i) {
-        var halt = el("button", "link", "Stop");
+        var halt = el("button", "link stop", "Stop");
         halt.title = "The agent stops before its next step and asks you";
         halt.addEventListener("click", function (ev) { ev.target.textContent = "Stopped"; if (handlers && handlers.stopQuiet) handlers.stopQuiet(); });
         qt.appendChild(halt);
@@ -284,7 +284,22 @@
     more.onclick = function () { showAll = !showAll; if (handlers && handlers.redraw) handlers.redraw(); };
   }
 
+  // Drawing replaces every button. While one is held down that would lose the click (the browser wants press and release on
+  // the same button), and with Claude editing the panel is drawn several times a second: Stop has to work then most of all.
+  var held = 0, waiting = null;
+  function release(which) {
+    if (which !== held) return;   // a late timer of the press before
+    clearTimeout(held);
+    held = 0;
+    var w = waiting;
+    waiting = null;
+    if (w) render(w[0], w[1], w[2]);
+  }
+  doc.addEventListener("mousedown", function () { clearTimeout(held); var me = held = setTimeout(function () { release(me); }, 3000); }, true);   // 3 s: a release outside the panel is never seen
+  doc.addEventListener("mouseup", function () { var me = held; if (me) setTimeout(function () { release(me); }, 0); }, true);   // after the click itself
+
   function render(state, handlers, nowMs) {
+    if (held) { waiting = [state, handlers, nowMs]; return; }
     nowMs = nowMs || Date.now();
     state.status = state.status || {};
     renderHeader(state);

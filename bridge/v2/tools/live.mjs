@@ -14,7 +14,6 @@ import { seqClock, clipRef, placeGraphics, snapshotNote, holdMs, round } from ".
 import { basicTitle, templateParts, templateText, buildTextMogrt } from "../lib/mogrt.mjs";
 import { clockChanges, keyText, readClock } from "../lib/clock.mjs";
 import { missingFonts } from "../lib/projectfile.mjs";
-import { TPS } from "../lib/timecode.mjs";
 import { requireTool, outputFolder, safeName, stamp, exists, loadConfig } from "../lib/files.mjs";
 import { startJob, withActivity, publicJob } from "../lib/jobs.mjs";
 import { refuseIfBusy } from "../lib/busy.mjs";
@@ -68,35 +67,6 @@ export const movedBy = (was, now) => Math.round((now.start - now.in / (now.speed
 export function followRows(t, ft, shift, start, end) {
   const p = t.rows[t.point - t.first];
   return { at: t.point * ft + shift, from: [p[1], p[2]], rows: t.rows.map((r) => [r[0] * ft + shift, r[1], r[2], r[3] / p[3], r[4] - p[4]]).filter((r) => r[0] >= start - ft && r[0] <= end) };
-}
-
-/** 3x3 perspective that takes the unit square (top left, top right, bottom right, bottom left) to four corners. */
-export function square(q) {
-  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, a = x1 - x2, b = x3 - x2, c = y1 - y2, d = y3 - y2, D = a * d - b * c, g = (sx * d - b * sy) / D, h = (a * sy - sx * c) / D;
-  return (u, v) => { const w = g * u + h * v + 1; return [((x1 - x0 + g * x1) * u + (x3 - x0 + h * x3) * v + x0) / w, ((y1 - y0 + g * y1) * u + (y3 - y0 + h * y3) * v + y0) / w]; };
-}
-
-/**
- * Keyframes that put a mw x mh picture on a screen with these corners (pixels in a W x H frame): Motion carries it close,
- * Corner Pin does the rest inside the clip's own picture. bleed: how much wider than the screen (it goes under the bezel).
- * crop: a picture with other proportions than the screen fills it and loses its long side, instead of being squeezed.
- */
-export function pinRows(quads, { W, H, mw, mh, times, bleed = 0.012, crop = true }) {
-  const len = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), mid = (v) => v.sort((a, b) => a - b)[v.length >> 1];
-  const shape = mid(quads.map((q) => (len(q[0], q[1]) + len(q[3], q[2])) / (len(q[1], q[2]) + len(q[0], q[3])))), k = mw / mh / shape;   // how much wider the picture is than the screen
-  const ex = bleed + (crop && k > 1 ? (k - 1) / 2 : 0), ey = bleed * shape + (crop && k < 1 ? (1 / k - 1) / 2 : 0);
-  let turn = null;
-  const rows = quads.map((q, i) => {
-    const at = square(q), c = [at(-ex, -ey), at(1 + ex, -ey), at(1 + ex, 1 + ey), at(-ex, 1 + ey)], top = [c[1][0] - c[0][0] + c[2][0] - c[3][0], c[1][1] - c[0][1] + c[2][1] - c[3][1]];
-    let g = Math.atan2(top[1], top[0]);
-    if (turn !== null) g += 2 * Math.PI * Math.round((turn - g) / (2 * Math.PI));
-    turn = g;
-    const co = Math.cos(g), si = Math.sin(g), r = c.map(([x, y]) => [co * x + si * y, -si * x + co * y]), xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
-    const l = Math.min(...xs), R = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys), cx = (l + R) / 2, cy = (t + b) / 2, s = Math.max((R - l) / mw, (b - t) / mh) * 1.03;
-    const pin = r.map(([x, y]) => [(x - cx) / s / mw + 0.5, (y - cy) / s / mh + 0.5]);
-    return [times[i], (co * cx - si * cy) / W, (si * cx + co * cy) / H, s * 100, (g * 180) / Math.PI, ...pin[0], ...pin[1], ...pin[3], ...pin[2]];
-  });
-  return { rows, lost: crop ? Math.round((1 - Math.min(k, 1 / k)) * 100) : 0, squeezed: crop ? 0 : Math.round(Math.abs(k - 1) * 100), side: k > 1 ? "sides" : "top and bottom" };
 }
 
 async function shotNow(info, t) {
@@ -457,91 +427,6 @@ export function register(def, ctx) {
         Object.assign(out, { range: `${clock.tc(start)}-${clock.tc(end)}`, ...(free.added.length ? { tracks_added: free.added } : {}), ...(notes.length ? { notes } : {}) });
         return { content: [await pictures(ctx, info, clock, start, end, dir), { type: "text", text: JSON.stringify(out, null, 1) }] };
       });
-    }
-  );
-
-  // ---------------------------------------------------------------- filling a filmed screen
-
-  const STILL = /\.(png|jpe?g|tiff?|psd|webp|bmp|gif)$/i;
-  def(
-    "premiere_fill_screen",
-    "Put a screen recording, video or picture onto a filmed phone, laptop or TV with a green or blue screen, live in Premiere: it finds the screen's four corners on every frame (also while the device moves, tilts and turns), pins the media to them and puts a keyed copy of the shot on top, so rounded corners, the camera hole, reflections and fingers stay in front. No After Effects and no rendered overlay: swap the recording later with premiere_replace_media, or slip and trim it like any clip. Renders the shot once to look at it (ask the editor first; up to 30 s, longer with as_job). Returns pictures: check them, and full-size frames.",
-    {
-      ...S.Common,
-      clip: S.ClipRef.describe("The shot with the device in it"),
-      at: S.Time.describe("A frame where the whole screen is visible"),
-      point: z.array(z.number()).length(2).describe("[x, y] of any clean spot on the green or blue screen on that frame, in sequence pixels"),
-      media: z.string().describe("The recording, video or picture to put in"),
-      media_in: z.number().min(0).optional().describe("Where to start in it, in seconds (default 0)"),
-      fit: z.enum(["fill", "stretch"]).optional().describe("When its proportions differ from the screen's: fill = keep them and lose the long side (default), stretch = squeeze it in"),
-      start: S.Time.optional().describe("Default: the whole shot"), end: S.Time.optional(),
-      mute_tracks: z.array(z.string()).optional().describe("Tracks with captions or graphics that cover the screen: off for this render only"),
-      as_job: z.boolean().optional().describe("In the background, through Media Encoder (needed over 30 s); poll premiere_job_status"),
-      even_if_busy: z.boolean().optional().describe("Only after the editor said go")
-    },
-    async (a) => {
-      await refuseIfBusy("the render", a.even_if_busy);
-      await findPython();
-      const { info, clock } = await seqClock(a.sequence_id), ft = clock.frameTicks, W = Number(info.width), H = Number(info.height), media = path.resolve(ctx.expandHome(a.media));
-      if (!(await exists(media))) throw new Error(`Can't find ${media}.`);
-      const { clip: c } = await P.call("v2_text_keys", { sequence_id: info.id, clip: clipRef(clock, a.clip) });
-      if (c.kind !== "video" || !c.mediaPath) throw new Error(`'${c.name}' isn't a picture clip from a file (a nest or a graphic can't be keyed here).`);
-      if (Math.abs((c.speed || 1) - 1) > 1e-6 || c.reversed) throw new Error("The shot's speed was changed, which a copy can't follow exactly. Nest it first.");
-      const start = a.start !== undefined ? clock.snap(clock.parse(a.start, "start")) : c.start, end = a.end !== undefined ? clock.snap(clock.parse(a.end, "end")) : c.end;
-      if (start < c.start || end > c.end || end - start < 3 * ft) throw new Error(`The shot runs ${clock.tc(c.start)}-${clock.tc(c.end)}; start and end must lie inside it.`);
-      const first = Math.round(start / ft), last = Math.round(end / ft) - 1, point = clock.floorFrame(clock.parse(a.at, "at"));
-      if (point < first || point > last) throw new Error(`at must be inside ${clock.tc(start)}-${clock.tc(end)}.`);
-      if (!(a.point[0] >= 0 && a.point[0] < W && a.point[1] >= 0 && a.point[1] < H)) throw new Error(`point must be inside the ${W}x${H} picture.`);
-      const { stdout } = await run(requireTool("ffprobe"), ["-v", "error", "-select_streams", "v:0", "-show_streams", "-show_format", "-of", "json", media], { timeout: 60000 }), pr = JSON.parse(stdout), v = (pr.streams || [])[0];
-      if (!v || !v.width) throw new Error(`${path.basename(media)} has no picture.`);
-      const turned = Math.abs(Number(((v.side_data_list || []).find((d) => d.rotation !== undefined) || {}).rotation || 0)) % 180 === 90, mw = turned ? v.height : v.width, mh = turned ? v.width : v.height, still = STILL.test(media);
-      const src = Math.round((a.media_in || 0) * TPS), len = Number(v.duration || (pr.format || {}).duration || 0);
-      if (!still && len && src / TPS + (end - start) / TPS > len + 0.02) throw new Error(`${path.basename(media)} is ${round(len, 2)} s long; from ${a.media_in || 0} s on it can't fill ${round((end - start) / TPS, 2)} s. Give an earlier media_in, or an end for the part it should cover.`);
-      const preset = await proresPreset(ctx), id = crypto.randomBytes(3).toString("hex");
-      const work = async (job) => {
-        const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), "bridge-screen-"));
-        try {
-          const t0 = Date.now(), r = await renderPipeline(ctx, { seqId: info.id, clock, seqName: info.name, frames: [], wavRange: [first, last], outDir: tmp, preset, mute: a.mute_tracks || [], useProxies: false, method: job ? "ame" : "direct", keepMovie: true, job });
-          const t1 = Date.now();
-          if (job) job.progress(null, null, "finding the screen");
-          const T = await tracker("screen", { movie: r.movies[0], width: W, height: H, frames: last - first + 1, first, point, at: a.point, ffmpeg: requireTool("ffmpeg"), sheet: path.join(tmp, "check.jpg") }), t2 = Date.now();
-          const now = (await P.call("v2_text_keys", { sequence_id: info.id, clip: { node_id: c.nodeId } })).clip;
-          if (now.start !== c.start || now.in !== c.in || now.end !== c.end) throw new Error("The shot was moved or trimmed while it was being looked at. Nothing was placed; run it again.");
-          const pins = pinRows(T.quads, { W, H, mw, mh, times: T.quads.map((_, i) => (first + i) * ft), crop: a.fit !== "stretch" });
-          const all = T.quads.flat(), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), m = 0.03 * W, pct = (x) => round(Math.max(0, Math.min(99, x * 100)), 2);
-          const cut = [(Math.min(...xs) - m) / W, (Math.min(...ys) - m) / H, 1 - (Math.max(...xs) + m) / W, 1 - (Math.max(...ys) + m) / H].map(pct);
-          const plain = (await P.call("v2_look", { sequence_id: info.id, start: c.start, end: c.start + ft, tracks: [`V${c.track + 1}`], effects: true, max_clips: 5, budget_ms: holdMs() })).clips.find((x) => x.nodeId === c.nodeId), reframed = JSON.stringify((plain && plain.fx) || "").includes("Motion");
-          const free = await freeTracks(info, c.track, start, end, 2), undo = [], [low, top] = free.tracks, notes = [...r.notes];
-          const put = async (item, label) => {
-            const p = (await P.call("v2_place_clips", { sequence_id: info.id, snapshot: false, items: [{ audio_track: null, at: start, ...item }], budget_ms: holdMs() }, { timeoutMs: 120000, label })).placed[0][0];
-            undo.push(() => P.call("v2_remove_graphics", { sequence_id: info.id, items: [{ track: item.video_track, start: p.start, name: item.clip_name }] }));
-            return p;
-          };
-          try {
-            const inside = await put({ source: { path: media, bin: KIND }, src_in: still ? 0 : src, src_out: (still ? 0 : src) + end - start, video_track: low, clip_name: `Screen ${safeName(path.basename(media), 40)} [${id}]` }, "placing it on the screen");
-            await P.call("v2_pin", { sequence_id: info.id, clip: { node_id: inside.nodeId }, rows: pins.rows }, { timeoutMs: 300000, label: "pinning it to the screen" });
-            const from = c.in + (start - c.start), copy = await put({ source: { path: c.mediaPath }, src_in: from, src_out: from + end - start, video_track: top, clip_name: `Keyed copy [${id}]` }, "a copy of the shot");
-            // a reframed shot crops in its own picture, not the sequence's, so there the whole frame is kept
-            await P.call("v2_key_copy", { sequence_id: info.id, from: { node_id: c.nodeId }, clip: { node_id: copy.nodeId }, crop: reframed ? [0, 0, 0, 0] : cut, key: T.key }, { timeoutMs: 120000, label: "keying the screen" });
-          } catch (e) {
-            for (const u of undo.reverse()) await u().catch(() => {});
-            throw new Error(`${e.message}${undo.length ? " What was placed for it was taken off again." : ""}`);
-          }
-          if (reframed) notes.push("The shot is reframed, so the keyed copy covers the whole picture: check that nothing else green changed.");
-          if (pins.lost > 3) notes.push(`Its proportions differ from the screen's: ${pins.lost}% is lost at the ${pins.side}. fit: "stretch" squeezes it in instead.`);
-          if (pins.squeezed > 3) notes.push(`It is squeezed by about ${pins.squeezed}% to fit.`);
-          if (T.weak.length) notes.push(`An edge of the screen was covered or out of the picture on ${T.weak.length} frame(s), from ${clock.tc(T.weak[0] * ft)}: check there.`);
-          const dir = path.join(ctx.FRAME_DIR, `screen-${Date.now()}`);
-          await fsp.mkdir(dir, { recursive: true });
-          const out = { sequence: info.name, range: `${clock.tc(start)}-${clock.tc(end)}`, media: `${low}: ${path.basename(media)}, pinned to the screen on ${T.quads.length} frames`, on_top: `${top}: the shot with the screen keyed out. Keep all three clips together when moving them`, key_colour: T.key, ...(free.added.length ? { tracks_added: free.added } : {}), seconds: { render: round((t1 - t0) / 1000, 1), finding: round((t2 - t1) / 1000, 1), placing: round((Date.now() - t2) / 1000, 1) }, ...(notes.length ? { notes } : {}) };
-          return { picture: job ? null : await pictures(ctx, info, clock, start, end, dir), out };
-        } finally {
-          await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
-        }
-      };
-      if (a.as_job) return { job: publicJob(startJob("screen", `Fill a screen in "${info.name}"`, async (j) => (await work(j)).out)), note: "Poll premiere_job_status (wait_s up to 50), then look at it with premiere_look." };
-      const r = await withActivity(`filling a screen in "${info.name}"`, () => work(null));
-      return { content: [r.picture, { type: "text", text: JSON.stringify(r.out, null, 1) }] };
     }
   );
 }

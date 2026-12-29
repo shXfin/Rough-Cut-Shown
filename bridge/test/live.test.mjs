@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { readClock, writeClock, clockChanges, keyText } from "../v2/lib/clock.mjs";
-import { followRows, movedBy, pinRows, square } from "../v2/tools/live.mjs";
+import { followRows, movedBy } from "../v2/tools/live.mjs";
 import { basicTitle, templateParts, templateText, buildTextMogrt } from "../v2/lib/mogrt.mjs";
 import * as G from "../v2/lib/prgraphics.mjs";
 
@@ -68,19 +68,6 @@ test("a track follows its shot when that is moved, not when it is trimmed", () =
   assert.deepEqual(r.rows[2].slice(3), [1, 0]);
 });
 
-test("a recording is pinned to a screen's four corners, also when the screen turns away", () => {
-  const W = 1920, H = 1080, mw = 1080, mh = 2340, quads = [[[800, 200], [1100, 230], [1080, 840], [790, 800]], [[820, 210], [1090, 200], [1100, 820], [800, 850]]];
-  const { rows, lost } = pinRows(quads, { W, H, mw, mh, times: [0, FT], bleed: 0, crop: false });
-  assert.equal(lost, 0);
-  rows.forEach((r, i) => {
-    const [, x, y, s, g] = r, a = (g * Math.PI) / 180, back = (u, v) => { const X = (u - 0.5) * mw * (s / 100), Y = (v - 0.5) * mh * (s / 100); return [x * W + X * Math.cos(a) - Y * Math.sin(a), y * H + X * Math.sin(a) + Y * Math.cos(a)]; };
-    [[5, 6], [7, 8], [11, 12], [9, 10]].forEach(([u, v], k) => back(r[u], r[v]).forEach((n, j) => assert.ok(Math.abs(n - quads[i][k][j]) < 1e-6, `corner ${k}`)));
-    for (const n of r.slice(5)) assert.ok(n >= 0 && n <= 1, "the corners stay inside the clip's own picture");
-  });
-  assert.deepEqual(square(quads[0])(1, 1).map(Math.round), [1080, 840]);
-  assert.ok(pinRows([[[0, 0], [100, 0], [100, 100], [0, 100]]], { W, H, mw: 200, mh: 100, times: [0] }).lost === 50, "a wide picture on a square screen loses half");
-});
-
 const py = [process.env.CLAUDE_BRIDGE_PYTHON, fs.existsSync(path.join(os.homedir(), ".shown/python")) && fs.readFileSync(path.join(os.homedir(), ".shown/python"), "utf8").trim(), "python3"].filter(Boolean)
   .find((p) => { try { execFileSync(p, ["-c", "import cv2, numpy"], { stdio: "ignore" }); return true; } catch { return false; } });
 
@@ -92,6 +79,4 @@ test("the tracker holds an object to a fraction of a pixel, and a cover hides an
   assert.ok(r.left < 3, `old digits still there: ${r.left} levels`);
   assert.equal(r.alpha, 255, "the patch covers completely");
   assert.deepEqual(r.lost, [], "never lost");
-  assert.ok(r.corners < 1, `screen corners ${r.corners} px off`);
-  assert.deepEqual(r.weak, [], "no edge lost under the finger");
 });

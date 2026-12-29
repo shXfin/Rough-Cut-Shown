@@ -61,7 +61,6 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
   with `premiere_change_clips` and `premiere_change_items`. Never one clip per call in a loop, and no script for what these do.
 - **Clocks, screens, blurs and labels that move with something are live:** `premiere_track_object` once per shot (it renders: ask first), then
   `premiere_live_timer`, `premiere_cover_area` or `premiere_follow_object`. No rendered overlays; changes take seconds.
-  A green or blue screen that needs a recording on it: `premiere_fill_screen`.
 - **Looking goes through the bridge too:** `premiere_look`, `premiere_read_timeline`, `premiere_read_graphics`, `premiere_render_frames` or the
   saved project. No screenshots of the editor's screen to check something the bridge can read.
 - **New files go into the agent's bin first:** `premiere_import` into it, then `premiere_place_clips` with the `node_id`s. Given a

@@ -133,6 +133,24 @@ test("it waits while the editor works or plays, then goes; a busy editor is neve
   assert.deepEqual(w2.log, []);
 });
 
+test("halfway through a tool it still never lands in the middle of typing or playback: it waits for a short gap", async () => {
+  on();
+  const go = async (busy) => {   // busy(seconds since the tool's first script, sig): what the editor does from then on
+    const w = world(), sig = { idle: 999, premiere: true }, c = wire(w, sig);
+    let t0 = 0;
+    sig.tick = (t) => { if (t0) busy((t - t0) / 1000, sig); };
+    await Q.tool("premiere_place_clip", {}, async () => { await c.eval("1"); t0 = c.clock(); busy(0, sig); await c.eval("app.project.openSequence('id-agent'); 1"); return ok; });
+    return { after: (c.clock() - t0) / 1000, idle: sig.idle, playing: !!sig.playing };
+  };
+  const typing = await go((s, sig) => { sig.idle = s < 40 ? 0.1 : s - 40; });
+  assert.ok(typing.idle >= 0.8 && typing.after > 40 && typing.after < 43, JSON.stringify(typing));
+  const playing = await go((s, sig) => { sig.idle = 5 + s; sig.playing = s < 50; });
+  assert.ok(!playing.playing && playing.after >= 50 && playing.after < 53, JSON.stringify(playing));
+  const never = await go((s, sig) => { sig.idle = 0.1; });
+  assert.ok(never.after >= 120 && never.after < 123, "after two minutes it finishes what it started: " + JSON.stringify(never));
+  Q.end();
+});
+
 test("if the editor opens the agent's sequence, edits stop and it says to ask", async () => {
   on();
   const w = world(), c = wire(w, { idle: 20, premiere: true });

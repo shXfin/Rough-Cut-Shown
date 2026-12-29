@@ -28,15 +28,4 @@ try:
 finally:
     for f in os.listdir(tmp): os.remove(os.path.join(tmp, f))
     os.rmdir(tmp)
-
-# a green screen that turns away, with a finger over its lower edge
-def turned(i):
-    a = math.radians(24 * math.sin(i / 7)); q = np.array([[-75, -150, 0], [75, -150, 0], [75, 150, 0], [-75, 150, 0.0]]) @ np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]).T
-    return np.stack([q[:, 0] * 900 / (850 + q[:, 2]) + 480 + 3 * i, q[:, 1] * 900 / (850 + q[:, 2]) + 270], 1)
-def green(i):
-    q = turned(i); f = cv2.cvtColor(bg, cv2.COLOR_GRAY2BGR).astype(np.float32); m = np.zeros((H * 4, W * 4), np.uint8); cv2.fillConvexPoly(m, np.round(q * 4 + 1.5).astype(np.int32), 255); a = cv2.resize(m, (W, H), interpolation=cv2.INTER_AREA)[..., None] / 255.0
-    f = f * (1 - a) + np.float32([70, 190, 80]) * a; b = q[2:].mean(0); cv2.ellipse(f, (int(b[0]), int(b[1]) + 60), (16, 100), 0, 0, 360, (120, 150, 205), -1, cv2.LINE_AA); return np.clip(f + rng.normal(0, 2, f.shape), 0, 255).astype(np.uint8)
-K = np.median(T.chroma(green(0)[250:290, 460:500].reshape(1, -1, 3))[0], axis=0); q = turned(0) + 0.8; corners, weak = 0, []
-for i in range(24):
-    L = T.likeness(green(i), K); q, seen = T.fit_quad(L, q, 24); q, seen = T.fit_quad(L, q, 8); corners = max(corners, float(np.linalg.norm(q - turned(i), axis=1).max())); weak += [i] if min(seen) < 0.25 else []
-print(json.dumps(dict(corners=round(corners, 2), weak=weak, worst=round(worst, 3), tilt=round(abs(o["old"]["tilt"] - r), 2), left=round(float(np.abs(inner[..., 0].astype(float) - 45).max()), 1), alpha=int(inner[..., 3].min()), lost=[i for i, q in sorted(res.items()) if q["m"] in ("hold", "csrt")])))
+print(json.dumps(dict(worst=round(worst, 3), tilt=round(abs(o["old"]["tilt"] - r), 2), left=round(float(np.abs(inner[..., 0].astype(float) - 45).max()), 1), alpha=int(inner[..., 3].min()), lost=[i for i, q in sorted(res.items()) if q["m"] in ("hold", "csrt")])))
