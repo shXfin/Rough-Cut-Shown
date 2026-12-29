@@ -4,19 +4,17 @@ Tools that turn a Shown launch shoot (camera proxies, recorder audio, shooting s
 
 ## Install or update
 
-Open **Terminal**, paste this line and press Return:
+In the Claude app, open the **Code** tab, paste this and say yes when Claude asks:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/shXfin/Rough-Cut-Shown/main/setup.sh | bash
-```
+> Set up the Premiere bridge on this Mac: run `curl -fsSL https://raw.githubusercontent.com/shXfin/Rough-Cut-Shown/main/setup.sh | bash`, then tell me in plain words what is left for me to do.
 
-The same line for a new Mac, an old version, or just to update. It takes about a minute, needs nothing installed first and
-never asks for a password. At the end it says the one or two things left to do, such as opening the panel in Premiere.
+It is the same for a new Mac, an old version, or just to update. It needs nothing installed first and never asks for a
+password. The first time, one or two things are left for you: quit Claude and open it again, and open the panel in Premiere
+(**Window > Extensions > Premiere Bridge**).
 
-Rather not use Terminal? Tell Claude: *"Set up the Premiere bridge from github.com/shXfin/Rough-Cut-Shown"*, and it runs
-the line for you.
+After that there is nothing to paste: Claude says when there is a new version, you say yes, and it loads by itself.
 
-After that, updates need no terminal at all: Claude says when there is a new version, you say yes, and it loads by itself.
+Rather use Terminal? The part from `curl` to `bash` is the whole install.
 
 ## Start a rough cut
 

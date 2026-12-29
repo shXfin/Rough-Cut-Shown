@@ -19,6 +19,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 
 ### Changed
 - README, runbook and rules: install and update are that one line, and Claude never sends an editor to a terminal
+- README: the install starts with a sentence to paste into Claude, which runs it. Terminal is only the other way
 
 ## 2026-12-29
 
