@@ -20,9 +20,16 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
   - `premiere_split`, `premiere_remove_clips`, `premiere_nest`, `premiere_link`, `premiere_tracks` (mute, lock, rename)
   - `premiere_clean_voice` takes echo and noise off speech, live on the clip. On five bad recordings the average quality score went from 1.80 to 2.65 out of 5
   - `premiere_remove_effects`, `premiere_ease` (keyframes), `premiere_apply_look` (Premiere's own looks), `premiere_version` (a copy, or one reframed to vertical)
+- `premiere_freeze`, `premiere_speed_ramp` and `premiere_switch_camera`: freeze frames, smooth speed ramps, and the same moment from another camera. Checked picture by picture, on 23.976 and 59.94 footage. All three were by hand only before
 - `premiere_change_clips` and `premiere_change_items`: names, on/off, effect values, colour labels and bins for many at once, all checked before the first change
 
+### Faster
+- Everything that moves the rest of the timeline, on a 421-clip test timeline: ripple delete 16 s to 1 s, ten ripple deletes at once 40 s to 6 s, speed change 19 s to 2 s, opening a gap 13 s to 2 s, moving a section 23 s to 5 s. It uses Premiere's own Extract and insert instead of moving clips one by one, and still checks every clip afterwards. In/Out, playhead, selection, track targeting and sync locks stay as they were
+- `premiere_build_sequence`: a third less time on a 65-clip cut, more on longer ones, same result clip for clip (panel 2.4.3)
+- Voice clean-up and other effects on a whole track: about a third less time
+
 ### Fixed
+- A transition that had to be put back after an edit could be lost when it landed one frame off. It tries again, and keeps it if that frame can't be helped
 - `premiere_set_speed` gave the wrong speed on a clip from late in its file (150% came out at 112.6%): Premiere caps it without a word. It lands on the asked speed now, with the same source playing
 - Audio effects can be added to clips (`premiere_set_effect_param` and `premiere_change_clips` with `add_if_missing`): Premiere refused every one before
 - Quiet mode, after live tests in Premiere (panel 2.4.2). Stop could miss a press while Claude was editing: the panel draws itself again several times a second and replaced the button under the finger. It now waits until the button is let go, for every button, and Stop is a real button instead of a grey word. And an edit that was halfway when the editor got busy went ahead after 15 seconds, in the middle of typing or playback: it waits for a short gap now

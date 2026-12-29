@@ -59,6 +59,7 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
   one with gaps: `premiere_ripple_delete_ranges`. A long label (CAM B) comes off first and goes back after, or it gets cut.
   Small trims go through `premiere_trim`: `roll` moves one cut, `slip` picks another moment, `ripple` tightens; on the sound clip
   with `include_linked: false` a roll makes a J or L cut.
+  Freeze frames, speed ramps and the same moment from another camera: `premiere_freeze`, `premiere_speed_ramp`, `premiere_switch_camera`.
 - **Many things in one call:** look with `premiere_look`, place a list with `premiere_place_clips`, and name, switch, colour or sort
   with `premiere_change_clips` and `premiere_change_items`. Never one clip per call in a loop, and no script for what these do.
 - **Clocks, screens, blurs and labels that move with something are live:** `premiere_track_object` once per shot (it renders: ask first), then

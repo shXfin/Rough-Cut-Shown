@@ -323,6 +323,9 @@ The trim tools, the razor and the rest of what an editor does by hand. Limits ar
 | `premiere_split` | Cuts at one or many times, on every track or the ones named |
 | `premiere_remove_clips` | Takes whole clips off; the gap stays, or closes on their own tracks |
 | `premiere_nest` | A stretch, or only some of its tracks, becomes one nested clip |
+| `premiere_freeze` | Freeze frame: from a time to the clip's end, or held for a length with everything after moving later |
+| `premiere_speed_ramp` | Speeds at points inside a clip, smooth between them; the clip keeps its place and length |
+| `premiere_switch_camera` | Shows a clip from another camera at the same moment, from a sequence with the cameras lined up |
 | `premiere_link` | Links or unlinks picture and sound |
 | `premiere_tracks` | Mutes, locks, renames |
 | `premiere_remove_effects` | Takes effects off picture or sound clips |
@@ -334,6 +337,10 @@ The trim tools, the razor and the rest of what an editor does by hand. Limits ar
 - **J and L cuts:** `premiere_trim` with `mode: "roll"` on the sound clip and `include_linked: false`.
 - **Music:** a ripple on every track also cuts the music where the time goes out or in. `ripple: "track"` moves only the clip's own picture and sound.
 - **Voice clean-up:** measured with DNSMOS (speech quality, 1 to 5) on five recordings: three echoey camera mics, a made-up echoey voice and one with a horn in the street. Untouched 1.80 on average, voice isolation at 0.8 gave 2.65, DeNoise with DeReverb 2.63. At full strength it dropped to 2.40: less room, but a thinner voice. It lowers the voice by 1 to 3 dB. Leave a good lav alone.
+- **Freezes** are the clip itself, slowed until the hold is one frame of its file. Effects and position stay, and no still picture is made.
+- **Speed ramps** come in as Time Remapping keyframes inside a small nested sequence (bin "Claude ramps") with a second of spare frames at each end where the file has them, so dissolves keep working. The clip's effects stay on the outside. Its sound is left as it was. Premiere adds the file a second time for this, picture only, named "... (ramp)"; no tool ever edits with that one. Every picture lands within a frame of the curve.
+- **Another camera:** picture only, the sound stays. Effects don't come along, since each camera has its own framing and colour.
+- **Speed:** on a 421-clip timeline a ripple delete takes about 1 second (it was 16), ten at once 6 (it was 40), a speed change 2 (19), opening a gap 2 (13), moving a section 5 (23).
 - **Reframed versions** keep the sequence's height, so 1920x1080 becomes 608x1080 for 9:16.
 ```json
 { "sequence_id": "Main cut", "clip": { "track": "A1", "at": 12 }, "mode": "roll", "edge": "start", "by": "-10f", "include_linked": false }
@@ -593,11 +600,14 @@ Changes existing captions: words, text colour (the whole caption or single words
 | Undo reliably | Snapshots (see Safety) |
 | Read keyframe interpolation | Copied keyframes use Premiere's default; `premiere_ease` sets it again |
 | Remove some transitions | Select it and press Delete |
-| Multicam angle switching, speed ramps, freeze frames | No tool yet: by hand in Premiere |
+| Switch angles of a real multicam clip | `premiere_switch_camera` does it on normal clips, from a sequence with the cameras lined up; a multicam clip itself: by hand |
+| Make Time Remapping keyframes on a clip in place | `premiere_speed_ramp` puts them in a nested sequence |
 
 ## Premiere 27 facts the bridge relies on
 
 Each one was found or confirmed on Premiere Pro 27 with the scratch test below.
+- **Moving many clips:** one `move()` at a time costs about 50 ms each and more as the timeline grows. QE `extract()` closes a stretch on every targeted, sync-locked track at once in about 0.05 s, but clears In/Out, takes the playhead along, and leaves a sound track alone while its picture still fills the stretch. A scripted `insertClip` pushes only the track it lands on, and only when it lands exactly on a clip. A sound-only insert comes out a frame short.
+- **Time Remapping** isn't in the scripting API, but a Final Cut XML with a `timeremap` filter becomes real keyframes. Values must be whole frames; curve handles are ignored. The XML always lands in the project in front, always adds its own copy of the file, and pointing the clip at the original item wipes the ramp.
 - **Unset In/Out** reads as −400000 s. Setting −400000 s puts "not set" back. (QE `setInOutPoints("","")` sets 0 instead.)
 - **Work area:** the scripted work-area setters do nothing.
 - **Source marks snap to frames:** a project item's In/Out snap to the media's frames (rounded down), so clips land up to a frame off and are slipped back.

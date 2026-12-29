@@ -5,6 +5,10 @@ import * as P from "../lib/premiere.mjs";
 import { seqClock, clipRef, clipOut, expectFor, snapshotNote } from "../lib/common.mjs";
 import { withActivity } from "../lib/jobs.mjs";
 import { TPS } from "../lib/timecode.mjs";
+import { keysFor, travel, rampXml, spare } from "../lib/ramp.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const secs = (t) => Math.round((t / TPS) * 1000) / 1000;
 
@@ -107,6 +111,68 @@ export function register(def, { z, S }) {
         const r = await P.call("v2_nest", { sequence_id: info.id, expect, snapshot: a.snapshot, start, end, tracks: a.tracks || null, name: a.name }, { timeoutMs: 180000, label: "nest" });
         const p = await P.call("v2_place_clip", { sequence_id: info.id, snapshot: false, source: { node_id: r.item }, src_in: 0, src_out: end - start, at: start, video_track: r.video, audio_track: r.audio, mode: "overwrite" }, { timeoutMs: 120000, label: "place the nest" });
         return done(r, { nested_sequence: { id: r.id, name: r.name }, placed: p.placed.map((c) => clipOut(clock, c)) });
+      });
+    }
+  );
+
+  def(
+    "premiere_freeze",
+    "Freeze frame. Holds the frame at a time: without hold the clip stays frozen from there to its end (nothing moves, its sound plays on); with hold that frame is held that long and everything after it moves later. Live: the clip keeps its effects, no still picture is made.",
+    { ...S.Common, clip: S.ClipRef, at: S.Time.describe("Timeline time of the frame to hold"), hold: S.Time.optional().describe("How long to hold it. Leave out to freeze to the clip's end"), ripple: z.enum(["sequence", "track"]).optional().describe("With hold: move every track (default, keeps sync, cuts through music) or only the clip's own tracks"), markers: z.enum(["shift", "keep"]).optional(), ignore_locked: z.boolean().optional(), ...S.Safety },
+    async (a) => {
+      const { info, clock } = await seqClock(a.sequence_id);
+      const at = clock.snap(clock.parse(a.at, "at")), hold = a.hold === undefined ? null : clock.snap(clock.parse(a.hold, "hold"));
+      const expect = await expectFor(info, clock, a.expect_layout, [at, at]);
+      return withActivity(`freeze frame in "${info.name}"`, async () => {
+        const r = await P.call("v2_freeze", { sequence_id: info.id, expect, snapshot: a.snapshot, clip: clipRef(clock, a.clip), at, hold, ripple: a.ripple, markers: a.markers, ignore_locked: a.ignore_locked }, { timeoutMs: 180000, label: "freeze" });
+        return done(r, { held: clipOut(clock, r.clip), frames: r.frames, sequence_now_ends: clock.tc(r.newEnd), ...(r.markersShifted ? { markers_shifted: r.markersShifted } : {}), ...(hold ? { sound: "The clip's own sound is silent under the hold." } : {}) });
+      });
+    }
+  );
+
+  def(
+    "premiere_speed_ramp",
+    "Speed ramp on one clip: speeds at points inside it, changing smoothly between them. The clip keeps its place and length on the timeline, so faster parts use up more of the file; its sound is left as it was. The ramp sits in a small nested sequence as normal Time Remapping keyframes; the clip's effects stay on it.",
+    { ...S.Common, clip: S.ClipRef, points: z.array(z.object({ at: S.Time.describe("From the clip's start"), speed: z.number().min(0.05).max(20).describe("1 = 100%") })).min(2).describe('e.g. [{at:0,speed:1},{at:1,speed:1},{at:1.5,speed:4},{at:2.5,speed:1}]. Two points with the same speed hold it'), ease: z.boolean().optional().describe("Smooth changes (default true); false = straight"), name: z.string().optional(), ...S.Safety },
+    async (a) => {
+      const { info, clock } = await seqClock(a.sequence_id);
+      const clip = clipRef(clock, a.clip), i = await P.call("v2_ramp_info", { sequence_id: info.id, clip }), ft = clock.frameTicks;
+      const len = Math.round((i.end - i.start) / ft), pts = a.points.map((p) => ({ f: Math.round(clock.parse(p.at, "at") / ft), speed: p.speed })).sort((x, y) => x.f - y.f);
+      if (pts.some((p, k) => k && p.f === pts[k - 1].f)) throw new Error("Two points are on the same frame. Nothing was changed.");
+      if (pts[pts.length - 1].f > len) throw new Error(`The clip is ${secs(i.end - i.start)} s long; a point is past its end. Nothing was changed.`);
+      const smooth = a.ease !== false, lead = Math.round(i.src_in / ft), need = travel(pts, len, smooth)[len], total = i.media ? Math.floor(i.media / ft) : null;
+      if (total !== null && lead + need > total + 0.5) throw new Error(`That ramp needs ${secs(need * ft)} s of the file and only ${secs((total - lead) * ft)} s are left after the clip's start. Use lower speeds, or slip the clip earlier. Nothing was changed.`);
+      const sp = spare(pts, len, lead, need, total), all = pts.map((p) => ({ f: p.f + sp.head, speed: p.speed })), long = sp.head + len + sp.tail, start = lead - Math.round(sp.head * pts[0].speed);
+      const expect = await expectFor(info, clock, a.expect_layout, [i.start, i.end]), fps = TPS / ft;
+      const name = a.name || `${i.name.replace(/ \(ramp\)$/, "")} ramp ${clock.tc(i.start).replace(/;/g, ":")}`, file = path.join(os.tmpdir(), `claude-ramp-${process.pid}-${Date.now()}.xml`);
+      fs.writeFileSync(file, rampXml({ name, clip: i.name, path: i.path, fps, fileFps: i.file_fps || fps, width: i.width, height: i.height, len: long, start, total: total ?? lead + Math.ceil(need) + 60, keys: keysFor(all, long, smooth) }));
+      try {
+        return await withActivity(`speed ramp in "${info.name}"`, async () => {
+          const r = await P.call("v2_ramp", { sequence_id: info.id, expect, snapshot: a.snapshot, clip: { node_id: i.node_id }, xml: file, lead: start * ft, head: sp.head * ft, tail: sp.tail * ft }, { timeoutMs: 180000, label: "speed ramp" });
+          return done(r, { clip: clipOut(clock, r.clip), ramp_sequence: r.ramp, ...(r.notes.length ? { notes: r.notes } : {}), file_used: `${secs(need * ft)} s of the file in ${secs(i.end - i.start)} s`, to_change_it: "Undo or bring back the snapshot, then run this again with other points; or open the nested sequence and move its Time Remapping keyframes." });
+        });
+      } finally { fs.rmSync(file, { force: true }); }
+    }
+  );
+
+  def(
+    "premiere_switch_camera",
+    "Show clips of a cut from another camera at exactly the same moment, picture only (the sound stays). sync_sequence_id is the sequence with the cameras lined up under each other. Leave out to_track to list which cameras have each moment. A clip's effects belong to its camera, so they don't come along.",
+    { ...S.Common, clips: z.array(S.ClipRef).min(1), sync_sequence_id: z.string(), to_track: z.string().optional().describe('The camera\'s track in the sync sequence, e.g. "V2"'), ...S.Safety },
+    async (a) => {
+      const { info, clock } = await seqClock(a.sequence_id);
+      const found = await P.call("v2_cameras", { sequence_id: info.id, sync: a.sync_sequence_id, clips: a.clips.map((c) => clipRef(clock, c)) }, { timeoutMs: 120000 });
+      const show = (c) => ({ track: c.track, camera: c.clip, ...(c.covers ? {} : { note: "stops before the clip ends" }) });
+      if (!a.to_track) return { clips: found.clips.map((c) => ({ clip: c.name, on: c.track, at: clock.tc(c.start), shown_from: c.now, other_cameras: c.cameras.map(show) })) };
+      const to = a.to_track.toUpperCase(), items = found.clips.map((c) => {
+        const cam = c.cameras.find((x) => x.track === to);
+        if (!cam || !cam.covers) throw new Error(`${to} ${cam ? "stops before the end of" : "has nothing at the moment of"} "${c.name}" at ${clock.tc(c.start)}. Cameras there: ${c.cameras.filter((x) => x.covers).map((x) => `${x.track} ${x.clip}`).join(", ") || "none"}. Nothing was changed.`);
+        return { source: { node_id: cam.item }, src_in: cam.src_in, src_out: cam.src_in + c.len, at: c.start, video_track: c.track, name: cam.clip };
+      });
+      const expect = await expectFor(info, clock, a.expect_layout, null);
+      return withActivity(`switching camera in "${info.name}"`, async () => {
+        const r = await P.call("v2_place_clips", { sequence_id: info.id, expect, snapshot: a.snapshot, items }, { timeoutMs: 180000, label: "switch camera" });
+        return done(r, { switched: r.placed.map((p) => clipOut(clock, p[0])) });
       });
     }
   );

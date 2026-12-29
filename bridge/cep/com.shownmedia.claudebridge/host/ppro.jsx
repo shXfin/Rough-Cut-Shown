@@ -106,7 +106,7 @@
     function findByPath(path) {
         var target = U.normPath(path);
         return findItem(function (c) {
-            try { return U.normPath(c.getMediaPath()) === target; } catch (e) { return false; }
+            try { return U.normPath(c.getMediaPath()) === target && !/ \(ramp\)$/.test(c.name); } catch (e) { return false; }
         });
     }
 
@@ -231,31 +231,32 @@
     }
 
     function clipAt(track, sec) {
-        for (var i = 0; i < track.clips.numItems; i++) {
+        for (var i = track.clips.numItems - 1; i >= 0; i--) { // from the end: a cut is built from the front, so it is the last one
             if (close(secs(track.clips[i].start), sec, 0.05)) { return track.clips[i]; }
         }
         return null;
     }
 
-    function clipIds(seq) {
+    // The clips from `from` seconds on. Placing one there can't add any before it, so the rest of a long timeline is left unread.
+    function clipIds(seq, from) {
         var ids = {};
         var groups = [seq.videoTracks, seq.audioTracks];
         for (var g = 0; g < groups.length; g++) {
             for (var t = 0; t < groups[g].numTracks; t++) {
                 var tr = groups[g][t];
-                for (var c = 0; c < tr.clips.numItems; c++) { ids[String(tr.clips[c].nodeId)] = true; }
+                for (var c = tr.clips.numItems - 1; c >= 0 && secs(tr.clips[c].end) > from - 0.1; c--) { ids[String(tr.clips[c].nodeId)] = true; }
             }
         }
         return ids;
     }
 
     // Remove anything a failed placement attempt added, so a retry can't leave junk on the timeline.
-    function removeNewClips(seq, before) {
+    function removeNewClips(seq, before, from) {
         var groups = [seq.videoTracks, seq.audioTracks];
         for (var g = 0; g < groups.length; g++) {
             for (var t = 0; t < groups[g].numTracks; t++) {
                 var tr = groups[g][t];
-                for (var c = tr.clips.numItems - 1; c >= 0; c--) {
+                for (var c = tr.clips.numItems - 1; c >= 0 && secs(tr.clips[c].end) > from - 0.1; c--) {
                     if (!before[String(tr.clips[c].nodeId)]) { try { tr.clips[c].remove(false, false); } catch (e) {} }
                 }
             }
@@ -271,13 +272,13 @@
         ];
         var last = null;
         for (var i = 0; i < attempts.length; i++) {
-            var before = clipIds(seq);
+            var before = clipIds(seq, sec);
             try {
                 attempts[i]();
                 if (clipAt(track, sec)) { return true; }
                 last = "clip did not land at " + sec + "s";
             } catch (e) { last = e.message; }
-            removeNewClips(seq, before);
+            removeNewClips(seq, before, sec);
         }
         throw new Error("Could not place '" + item.name + "' at " + sec + "s (" + last + ")");
     }
@@ -374,7 +375,12 @@
         if (!a.segments || !a.segments.length) { throw new Error("segments is required"); }
         var bin = a.bin ? getOrCreateBin(a.bin) : null;
         var sources = [];
-        for (var i = 0; i < a.segments.length; i++) { sources.push(resolveSource(a.segments[i], bin)); }
+        var known = {}; // one look per file, not one per segment: a project can hold thousands of items
+        for (var i = 0; i < a.segments.length; i++) {
+            var key = String(a.segments[i].nodeId) + "|" + String(a.segments[i].path);
+            if (!known.hasOwnProperty(key)) { known[key] = resolveSource(a.segments[i], bin); }
+            sources.push(known[key]);
+        }
 
         var seq = project().createNewSequenceFromClips(a.name, [sources[0]], bin || insertionBin());
         if (!seq) { throw new Error("Premiere did not create the sequence."); }
@@ -383,16 +389,21 @@
 
         var cursor = 0;
         var placed = [];
-        var touched = [];
+        var touched = [], ranges = [];
         try {
             for (var s = 0; s < a.segments.length; s++) {
                 var seg = a.segments[s];
                 var item = sources[s];
                 if (!(seg.out > seg["in"])) { throw new Error("Segment " + s + " has out <= in"); }
-                if (!U.contains(touched, item)) { touched.push(item); }
-                clearItemRange(item);
+                var had = null;
+                for (var h = 0; h < touched.length; h++) { if (touched[h] === item) { had = ranges[h]; break; } }
+                if (!had) { touched.push(item); ranges.push(had = {}); clearItemRange(item); }
+                // each of these takes Premiere a while, so the old range is moved instead of cleared first; in never passes out
+                var outFirst = had.out !== undefined && seg["in"] >= had.out - 0.1;
+                if (outFirst) { setItemPoint(item, "out", seg.out); }
                 setItemPoint(item, "in", seg["in"]);
-                setItemPoint(item, "out", seg.out);
+                if (!outFirst) { setItemPoint(item, "out", seg.out); }
+                had.out = seg.out;
                 var vt = U.num(seg.video_track, 0);
                 var track = seq.videoTracks.numTracks > vt ? seq.videoTracks[vt] : null;
                 var hasVideo = true;

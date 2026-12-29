@@ -9,7 +9,7 @@
 function bootBridgePanel() {
   "use strict";
 
-  var BRIDGE_VERSION = "2.4.2";
+  var BRIDGE_VERSION = "2.4.3";
   var PORTS = { PPRO: 47811, AEFT: 47812 };
   var MAX_BODY = 8 * 1024 * 1024;
 
