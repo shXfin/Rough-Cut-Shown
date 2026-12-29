@@ -9,9 +9,16 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Updates without a terminal: `adobe_status` and `tools/check_bridge.sh` look on GitHub, Claude says there is a new version, and runs the update itself after a yes
 - `premiere_place_clips`: up to 500 clips in one call, all checked before the first. In a test on a 160-clip timeline about 3 times faster than one at a time, before counting Claude's own time between calls
 - `premiere_look`: what's on a timeline, clip by clip with effects and keyframes, plus small exact pictures, in 1 to 2 seconds
+- Live clocks, covers and tracking, with no rendered overlays (on one job, re-rendering a phone's clock after every change cost 6 to 8 hours):
+  - `premiere_track_object` follows a phone, screen, face or prop through a shot: one render, about 10 to 20 seconds in all for a 5 to 10 second shot
+  - `premiere_live_timer` is a clock that runs by itself in one editable text graphic. Over filmed digits it patches them out and matches their size, place, tilt and colour, in about 7 seconds. New start value or look: about 3 seconds
+  - `premiere_cover_area` hides a name, logo, screen or face that moves: a clean patch, a blur or a mosaic
+  - `premiere_follow_object` makes any clip follow it
+  - Moving, trimming or extending the clips afterwards keeps the clock and the movement right
 - `premiere_change_clips` and `premiere_change_items`: names, on/off, effect values, colour labels and bins for many at once, all checked before the first change
 
 ### Fixed
+- Stills from `premiere_render_frames` and `premiere_render_source` were about 3 levels darker than Premiere's own picture (ffmpeg's quick colour conversion). They match to within half a level now
 - The installer ended with a `claude mcp add` command that doesn't exist on a Mac with only the Claude app, so the bridge never reached Claude there. The entry is written directly now, for every folder
 - With two projects open, an import or a new sequence could land in the other project: Premiere hands out the wrong bin for a while after switching. Panel 2.4.1
 - `premiere_place_clip` into the middle of a longer clip cut the rest of that clip short and changed what it showed. The rest stays as it was now

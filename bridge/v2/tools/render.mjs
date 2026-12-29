@@ -9,9 +9,10 @@ import { startJob, withActivity, publicJob } from "../lib/jobs.mjs";
 import { refuseIfBusy } from "../lib/busy.mjs";
 
 const MAX_DIRECT_SECONDS = 30;
+const EXACT = "accurate_rnd+full_chroma_int+full_chroma_inp";   // ffmpeg's quick conversion comes out about 3 levels darker than Premiere
 let presetCache = null;
 
-async function proresPreset(ctx, override) {
+export async function proresPreset(ctx, override) {
   if (override) return ctx.expandHome(override);
   if (presetCache) return presetCache;
   const all = await ctx.findExportPresets();
@@ -46,7 +47,7 @@ async function extract(movie, indices, names) {
   const dir = path.dirname(names[0]);
   const tmpPattern = path.join(dir, `.x-${process.pid}-${Date.now()}-%04d.png`);
   const sel = indices.map((k) => `eq(n\\,${k})`).join("+");
-  await runTool(ffmpeg, ["-v", "error", "-y", "-i", movie, "-vf", `select='${sel}'`, "-fps_mode", "vfr", "-pix_fmt", "rgb24", tmpPattern], { timeoutMs: 300000 });
+  await runTool(ffmpeg, ["-v", "error", "-y", "-i", movie, "-vf", `select='${sel}',scale=flags=${EXACT}`, "-fps_mode", "vfr", "-pix_fmt", "rgb24", tmpPattern], { timeoutMs: 300000 });
   const made = [];
   for (let i = 0; i < names.length; i++) {
     const src = tmpPattern.replace("%04d", String(i + 1).padStart(4, "0"));
@@ -90,7 +91,7 @@ async function waitForMovie(file, timeoutMs, ctxJob) {
  * The shared pipeline: render one or more clusters of a sequence and pull out frames / WAV.
  * frames: frame numbers (sequence-relative); wavRange: [firstFrame, lastFrame] or null
  */
-async function renderPipeline(ctx, { seqId, clock, seqName, frames, wavRange, outDir, preset, mute, useProxies, method, keepMovie, job }) {
+export async function renderPipeline(ctx, { seqId, clock, seqName, frames, wavRange, outDir, preset, mute, useProxies, method, keepMovie, job }) {
   const ft = clock.frameTicks;
   const groups = frames.length ? clusters(frames, Math.round(clock.fps * 2)) : [];
   if (wavRange) {

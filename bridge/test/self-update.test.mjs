@@ -50,7 +50,7 @@ test("a new tool, a changed one and a removed one arrive in a running session, w
     install(s.br, (v2) => {
       edit(path.join(v2, "tools/timeline.mjs"), "export function register(def, ctx) {\n  const { z, S } = ctx;", `export function register(def, ctx) {\n  const { z, S } = ctx;
   def("premiere_brand_new", "Says which version answers", {}, async () => ({ version: "new" }));`);
-      edit(path.join(v2, "index.mjs"), "captionGraphics, many, quietTool]", "captionGraphics, many]");
+      edit(path.join(v2, "index.mjs"), "captionGraphics, many, live, quietTool]", "captionGraphics, many, live]");
     });
     assert.ok(await until(() => s.notes.length), "Claude is told: " + s.err());
     await wait(500);

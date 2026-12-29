@@ -25,12 +25,12 @@ const AWAY = 120;
 const READS = new Set(["adobe_status", "premiere_get_project", "premiere_get_sequence", "premiere_read_timeline", "premiere_read_captions", "premiere_read_graphics",
   "premiere_find_words", "premiere_list_effects", "premiere_job_status", "premiere_job_cancel", "premiere_timecode", "premiere_versioned_path", "premiere_quiet"]);
 const NEW = new Set(["premiere_import", "premiere_build_sequence", "premiere_save"]);   // add to the project, touch no sequence
-const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_look", "premiere_render_frames", "premiere_render_source", "premiere_bleep"]);
+const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_look", "premiere_render_frames", "premiere_render_source", "premiere_bleep", "premiere_track_object"]);
 const SCREEN = new Set(["premiere_open_sequence", "premiere_open_project"]);
 // May have to bring the sequence to the front (or freeze Premiere a little longer): these wait for a longer pause.
 const FRONT = new Set(["premiere_save", "premiere_import", "premiere_build_sequence", "premiere_lumetri", "premiere_set_effect_param", "premiere_copy_effects", "premiere_transition",
   "premiere_audio_fade", "premiere_place_clip", "premiere_place_clips", "premiere_change_clips", "premiere_look", "premiere_ripple_delete", "premiere_ripple_delete_ranges", "premiere_insert_gap", "premiere_move_range", "premiere_set_speed",
-  "premiere_edit_graphics", "premiere_add_text_graphics", "premiere_captions_to_graphics", "premiere_captions_from_transcripts", "premiere_bleep", "premiere_render_source", "premiere_title_card"]);
+  "premiere_edit_graphics", "premiere_add_text_graphics", "premiere_captions_to_graphics", "premiere_captions_from_transcripts", "premiere_bleep", "premiere_render_source", "premiere_title_card", "premiere_follow_object", "premiere_live_timer", "premiere_cover_area"]);
 
 // A look without pictures only reads; with them its sequence has to come to the front.
 const reads = (name, args) => READS.has(name) || (name === "premiere_look" && args.frames === 0 && !args.times);

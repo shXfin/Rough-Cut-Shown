@@ -2623,6 +2623,132 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         }
         return out;
     }
+    // ================================================================== live clocks, covers and following an object
+    // Keyframes on the clip's own Motion, one per frame: no render, and they stay with the clip when it is moved or trimmed.
+
+    var MOVES = ["Position", "Scale", "Rotation"];
+    function motionOf(c) {
+        var m = findComp(c, "AE.ADBE Motion") || findComp(c, "Motion");
+        if (!m) { fail("'" + c.name + "' has no Motion."); }
+        var o = { comp: m, Position: findParam(m, ["Position"]), Scale: findParam(m, ["Scale"]), Rotation: findParam(m, ["Rotation"]), Width: null }, uni = findParam(m, ["Uniform Scale"]);
+        if (!o.Position || !o.Scale || !o.Rotation) { fail("Can't find Position, Scale and Rotation in the Motion of '" + c.name + "'."); }
+        try { if (uni && !uni.getValue()) { o.Width = findParam(m, ["Scale Width"]); } } catch (e) {}
+        return o;
+    }
+    function isKeyed(p) { try { return !!p.isTimeVarying(); } catch (e) { return false; } }
+
+    // a.rows: [timeline ticks, object x, y (pixels), size, tilt (degrees)], both last ones against the frame it was pointed out on (a.at)
+    F.v2_follow = function (a) {
+        var seq = getSeq(a.sequence_id), W = seq.frameSizeHorizontal, H = seq.frameSizeVertical, f = findClip(seq, a.clip), c = f.clip, i, k;
+        if (f.kind !== "video") { fail("Only picture clips can follow an object."); }
+        if (f.track.isLocked()) { fail(label(f.kind, f.ti) + " is locked."); }
+        var M = motionOf(c), use = [], had = [];
+        for (i = 0; i < 3; i++) { if (a.use[MOVES[i]]) { use.push(MOVES[i]); if (isKeyed(M[MOVES[i]])) { had.push(MOVES[i]); } } }
+        if (had.length && !a.replace) { fail("'" + c.name + "' already has keyframes on " + had.join(", ") + ". Pass replace_keyframes: true to write over them."); }
+        a.snapshot = !!had.length && a.snapshot !== false;
+        return edit(a, seq, "follow an object", function () {
+            var t0 = tk(c.start), kt = function (t) { return keyTimeFor(c, (t - t0) / TPS); }, base = {}, w0 = null, ps = [], n = 0;
+            for (i = 0; i < 3; i++) { base[MOVES[i]] = isKeyed(M[MOVES[i]]) ? M[MOVES[i]].getValueAtTime(kt(a.at)) : M[MOVES[i]].getValue(); }
+            if (M.Width) { w0 = isKeyed(M.Width) ? M.Width.getValueAtTime(kt(a.at)) : M.Width.getValue(); }
+            for (i = 0; i < use.length; i++) { ps.push(M[use[i]]); if (use[i] === "Scale" && M.Width) { ps.push(M.Width); } }
+            for (i = 0; i < ps.length; i++) { if (isKeyed(ps[i])) { ps[i].setTimeVarying(false); } ps[i].setTimeVarying(true); }
+            var px = base.Position[0] * W - a.from[0], py = base.Position[1] * H - a.from[1];
+            for (k = 0; k < a.rows.length; k++) {
+                var r = a.rows[k], t = kt(r[0]), s = a.use.Scale ? r[3] : 1, g = (a.use.Rotation ? r[4] : 0) * Math.PI / 180, co = Math.cos(g) * s, si = Math.sin(g) * s;
+                if (a.use.Position) { M.Position.addKey(t); M.Position.setValueAtKey(t, [(r[1] + co * px - si * py) / W, (r[2] + si * px + co * py) / H], false); }
+                if (a.use.Scale) { M.Scale.addKey(t); M.Scale.setValueAtKey(t, base.Scale * s, false); if (M.Width) { M.Width.addKey(t); M.Width.setValueAtKey(t, w0 * s, false); } }
+                if (a.use.Rotation) { M.Rotation.addKey(t); M.Rotation.setValueAtKey(t, base.Rotation + r[4], false); }
+                n++;
+            }
+            for (i = 0; i < ps.length; i++) { k = ps[i].getKeys(); if (!k || k.length !== n) { fail("Premiere kept " + (k ? k.length : 0) + " of " + n + " keyframes on " + ps[i].displayName + "."); } }
+            did("keyed " + use.join(", ") + " of '" + c.name + "' on " + n + " frames");
+            return { clip: rec(c, f.kind, f.ti, f.ci, false), keys: n };
+        });
+    };
+
+    // Turns a clip that has no movement yet around a point in the picture (degrees, clockwise).
+    F.v2_turn = function (a) {
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip), M = motionOf(f.clip), W = seq.frameSizeHorizontal, H = seq.frameSizeVertical, p = M.Position.getValue();
+        var g = a.by * Math.PI / 180, x = p[0] * W - a.about[0], y = p[1] * H - a.about[1];
+        M.Position.setValue([(a.about[0] + Math.cos(g) * x - Math.sin(g) * y) / W, (a.about[1] + Math.sin(g) * x + Math.cos(g) * y) / H], false);
+        M.Rotation.setValue(M.Rotation.getValue() + a.by, false);
+        return { turned: a.by };
+    };
+
+    // How many keyframes the words of a placed graphic have (a clock: one per change).
+    function textKeys(c) {
+        for (var i = 0; i < c.components.numItems; i++) {
+            if (String(c.components[i].matchName) !== "AE.ADBE Text") { continue; }
+            for (var p = 0; p < c.components[i].properties.numItems; p++) { if (isKeyed(c.components[i].properties[p])) { return c.components[i].properties[p].getKeys().length; } }
+        }
+        return 0;
+    }
+    F.v2_text_keys = function (a) {
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip);
+        if (a.name) { f.clip.name = a.name; }
+        return { clip: rec(f.clip, f.kind, f.ti, f.ci, true), keys: textKeys(f.clip) };
+    };
+
+    // Puts a newly built clock over the one that is there: same time, same place, same movement.
+    F.v2_swap_clock = function (a) {
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip), c = f.clip, i, k, other = [];
+        if (f.track.isLocked()) { fail(label(f.kind, f.ti) + " is locked."); }
+        for (i = 0; i < c.components.numItems; i++) {
+            var mn = String(c.components[i].matchName);
+            if (mn !== "AE.ADBE Text" && mn !== "AE.ADBE Motion" && mn !== "AE.ADBE Opacity" && mn !== "AE.ADBE Graphic Group" && mn !== "AE.ADBE Capsule") { other.push(c.components[i].displayName); }
+        }
+        if (other.length) { fail("'" + c.name + "' has " + other.join(", ") + " on it, which a rebuilt clock would lose. Take it off first and put it back after."); }
+        if (a.check_only) { return { clip: rec(c, f.kind, f.ti, f.ci, false) }; }
+        return edit(a, seq, "change a clock", function () {
+            var start = tk(c.start), end = tk(c.end), oldId = String(c.nodeId), off = !!c.disabled, keep = [], srcs = [[motionOf(c).comp, "AE.ADBE Motion"], [findComp(c, "AE.ADBE Opacity"), "AE.ADBE Opacity"], [findComp(c, "AE.ADBE Graphic Group"), "AE.ADBE Graphic Group"]];
+            for (i = 0; i < srcs.length; i++) {
+                for (k = 0; srcs[i][0] && k < srcs[i][0].properties.numItems; k++) {
+                    var p = srcs[i][0].properties[k], one = { comp: srcs[i][1], at: k, keys: null, value: null };
+                    if (hiddenParam(p.displayName)) { continue; }
+                    try {
+                        if (isKeyed(p)) { one.keys = []; var ks = p.getKeys(); for (var j = 0; j < ks.length; j++) { one.keys.push([keyToClipT(c, ks[j]), p.getValueAtKey(ks[j])]); } }
+                        else { one.value = p.getValue(); }
+                        keep.push(one);
+                    } catch (e) {}
+                }
+            }
+            seq.importMGT(a.mogrt, tstr(start), f.ti, 0);
+            var g = findClip(seq, { track: label("video", f.ti), at: start }), n = g.clip;
+            if (String(n.nodeId) === oldId) { fail("Premiere didn't place the new clock; the old one is still there."); }
+            if (tk(n.end) !== end) { n.end = mkTime(end); }
+            for (i = 0; i < keep.length; i++) {
+                var q = findComp(n, keep[i].comp).properties[keep[i].at];
+                if (keep[i].keys) {
+                    q.setTimeVarying(true);
+                    for (k = 0; k < keep[i].keys.length; k++) { var t = keyTimeFor(n, keep[i].keys[k][0]); q.addKey(t); q.setValueAtKey(t, keep[i].keys[k][1], false); }
+                } else if (!sameValue(q.getValue(), keep[i].value)) { q.setValue(keep[i].value, false); }
+            }
+            if (a.name) { n.name = a.name; }
+            if (off) { n.disabled = true; }
+            did("changed the clock");
+            return { clip: rec(n, g.kind, g.ti, g.ci, false), keys: textKeys(n) };
+        });
+    };
+
+    // A copy of the shot, blurred, that only shows where the matte on the track above it is.
+    F.v2_blur_matte = function (a) {
+        var seq = getSeq(a.sequence_id), src = findClip(seq, a.from), dst = findClip(seq, a.clip), i, set = 0, tried = [];
+        copyEffects(seq, src, seq, dst, { skip_intrinsic: false, only: null, needQE: true });
+        for (i = 0; i < a.effects.length && !set; i++) {
+            var e = a.effects[i], comp = null;
+            app.enableQE();
+            try { if (!qe.project.getVideoEffectByName(e.name)) { continue; } comp = addEffectAnywhere(seq, dst, e.name); } catch (e1) { tried.push(e.name); continue; }
+            for (var k = 0; k < e.set.length; k++) { var p = findParam(comp, [e.set[k][0]]); if (p) { p.setValue(e.set[k][1], false); set++; } }
+            if (!set) { tried.push(e.name); try { comp.remove(); } catch (e2) {} dst = findClip(seq, { node_id: String(dst.clip.nodeId) }); }
+        }
+        if (!set) { fail("This Premiere has none of the blurs this needs (" + tried.join(", ") + ")."); }
+        var m = addEffectAnywhere(seq, dst, "Track Matte Key"), mp = m.properties[0];
+        mp.setValue(a.matte_track, false);
+        if (Number(mp.getValue()) !== a.matte_track) { fail("Couldn't point Track Matte Key at " + label("video", a.matte_track) + "."); }
+        did("masked a blurred copy of '" + src.clip.name + "'");
+        return { clip: rec(dst.clip, dst.kind, dst.ti, dst.ci, false), stack: compNames(dst.clip) };
+    };
+
     F.v2_look = function (a) {
         var seq = getSeq(a.sequence_id), ts = pickTracks(seq, a.tracks || "all"), rows = [], total = 0, state = [], i, k, began = new Date().getTime(), noFx = 0;
         for (i = 0; i < ts.length; i++) {

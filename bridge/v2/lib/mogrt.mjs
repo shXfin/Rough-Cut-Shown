@@ -225,9 +225,10 @@ export function templateText(t, layer = 1) {
  * A one-off copy of a Premiere-made template (opened with templateParts) whose graphic already reads as wanted, to
  * place with importMGT. plan(seq, g) returns the change for the template's graphic (planNewText). ticks: the length
  * Premiere gives the placed clip. frame: the target sequence's [width, height] (a template whose frame differs gets
- * its text scaled down on placing). Returns { buf, id, change }; the copy is re-read and checked first.
+ * its text scaled down on placing). finish(buf) may change the checked project once more (a clock's keyframes).
+ * Returns { buf, id, change }; the copy is re-read and checked first.
  */
-export function buildTextMogrt(t, { plan, ticks, frame }) {
+export function buildTextMogrt(t, { plan, ticks, frame, finish = null }) {
   const change = plan(t.seq, t.g);
   const out = withFrame(t, applySplices(t.buf, buildGraphicSplices(t.buf, [change])), frame);
   // check: still one graphic, its layer reads as planned, transform values as set, frame as asked
@@ -240,7 +241,7 @@ export function buildTextMogrt(t, { plan, ticks, frame }) {
     if (!L2.params[pid] || L2.params[pid].value !== v) throw new Error(`The copy of ${t.label} has the wrong ${pid === "3" ? "position" : `transform value ${pid}`}.`);
   }
   if (frame && s2.frame && (s2.frame[0] !== frame[0] || s2.frame[1] !== frame[1])) throw new Error(`Couldn't give the copy of ${t.label} a ${frame[0]}x${frame[1]} frame.`);
-  return { ...packMogrt(t, out, { ticks, frame }), change };
+  return { ...packMogrt(t, finish ? finish(out) : out, { ticks, frame }), change };
 }
 
 /** The template's inner project with its frame set to the target sequence's (else Premiere scales the text). */

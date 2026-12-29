@@ -743,7 +743,8 @@ Every shot in a review scrub (full scrub or Best 3) carries a label on its own t
 - **On-screen clocks, timers and counters must run forward across cuts.** A call timer, a stopwatch, a progress bar, a wall clock: within one continuous moment its number must move forward in step with the edit, and between scenes it must never go backwards.
   - Use the same take's other angle at its synced time, so the number continues exactly.
   - If that take has no other angle, borrow another take with one fixed source offset for the whole scene (source = timeline time + K), so the number still runs at real speed.
-  - If no footage has a usable number, push in or reframe until the number is out of frame, or flag it for VFX.
+  - If no footage has a usable number, replace it live: `premiere_track_object` on the phone or screen, then `premiere_live_timer` over the old digits, with the same `shows` and `at` for every shot of that moment. Check it at full size. Only when the screen turns away or the digits can't be covered: reframe, or flag it for VFX.
+  - Never bake a clock, patch or blur into a rendered movie: every later trim or new start value would mean rendering again. (On one job this cost 6 to 8 hours.)
 - **Alternates sit in the timeline, not in other sequences.** Put each alternate (hook, intro, ending) right after the main version it competes with, labelled with who asked for it. Never at the end of the cut, never as a separate sequence.
 - **Legal-risk moments stay in, labelled** ("LEGAL CHECK"). The version without them comes after lock.
 - **Real recordings replace temp voices** (AI or scratch reads) as soon as the client sends them. Generate only the missing words, with a clone of the same voice, and say which words are generated. Check a cloned voice's output before using it (Melius tags each output "male voice" / "female voice": a clone can come out as the wrong voice).

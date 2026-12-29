@@ -441,6 +441,45 @@ Adds new text as real graphics (not pictures), up to 20 per call, live: nothing 
 - **Live edits:** the edited graphic's component chain in the saved project (every object it refers to, renumbered, with every binary value it uses) replaces the graphic inside a copy of Basic Title, which is only the shell. The copy keeps the graphic's own template id, so a graphic placed from a `.mogrt` keeps its link; Premiere still places the new contents. The shell's media clip gets the graphic's own In point (Premiere places a template's clip from its media's In point, and times keyframes by the media), so keys land where they were. A graphic whose objects are shared with the rest of the project is refused. In Premiere 27, `importMGT` at a clip's exact start and length replaces that clip, adds nothing to the project panel, and is one step in the undo history.
 - **One-off templates:** a `.mogrt` made in Premiere is a zip with `definition.json` and a small project holding the graphic. Placing one copies the graphic into the project; Premiere keeps no link to the file, so the copy is deleted right after. Each copy gets the new record and position in its project, its own template id, the wanted length (Premiere places it at that length), and the target sequence's frame size: a template made for another frame size gets its text scaled down when placed (to 56.25% for a 1920x1080 template in a 1080x1920 sequence). Its text controls are left out, because Premiere writes a control's plain words over the layer when placing and the coloured words would be lost; once placed, the graphic's text layer is edited directly. Basic Title keeps its text in Premiere's older JSON form, so new text starts from the record Premiere itself makes of it, with the template's font, size, colour and outline.
 
+### Live clocks, covers and following an object
+
+For screens, props and anything else that moves in a shot. Everything lands as normal clips with keyframes, nothing is baked into a movie, so a new start value, a trim or a move takes seconds. Only `premiere_track_object` renders, once per shot, to look at it.
+
+#### premiere_track_object
+Finds where an object is on every frame, with its size and tilt, from a box drawn on one frame. On made-up shots with a known answer: within a third of a pixel and 0.1 degrees.
+- **Box:** the whole object with its edges, on a frame where it is whole and sharp. Text alone holds worse.
+- **Result:** a `track_file` for the other three tools, and a picture with the box on 8 frames: check that it stays on. `check_these` lists frames where the object was hidden, blurred or changed its look.
+- **Limits:** position, size and tilt; not a screen that turns away from the camera. Up to 30 seconds; longer with `as_job`, through Media Encoder.
+- **Needs** Python with OpenCV (`opencv-contrib-python`). Without it the tool says what to install; clocks that don't follow anything work without it.
+```json
+{ "sequence_id": "...", "clip": { "track": "V1", "at": "00:00:12:00" }, "at": "00:00:12:10", "box": [820, 276, 264, 560], "name": "phone" }
+```
+
+#### premiere_live_timer
+A clock that runs by itself: one text graphic whose words change on the exact frame, up or down, in real time.
+- **Looks like what you write:** `"00:17"`, `"9:59"`, `"1:05:09"`, `"0:09.4"`, `"REC 00:17"`. Minutes roll over into hours.
+- **On a filmed screen:** with `track_file` and `area` (around the old digits) it patches the old digits out, measures their size, place, tilt and colour, matches its own in Premiere's picture, and both follow the object. Digits under 9 pixels tall are too small to match.
+- **Stays editable:** font and colour in Essential Graphics, and its ends can be dragged up to a minute further out (15 seconds with tenths, 5 with hundredths). `change` rebuilds one with a new start value, look or speed and keeps its place and movement.
+- **True across cuts:** `at` is the moment it reads exactly `shows`. Give every shot of the same call the same `shows` and `at`.
+```json
+{ "sequence_id": "...", "shows": "00:17", "track_file": ".../track.json", "area": [900, 440, 130, 50] }
+{ "sequence_id": "...", "change": { "track": "V3", "at": "00:00:14:00" }, "shows": "01:30" }
+```
+
+#### premiere_cover_area
+Hides something on a tracked object for the whole shot: `clean` (a patch of the surface behind it, for plain or evenly shaded surfaces), `blur` or `mosaic` (a masked copy of the shot, so what is under it keeps moving). The patch has no film grain: check it at full size on noisy footage. Blur and mosaic need a media clip at normal speed.
+```json
+{ "sequence_id": "...", "track_file": ".../track.json", "area": [690, 170, 210, 250], "with": "blur", "shape": "ellipse" }
+```
+
+#### premiere_follow_object
+Makes any clip follow a tracked object. Put it where it should sit on the frame the object was pointed out on, then call this. `tilt: false` keeps a label level. A clip that already moves is only changed with `replace_keyframes`.
+```json
+{ "sequence_id": "...", "track_file": ".../track.json", "clips": [{ "track": "V4", "at": "00:00:12:10" }] }
+```
+
+- **Keeping up with the edit:** a track belongs to its shot. When the shot was moved or trimmed since, the tools use its new place. The track, its still and the patches live in "Claude Bridge/Live tracking" next to the project: patches are media in the project, so don't delete that folder.
+
 ### Captions and bleeps
 
 These read word-level transcripts of the **source files**: WhisperX JSON, or a plain list of `{ word, start, end }`. A transcript is matched to its media by file name: `interview_A.json` and `interview_A.words.json` both match `interview_A.mov` or `interview_A_proxy.mp4`. Pass a folder, a list of files, or `{ "media file": "transcript" }`.
@@ -581,6 +620,7 @@ node --test test/*.test.mjs
 No Premiere needed.
 - **unit.test.mjs:** timecode, transcripts, caption cues and bleep ranges.
 - **setup.test.mjs:** `setup.sh` in throwaway home folders: new Mac, no git, old copy, own changes.
+- **live.test.mjs:** what clocks read on every frame, their keyframes inside the graphic, tracks after a move or trim, and the tracker and patch on a made-up shot (skipped without OpenCV).
 - **many.test.mjs** and **scratch-many.mjs:** the tools that do many things in one call, offline and live on the scratch project.
 - **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept), the keyframe fades (key times and levels), speed changes (graphics and still pictures refused with nothing changed, normal clips as before, no unused snapshot left by a failed call), placing text graphics (one template for all, or each its own), live graphic edits (the copy takes the old clip's exact place, name and on/off state; keyframes kept, a transition at an edge added back, a locked track locked again; refusals for a speed of its own, a transition a script can't add, or a moved clip; a copy that doesn't match, or whose keyframes would land elsewhere, taken back with Undo), and that saving and closing for an edit reach only the project being edited.
 - **quiet.test.mjs:** quiet mode: off changes nothing; on, only the named sequence, waiting while the editor works or plays, the flip to the agent's sequence and back inside one script (also when it fails), Stop in the panel, and never starting without the editor's answer. Also the look of captions turned into graphics.
