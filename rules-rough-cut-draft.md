@@ -744,6 +744,7 @@ Every shot in a review scrub (full scrub or Best 3) carries a label on its own t
   - Use the same take's other angle at its synced time, so the number continues exactly.
   - If that take has no other angle, borrow another take with one fixed source offset for the whole scene (source = timeline time + K), so the number still runs at real speed.
   - If no footage has a usable number, replace it live: `premiere_track_object` on the phone or screen, then `premiere_live_timer` over the old digits, with the same `shows` and `at` for every shot of that moment. Check it at full size. Only when the screen turns away or the digits can't be covered: reframe, or flag it for VFX.
+  - A phone, laptop or TV filmed with a green or blue screen: `premiere_fill_screen` with the recording, or the best stand-in so far. Swap it when the final one arrives, and check full-size frames.
   - Never bake a clock, patch or blur into a rendered movie: every later trim or new start value would mean rendering again. (On one job this cost 6 to 8 hours.)
 - **Alternates sit in the timeline, not in other sequences.** Put each alternate (hook, intro, ending) right after the main version it competes with, labelled with who asked for it. Never at the end of the cut, never as a separate sequence.
 - **Legal-risk moments stay in, labelled** ("LEGAL CHECK"). The version without them comes after lock.

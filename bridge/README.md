@@ -478,6 +478,16 @@ Makes any clip follow a tracked object. Put it where it should sit on the frame 
 { "sequence_id": "...", "track_file": ".../track.json", "clips": [{ "track": "V4", "at": "00:00:12:10" }] }
 ```
 
+#### premiere_fill_screen
+Puts a screen recording, video or picture onto a filmed phone, laptop or TV with a green or blue screen. It finds the screen's four corners on every frame, also while the device moves, tilts and turns, pins the media to them, and lays a keyed copy of the shot on top, so rounded corners, the camera hole and fingers stay in front.
+- **Stays live:** three normal clips. Swap the recording with `premiere_replace_media` (one with the same proportions), or slip it to another moment. Move or trim the three together.
+- **Accuracy:** within 0.6 of a pixel on made-up 1080p shots with a known answer, with a finger crossing the glass. Also tried on real footage, down to a phone 38 pixels wide.
+- **Needs** a visible green or blue screen, a media clip at normal speed, and Python with OpenCV as above. Not for a black or switched-on screen. An edge that is covered or out of the picture keeps its last place, and the answer names those frames.
+- **Check** full-size frames: the recording is as sharp as its file, so on a soft or graded shot it may want a little blur or the same grade.
+```json
+{ "sequence_id": "...", "clip": { "track": "V1", "at": "00:00:21:00" }, "at": "00:00:21:12", "point": [950, 560], "media": "/path/app-recording.mov" }
+```
+
 - **Keeping up with the edit:** a track belongs to its shot. When the shot was moved or trimmed since, the tools use its new place. The track, its still and the patches live in "Claude Bridge/Live tracking" next to the project: patches are media in the project, so don't delete that folder.
 
 ### Captions and bleeps

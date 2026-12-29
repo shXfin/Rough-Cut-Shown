@@ -15,6 +15,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
   - `premiere_cover_area` hides a name, logo, screen or face that moves: a clean patch, a blur or a mosaic
   - `premiere_follow_object` makes any clip follow it
   - Moving, trimming or extending the clips afterwards keeps the clock and the movement right
+- `premiere_fill_screen` puts a recording, video or picture onto a filmed green or blue phone, laptop or TV screen, inside Premiere: it follows the four corners while the device moves and turns, and fingers stay in front. About 15 seconds for a 3 to 5 second shot, and the recording can be swapped later. No After Effects
 - `premiere_change_clips` and `premiere_change_items`: names, on/off, effect values, colour labels and bins for many at once, all checked before the first change
 
 ### Fixed

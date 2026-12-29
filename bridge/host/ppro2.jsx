@@ -2730,6 +2730,38 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         });
     };
 
+    // Pins a picture or video to four moving corners. a.rows: [timeline ticks, x, y (fractions of the frame), scale, tilt, then the
+    // corners inside the clip's own picture as fractions: top left, top right, bottom left, bottom right]
+    F.v2_pin = function (a) {
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip), pin = addEffectAnywhere(seq, f, "Corner Pin"), c = f.clip, M = motionOf(c), t0 = tk(c.start), i, k, n = a.rows.length;
+        var ps = [M.Position, M.Scale, M.Rotation, pin.properties[0], pin.properties[1], pin.properties[2], pin.properties[3]];
+        if (M.Width) { fail("'" + c.name + "' has Uniform Scale off."); }
+        for (i = 0; i < ps.length; i++) { ps[i].setTimeVarying(true); }
+        for (k = 0; k < n; k++) {
+            var r = a.rows[k], t = keyTimeFor(c, (r[0] - t0) / TPS), v = [[r[1], r[2]], r[3], r[4], [r[5], r[6]], [r[7], r[8]], [r[9], r[10]], [r[11], r[12]]];
+            for (i = 0; i < ps.length; i++) { ps[i].addKey(t); ps[i].setValueAtKey(t, v[i], false); }
+        }
+        for (i = 0; i < ps.length; i++) { k = ps[i].getKeys(); if (!k || k.length !== n) { fail("Premiere kept " + (k ? k.length : 0) + " of " + n + " keyframes on " + ps[i].displayName + "."); } }
+        did("pinned '" + c.name + "' on " + n + " frames");
+        return { clip: rec(c, f.kind, f.ti, f.ci, false), keys: n };
+    };
+
+    // The shot again on top, with the screen keyed out, cut to the part around the screen: whatever is in front of the glass stays in front.
+    F.v2_key_copy = function (a) {
+        var seq = getSeq(a.sequence_id), src = findClip(seq, a.from), dst = findClip(seq, a.clip), i, p;
+        copyEffects(seq, src, seq, dst, { skip_intrinsic: false, only: null, needQE: true });
+        app.enableQE();
+        var crop = addEffectAnywhere(seq, dst, qe.project.getVideoEffectByName("Crop (Legacy)") && qe.project.getVideoEffectByName("Crop (Legacy)").name ? "Crop (Legacy)" : "Crop"), names = ["Left", "Top", "Right", "Bottom"];
+        for (i = 0; i < 4; i++) { p = findParam(crop, [names[i]]); if (!p) { fail("Crop has no " + names[i] + "."); } p.setValue(a.crop[i], false); }
+        var key = addEffectAnywhere(seq, dst, "Ultra Key"); p = findParam(key, ["Key Color"]);
+        if (!p) { fail("Ultra Key has no Key Color."); }
+        p.setColorValue(255, a.key[0], a.key[1], a.key[2], true);
+        p = p.getColorValue();
+        if (absf(p[1] - a.key[0]) > 1 || absf(p[2] - a.key[1]) > 1 || absf(p[3] - a.key[2]) > 1) { fail("Premiere didn't take the key colour."); }
+        did("keyed the screen out of a copy of '" + src.clip.name + "'");
+        return { clip: rec(dst.clip, dst.kind, dst.ti, dst.ci, false), stack: compNames(dst.clip) };
+    };
+
     // A copy of the shot, blurred, that only shows where the matte on the track above it is.
     F.v2_blur_matte = function (a) {
         var seq = getSeq(a.sequence_id), src = findClip(seq, a.from), dst = findClip(seq, a.clip), i, set = 0, tried = [];
