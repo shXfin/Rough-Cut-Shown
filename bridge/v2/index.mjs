@@ -21,6 +21,7 @@ import * as captionGraphics from "./tools/caption-graphics.mjs";
 import * as quietTool from "./tools/quiet.mjs";
 import * as many from "./tools/many.mjs";
 import * as live from "./tools/live.mjs";
+import * as cut from "./tools/cut.mjs";
 
 export { quiet };   // server.mjs sends every Premiere script and tool call through it
 export { idle };    // and asks this before it swaps these files for a newer version
@@ -63,7 +64,7 @@ export function register(ctx) {
   const S = schemas(ctx.z);
   const def = (name, description, shape, handler) => ctx.tool(name, description, shape, wrap(ctx, handler));
   const c = { ...ctx, S };
-  for (const mod of [timeline, render, jobs, edit, effects, audio, media, captions, captionText, graphicText, captionGraphics, many, live, quietTool]) mod.register(def, c);
+  for (const mod of [timeline, render, jobs, edit, cut, effects, audio, media, captions, captionText, graphicText, captionGraphics, many, live, quietTool]) mod.register(def, c);
 }
 
 /** Extra fields for adobe_status. */

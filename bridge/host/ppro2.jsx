@@ -508,13 +508,24 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return true;
     }
 
-    function razorTrack(seq, kind, ti, ticks) {
+    // only: the tracks being edited. Premiere's razor also cuts the clip's linked sound or picture, so when that sits on
+    // a track outside them the clip is cut on its own.
+    function razorTrack(seq, kind, ti, ticks, only) {
         var cl = trackColl(seq, kind)[ti].clips;
         for (var c = 0; c < cl.numItems; c++) {
             var s = tk(cl[c].start), e = tk(cl[c].end);
             if (s < ticks && e > ticks) {
                 var qt = qeTrack(seq, kind, ti);
-                qt.razor(qeTC(seq, ticks), true, true);
+                var alone = false;
+                if (only) {
+                    var li = linkedTo(cl[c]);
+                    for (var x = 0; x < li.length && !alone; x++) {
+                        var w = trackOfClip(seq, li[x]), inside = false;
+                        for (var y = 0; w && y < only.length; y++) { if (only[y].kind === w.kind && only[y].index === w.index) { inside = true; } }
+                        alone = !inside;
+                    }
+                }
+                if (alone) { qt.razor(qeTC(seq, ticks)); } else { qt.razor(qeTC(seq, ticks), true, true); }
                 // check
                 var cl2 = trackColl(seq, kind)[ti].clips, cut = false;
                 for (var k = 0; k < cl2.numItems; k++) { if (tk(cl2[k].start) === ticks) { cut = true; } }
@@ -1846,6 +1857,25 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return null;
     }
 
+    // A clip from late in its file: Premiere counts its In as if the clip already ran faster, thinks the file is too short,
+    // and quietly gives less speed than asked (50-55 s of a 60 s file at 150% came out at 112.6%). So the clip is slipped to
+    // the start of its file, gets its speed there, and is slipped back. The slip is a number of frames that comes out whole
+    // at the new speed too, so the same source frame plays.
+    function lateSpeed(seq, tf, speed, len) {
+        var ft = frameTicks(seq), id = String(tf.clip.nodeId), now = function () { return findClip(seq, { node_id: id }).clip; };
+        var c = now(), s0 = speedOf(c), real = srcIn(c), top = Math.floor(real / s0 / ft), best = 0, off = 1, d, e;
+        for (d = top; d > 0 && d > top - 100; d--) { e = d * s0 / speed; e = absf(e - Math.round(e)); if (e < off - 0.002) { off = e; best = d; } }
+        if (!best) { return c; }
+        var slip = function (n) { qeItemFor(seq, tf.kind, tf.ti, now()).slip((n < 0 ? "-" : "") + durTC(seq, absf(n) * ft)); };   // plus = earlier in the file
+        slip(best);
+        if (srcIn(now()) > real) { slip(-best); return now(); }
+        qeItemFor(seq, tf.kind, tf.ti, now()).setSpeed(speed, durTC(seq, len), false, false, !!tf.pitch);
+        slip(-Math.round(best * s0 / speed));
+        c = now();
+        if (absf(srcIn(c) - real) > ft * Math.max(1, speed)) { fail("Premiere wouldn't take " + Math.round(speed * 100) + "% for '" + c.name + "' without changing what it shows (" + secs(srcIn(c) - real) + "s off)."); }
+        return c;
+    }
+
     F.v2_set_speed = function (a) {
         var seq = getSeq(a.sequence_id);
         var f = findClip(seq, a.clip);
@@ -1921,6 +1951,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                     want = want + ((end - oldStart) - gotLen);
                 }
                 var got = Number(fresh.getSpeed());
+                if (got < speed - 0.001 && !a.reverse) { tf.pitch = a.maintain_pitch; fresh = lateSpeed(seq, tf, speed, end - oldStart); got = Number(fresh.getSpeed()); }
                 if (absf(got - speed) > 0.001 && absf(got - speed * 100) > 0.1) { fail("Premiere set the speed of '" + fresh.name + "' to " + got + " instead of " + speed + "."); }
                 if (absf((tk(fresh.end) - tk(fresh.start)) - (end - oldStart)) > ft + 1) {
                     fail("Premiere changed the speed but made '" + fresh.name + "' " + secs(tk(fresh.end) - tk(fresh.start)) + "s long instead of " + secs(end - oldStart) + "s.");
@@ -1954,6 +1985,429 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             if (capped.length) { res.note = (res.note ? res.note + " " : "") + "ripple 'none': " + capped.join(", ") + " stopped at the next clip, so less of the source plays."; }
             return res;
         }, true);
+    };
+
+    // ------------------------------------------------------------------ trims, splits, removing clips, nesting (v2/tools/cut.mjs)
+    // How much source a clip can show, in ticks of its file ([0, length]), or null when there is no end (graphics, stills,
+    // adjustment layers, nests). Premiere itself lets a script run a clip past the end of its file, so this is checked first.
+    function sourceLength(c) {
+        try {
+            var pi = c.projectItem;
+            if (!pi || pi.isSequence() || c.isAdjustmentLayer()) { return null; }
+            if (/Column\.Intrinsic\.MediaType>Still Image</.test(String(pi.getProjectMetadata()))) { return null; }
+            var m = /Column\.Intrinsic\.MediaDuration"[^}]*"ColumnValue":"(\d+)/.exec(String(pi.getProjectColumnsMetadata()));
+            return m ? Number(m[1]) : null;
+        } catch (e) { return null; }
+    }
+    function named(f) { return "'" + f.clip.name + "' on " + label(f.kind, f.ti); }
+
+    // Move one edge of a clip: the edge and the source point under it together, or the clip can't be cut any more.
+    // Premiere gives In and Out in timeline time (source time / speed), so the same amount goes on both.
+    function moveEdge(c, side, d) {
+        if (!d) { return; }
+        var e0 = tk(side === "end" ? c.end : c.start), p0 = tk(side === "end" ? c.outPoint : c.inPoint);
+        if (side === "end") { c.end = mkTime(e0 + d); c.outPoint = mkTime(p0 + d); } else { c.start = mkTime(e0 + d); c.inPoint = mkTime(p0 + d); }
+        if (absf(tk(side === "end" ? c.end : c.start) - (e0 + d)) > 2 || absf(tk(side === "end" ? c.outPoint : c.inPoint) - (p0 + d)) > 2) { fail("Premiere didn't take the new " + side + " of '" + c.name + "'."); }
+    }
+    function slipClip(c, d) {
+        var i0 = tk(c.inPoint), o0 = tk(c.outPoint);
+        if (d > 0) { c.outPoint = mkTime(o0 + d); c.inPoint = mkTime(i0 + d); } else { c.inPoint = mkTime(i0 + d); c.outPoint = mkTime(o0 + d); }
+        if (absf(tk(c.inPoint) - (i0 + d)) > 2 || absf(tk(c.outPoint) - (o0 + d)) > 2) { fail("Premiere didn't slip '" + c.name + "'."); }
+    }
+
+    // Why this clip can't have its start / end moved by these amounts, or null.
+    function edgeProblem(seq, f, dStart, dEnd) {
+        var c = f.clip, ft = frameTicks(seq), sp = speedOf(c), len = sourceLength(c), room;
+        if (tk(c.end) + dEnd - tk(c.start) - dStart < ft - 2) { return named(f) + " is only " + secs(tk(c.end) - tk(c.start)) + " s long, so nothing would be left of it"; }
+        if (len === null) { return null; }
+        if (dStart < 0 && srcIn(c) + dStart * sp < -ft * sp / 2) { room = srcIn(c) / sp; return named(f) + " has only " + secs(Math.max(0, room)) + " s of its file left before its start"; }
+        // files end a frame early or late depending on which stream is asked, so one frame of grace
+        if (dEnd > 0 && srcOut(c) + dEnd * sp > len + ft * sp) { room = (len - srcOut(c)) / sp; return named(f) + " has only " + secs(Math.max(0, room)) + " s of its file left after its end"; }
+        return null;
+    }
+    function neighbour(f, side) {   // the clip next to this one, and the gap between them
+        var cl = f.track.clips, s = tk(f.clip.start), e = tk(f.clip.end), id = String(f.clip.nodeId), best = null, gap = null;
+        for (var i = 0; i < cl.numItems; i++) {
+            if (String(cl[i].nodeId) === id) { continue; }
+            var g = side === "end" ? tk(cl[i].start) - e : s - tk(cl[i].end);
+            if (g >= -2 && (gap === null || g < gap)) { gap = g; best = { clip: cl[i], kind: f.kind, ti: f.ti, track: f.track }; }
+        }
+        return best ? { f: best, gap: Math.max(0, gap) } : null;
+    }
+    function trackEntry(seq, f) { var ts = allTracks(seq); for (var i = 0; i < ts.length; i++) { if (ts[i].kind === f.kind && ts[i].index === f.ti) { return ts[i]; } } return null; }
+    function tracksOf(seq, list) {
+        var out = [], seen = {};
+        for (var i = 0; i < list.length; i++) { var k = label(list[i].kind, list[i].ti); if (!seen[k]) { seen[k] = true; out.push(trackEntry(seq, list[i])); } }
+        return out;
+    }
+    function refuseLocked(ts) { for (var i = 0; i < ts.length; i++) { if (ts[i].locked) { fail(ts[i].label + " is locked. Nothing was changed."); } } }
+
+    // Take [A, Z) out of these tracks and close the gap on them.
+    function takeOut(seq, tr, A, Z) {
+        var i, c, removed = 0;
+        for (i = 0; i < tr.length; i++) { razorTrack(seq, tr[i].kind, tr[i].index, A, tr); razorTrack(seq, tr[i].kind, tr[i].index, Z, tr); }
+        for (i = 0; i < tr.length; i++) {
+            var cl = tr[i].track.clips;
+            for (c = cl.numItems - 1; c >= 0; c--) { if (tk(cl[c].start) >= A && tk(cl[c].end) <= Z) { cl[c].remove(false, false); removed++; } }
+        }
+        dropTransitionsIn(seq, tr, A, Z);
+        return { removed: removed, shifted: shiftAfter(seq, tr, Z, A - Z) };
+    }
+
+    // mode ripple | roll | slip | slide | edge. by: ticks, plus = later (slip: plus = a later part of the file).
+    F.v2_trim = function (a) {
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip), mode = a.mode, side = a.edge || "end", d = Number(a.by), ft = frameTicks(seq), i, bad;
+        if (!d) { fail("Nothing to do: that is where it already is."); }
+        var list = [f], linked = a.include_linked !== false ? linkedTo(f.clip) : [];
+        for (i = 0; i < linked.length; i++) { list.push(findClip(seq, { node_id: String(linked[i].nodeId) })); }
+        for (i = 0; i < list.length; i++) {
+            var back = false;
+            try { back = !!list[i].clip.isSpeedReversed(); } catch (e0) {}
+            if (back) { fail(named(list[i]) + " plays backwards, and its source points can't be trimmed safely by script. Nothing was changed."); }
+        }
+        var own = tracksOf(seq, list), E = tk(side === "end" ? f.clip.end : f.clip.start), notes = [], jobs = [];
+        refuseLocked(own);
+        function stop(why) { fail(why + ". Nothing was changed."); }
+        function room(x, s, e) { bad = edgeProblem(seq, x, s, e); if (bad) { stop(bad); } }
+
+        if (mode === "slip") {
+            for (i = 0; i < list.length; i++) { room({ clip: list[i].clip, kind: list[i].kind, ti: list[i].ti }, d < 0 ? d : 0, d < 0 ? 0 : d); jobs.push(list[i]); }
+        } else if (mode === "slide" || mode === "roll" || mode === "edge") {
+            for (i = 0; i < list.length; i++) {
+                var x = list[i], L = neighbour(x, "start"), R = neighbour(x, "end"), at = tk(side === "end" ? x.clip.end : x.clip.start), job = { me: x };
+                if (mode === "slide") {
+                    if (!L || !R || L.gap > 2 || R.gap > 2) { if (i) { notes.push(named(x) + " has no clip right before and after it, so it stayed where it was"); continue; } stop(named(x) + " needs a clip right before and right after it to slide between"); }
+                    room(L.f, 0, d); room(R.f, d, 0); job.L = L.f; job.R = R.f;
+                } else {
+                    if (absf(at - E) > ft / 2) { if (i) { notes.push(named(x) + " ends its own cut somewhere else, so it was left alone"); } continue; }
+                    var n = side === "end" ? R : L;
+                    room(x, side === "start" ? d : 0, side === "end" ? d : 0);
+                    if (mode === "roll") {
+                        if (!n || n.gap > 2) { if (i) { notes.push(named(x) + " has no clip touching that edge, so it was left alone"); continue; } stop(named(x) + " has no clip touching its " + side + ", so there is no cut to roll. Use mode edge or ripple"); }
+                        room(n.f, side === "end" ? d : 0, side === "end" ? 0 : d); job.N = n.f;
+                    } else if ((side === "end" ? d > 0 : d < 0) && n && n.gap < absf(d) - 2) {
+                        stop(named(x) + " would run into '" + n.f.clip.name + "' (" + secs(n.gap) + " s of room). Use mode roll to move the cut between them, or ripple to push everything along");
+                    }
+                }
+                jobs.push(job);
+            }
+        } else if (mode === "ripple") {
+            for (i = 0; i < list.length; i++) {
+                if (absf(tk(side === "end" ? list[i].clip.end : list[i].clip.start) - E) > ft / 2) { notes.push(named(list[i]) + " has its cut somewhere else: check its sync there"); continue; }
+                room(list[i], side === "start" ? d : 0, side === "end" ? d : 0); jobs.push(list[i]);
+            }
+        } else { fail("mode must be ripple, roll, slip, slide or edge."); }
+
+        var all = a.ripple === "track" ? own : unlocked(allTracks(seq));
+        if (mode === "ripple" && a.ripple !== "track") {
+            bad = lockedConflict(allTracks(seq), Math.min(E, E + d));
+            if (bad.length && !a.ignore_locked) { fail("Locked track(s) " + bad.join(", ") + " have clips after the cut; rippling would pull them out of sync. Unlock them, or pass ignore_locked: true or ripple: \"track\". Nothing was changed."); }
+        }
+        return edit(a, seq, mode + " trim", function () {
+            var res = { by: d, edgeWas: E, notes: notes, markersShifted: 0 }, j, recs;
+            if (mode === "slip") {
+                for (j = 0; j < jobs.length; j++) { slipClip(jobs[j].clip, d); }
+            } else if (mode === "ripple") {
+                var shorter = side === "end" ? d < 0 : d > 0, n0 = absf(d);
+                if (shorter) {
+                    var A = side === "end" ? E - n0 : E;
+                    takeOut(seq, all, A, A + n0);
+                    if (a.ripple !== "track") { res.markersShifted = shiftMarkers(seq, A + n0, -n0, a.markers); }
+                } else {
+                    var ids = [], split = [];
+                    for (j = 0; j < jobs.length; j++) { ids.push(String(jobs[j].clip.nodeId)); }
+                    for (j = 0; j < all.length; j++) { if (razorTrack(seq, all[j].kind, all[j].index, E, all)) { split.push(all[j].label); } }
+                    shiftAfter(seq, all, E, n0);
+                    for (j = 0; j < ids.length; j++) { moveEdge(findClip(seq, { node_id: ids[j] }).clip, side, d); }
+                    if (split.length) { notes.push(split.join(", ") + " had a clip running through that point: it was cut there and now has a " + secs(n0) + " s hole. Close it with mode edge, or use ripple: \"track\""); }
+                    if (a.ripple !== "track") { res.markersShifted = shiftMarkers(seq, E, n0, a.markers); }
+                }
+            } else {
+                recs = transRecords(seq, own);
+                for (j = 0; j < jobs.length; j++) {
+                    var J = jobs[j], c = J.me.clip, S0 = tk(c.start), Z0 = tk(c.end);
+                    if (mode === "slide") {
+                        if (d > 0) { moveEdge(J.R.clip, "start", d); moveBy(seq, c, d); moveEdge(J.L.clip, "end", d); } else { moveEdge(J.L.clip, "end", d); moveBy(seq, c, d); moveEdge(J.R.clip, "start", d); }
+                        J.cuts = [S0, Z0];
+                    } else {
+                        var grow = side === "end" ? d > 0 : d < 0;
+                        if (J.N && grow) { moveEdge(J.N.clip, side === "end" ? "start" : "end", d); }
+                        moveEdge(c, side, d);
+                        if (J.N && !grow) { moveEdge(J.N.clip, side === "end" ? "start" : "end", d); }
+                        J.cuts = [E];
+                    }
+                }
+                var onCut = function (t) { for (var q = 0; q < jobs.length; q++) { for (var w = 0; w < jobs[q].cuts.length; w++) { if (absf(jobs[q].cuts[w] - t) < 2) { return t + d; } } } return t; };
+                var mine = [];
+                for (j = 0; j < recs.length; j++) { for (var k = 0; k < jobs.length; k++) { if (jobs[k].me.kind === recs[j].kind && jobs[k].me.ti === recs[j].ti) { mine.push(recs[j]); break; } } }
+                carryTransitions(seq, mine, onCut, onCut);
+            }
+            did(mode + " trim by " + secs(d) + " s");
+            res.newEnd = tk(seq.end);
+            res.clips = [];
+            var a0 = Math.min(E, E + d) - 2 * ft, z0 = Math.max(E, E + d) + 2 * ft, near = clipsIn(seq, a0, z0, false);
+            for (j = 0; j < near.length; j++) { for (var o = 0; o < own.length; o++) { if (own[o].kind === near[j].kind && own[o].index === near[j].track) { res.clips.push(near[j]); } } }
+            return res;
+        }, true);
+    };
+
+    F.v2_clip_edges = function (a) { var f = findClip(getSeq(a.sequence_id), a.clip); return { start: tk(f.clip.start), end: tk(f.clip.end) }; };
+
+    F.v2_split = function (a) {
+        var seq = getSeq(a.sequence_id), ts = pickTracks(seq, a.tracks || "all"), use = unlocked(ts), i, k, work = [], tol = 2;
+        if (a.tracks) { refuseLocked(ts); }
+        for (i = 0; i < a.times.length; i++) {
+            for (k = 0; k < use.length; k++) {
+                var cl = use[k].track.clips, trs = null, j;
+                try { trs = use[k].track.transitions; } catch (e) {}
+                for (j = 0; trs && j < trs.numItems; j++) { if (tk(trs[j].start) < a.times[i] - tol && tk(trs[j].end) > a.times[i] + tol) { fail(use[k].label + " has a transition (" + trs[j].name + ") across " + secs(a.times[i]) + " s; cutting through it would lose it. Nothing was changed."); } }
+                for (j = 0; j < cl.numItems; j++) { if (tk(cl[j].start) < a.times[i] - tol && tk(cl[j].end) > a.times[i] + tol) { work.push({ t: use[k], at: a.times[i] }); } }
+            }
+        }
+        if (!work.length) { fail("No clip runs through " + (a.times.length > 1 ? "those times" : "that time") + ": there is nothing to cut."); }
+        return edit(a, seq, "split", function () {
+            var on = {}, cuts = 0;
+            for (var w = 0; w < work.length; w++) { if (razorTrack(seq, work[w].t.kind, work[w].t.index, work[w].at, use)) { cuts++; on[work[w].t.label] = true; } }
+            journal = []; did("made " + cuts + " cut(s)");
+            var names = [];
+            for (var n in on) { if (has(on, n)) { names.push(n); } }
+            return { cuts: cuts, tracks: names };
+        }, true);
+    };
+
+    F.v2_remove_clips = function (a) {
+        var seq = getSeq(a.sequence_id), list = [], seen = {}, i, k;
+        function add(f) { var id = String(f.clip.nodeId); if (!seen[id]) { seen[id] = true; list.push(f); } }
+        for (i = 0; i < a.clips.length; i++) {
+            var f = findClip(seq, a.clips[i]);
+            add(f);
+            if (a.include_linked !== false) { var li = linkedTo(f.clip); for (k = 0; k < li.length; k++) { add(findClip(seq, { node_id: String(li[k].nodeId) })); } }
+        }
+        refuseLocked(tracksOf(seq, list));
+        return edit(a, seq, "remove clips", function () {
+            var gone = [], spans = {}, key;
+            for (i = 0; i < list.length; i++) {
+                var x = list[i], c = findClip(seq, { node_id: String(x.clip.nodeId) }).clip, s = tk(c.start), e = tk(c.end), t = trackEntry(seq, x);
+                gone.push(rec(c, x.kind, x.ti, 0, false));
+                dropTransitionsIn(seq, [t], s, e);
+                c.remove(false, false);
+                if (!spans[t.label]) { spans[t.label] = { t: t, list: [] }; }
+                spans[t.label].list.push([s, e]);
+            }
+            for (key in spans) {
+                if (!has(spans, key) || a.close_gap !== true) { continue; }
+                spans[key].list.sort(function (p, q) { return q[0] - p[0]; });
+                for (k = 0; k < spans[key].list.length; k++) { shiftAfter(seq, [spans[key].t], spans[key].list[k][1], spans[key].list[k][0] - spans[key].list[k][1]); }
+            }
+            did("removed " + gone.length + " clip(s)");
+            return { removed: gone, newEnd: tk(seq.end) };
+        }, true);
+    };
+
+    // Nest [start, end) of some tracks: Premiere's own subsequence, with the other tracks emptied, then put back in one piece.
+    F.v2_nest = function (a) {
+        var seq = getSeq(a.sequence_id), A = a.start, Z = a.end, ts = pickTracks(seq, a.tracks || "all"), i, k, mine = {}, lowV = null, lowA = null;
+        if (!(Z > A)) { fail("end must be after start."); }
+        refuseLocked(ts);
+        for (i = 0; i < ts.length; i++) {
+            var cl = ts[i].track.clips, any = false;
+            for (k = 0; k < cl.numItems; k++) { if (tk(cl[k].start) < Z && tk(cl[k].end) > A) { any = true; } }
+            if (!any) { continue; }
+            mine[ts[i].label] = true;
+            if (ts[i].kind === "video" && lowV === null) { lowV = ts[i].index; }
+            if (ts[i].kind === "audio" && lowA === null) { lowA = ts[i].index; }
+        }
+        if (lowV === null && lowA === null) { fail("There is nothing on those tracks in that range. Nothing was changed."); }
+        var was = getInOut(seq);
+        return edit(a, seq, "nest", function () {
+            return withFront(seq, function () {
+                var before = seqIds(), nest = null, x, y;
+                try {
+                    seq.setInPoint(A / TPS); seq.setOutPoint(Z / TPS);
+                    seq.createSubsequence(true);
+                } finally { try { seq.setInPoint(was.inT / TPS); seq.setOutPoint(was.outT / TPS); } catch (e) {} }
+                for (x = 0; x < project().sequences.numSequences; x++) { if (!before[String(project().sequences[x].sequenceID)]) { nest = project().sequences[x]; } }
+                if (!nest) { fail("Premiere didn't make the nested sequence."); }
+                nest.name = a.name || (seq.name + " nest");
+                var inner = allTracks(nest);
+                for (x = 0; x < inner.length; x++) { if (!mine[inner[x].label]) { for (y = inner[x].track.clips.numItems - 1; y >= 0; y--) { inner[x].track.clips[y].remove(false, false); } } }
+                for (x = 0; x < ts.length; x++) {
+                    if (!mine[ts[x].label]) { continue; }
+                    razorTrack(seq, ts[x].kind, ts[x].index, A, ts); razorTrack(seq, ts[x].kind, ts[x].index, Z, ts);
+                    for (y = ts[x].track.clips.numItems - 1; y >= 0; y--) { var c = ts[x].track.clips[y]; if (tk(c.start) >= A && tk(c.end) <= Z) { c.remove(false, false); } }
+                    dropTransitionsIn(seq, [ts[x]], A, Z);
+                }
+                did("made the nest \"" + nest.name + "\" and took its clips out");
+                return { id: String(nest.sequenceID), name: nest.name, item: String(nest.projectItem.nodeId), video: lowV === null ? null : label("video", lowV), audio: lowA === null ? null : label("audio", lowA) };
+            });
+        });
+    };
+
+    // ------------------------------------------------------------------ effects off, voice clean-up, easing, tracks, links, looks
+    function clipsFrom(seq, a, kind) {
+        var out = [], i, k, ts;
+        for (i = 0; a.clips && i < a.clips.length; i++) { out.push(findClip(seq, a.clips[i])); }
+        if (a.tracks) { ts = pickTracks(seq, a.tracks); for (i = 0; i < ts.length; i++) { for (k = 0; k < ts[i].track.clips.numItems; k++) { out.push({ clip: ts[i].track.clips[k], kind: ts[i].kind, ti: ts[i].index, ci: k, track: ts[i].track }); } } }
+        if (!out.length) { fail("No clips there. Nothing was changed."); }
+        for (i = 0; kind && i < out.length; i++) { if (out[i].kind !== kind) { fail(named(out[i]) + " is " + (kind === "audio" ? "a picture clip: give the sound clip (an A track)" : "a sound clip: give the picture clip (a V track)") + ". Nothing was changed."); } }
+        return out;
+    }
+    var FIXED = ["Motion", "Opacity", "Time Remapping", "Volume", "Channel Volume", "Panner"];
+    // Take the named effects (or every added one) off a clip. Highest first: removing one renumbers the rest.
+    function dropEffects(seq, f, names) {
+        var it = qeItemFor(seq, f.kind, f.ti, f.clip), gone = [], i, k, n0 = f.clip.components.numItems;
+        for (i = it.numComponents - 1; i >= 0; i--) {
+            var q = it.getComponentAt(i), nm = String(q.name), hit = !names;
+            if (inList(FIXED, nm)) { continue; }
+            for (k = 0; names && k < names.length; k++) { if (lower(names[k]) === lower(nm) || lower(names[k]) + " (legacy)" === lower(nm)) { hit = true; } }
+            if (hit) { q.remove(); gone.push(nm); }
+        }
+        f.clip = findClip(seq, { node_id: String(f.clip.nodeId) }).clip;
+        if (f.clip.components.numItems !== n0 - gone.length) { fail("Premiere didn't take " + gone.join(", ") + " off '" + f.clip.name + "'."); }
+        return gone;
+    }
+    F.v2_remove_effects = function (a) {
+        var seq = getSeq(a.sequence_id), list = clipsFrom(seq, a), i, k, had = 0;
+        for (i = 0; i < list.length; i++) {
+            var n = compNames(list[i].clip);
+            for (k = 0; k < n.length; k++) { if (!inList(FIXED, n[k])) { for (var w = 0; w < (a.effects || [n[k]]).length; w++) { if (lower((a.effects || [n[k]])[w]) === lower(n[k]) || lower((a.effects || [n[k]])[w]) + " (legacy)" === lower(n[k])) { had++; } } } }
+        }
+        if (!had) { fail("None of those clips has " + (a.effects ? a.effects.join(" or ") : "an added effect") + ". The first one has: " + compNames(list[0].clip).join(", ") + ". Nothing was changed."); }
+        return edit(a, seq, "remove effects", function () {
+            return withFront(seq, function () {
+                var out = [];
+                for (i = 0; i < list.length; i++) { var g = dropEffects(seq, list[i], a.effects || null); if (g.length) { out.push({ clip: list[i].clip.name, track: label(list[i].kind, list[i].ti), start: tk(list[i].clip.start), removed: g }); } }
+                did("took effects off " + out.length + " clip(s)");
+                return { clips: out };
+            });
+        }, true);
+    };
+
+    var VOICE = ["AUSoundIsolation", "DeNoise", "DeReverb"];
+    F.v2_clean_voice = function (a) {
+        var seq = getSeq(a.sequence_id), list = clipsFrom(seq, a, "audio"), i;
+        return edit(a, seq, "voice clean-up", function () {
+            return withFront(seq, function () {
+                var mac = false, how = a.off ? "removed" : null, l = qe.project.getAudioEffectList(), done = 0;
+                for (i = 0; i < l.length; i++) { if (String(l[i]) === "AUSoundIsolation") { mac = true; } }
+                for (i = 0; i < list.length; i++) {
+                    var f = list[i], has0 = false, n = compNames(f.clip);
+                    for (var k = 0; k < n.length; k++) { if (inList(VOICE, n[k])) { has0 = true; } }
+                    if (has0) { dropEffects(seq, f, VOICE); }
+                    if (!a.off) {
+                        var set = mac && a.method !== "premiere" ? [["AUSoundIsolation", "Wet/Dry Mix", a.amount]] : [["DeNoise", "Amount", a.amount * 0.5], ["DeReverb", "Amount", a.amount * 0.75]];
+                        how = mac && a.method !== "premiere" ? "voice isolation" : "DeNoise + DeReverb";
+                        for (var s = 0; s < set.length; s++) {
+                            var comp = addQEEffect(seq, f, set[s][0]), p = findParam(comp, [set[s][1]]);
+                            if (!p) { fail(set[s][0] + " has no " + set[s][1] + " here."); }
+                            p.setValue(set[s][2], true);
+                            if (absf(Number(p.getValue()) - set[s][2]) > 0.01) { fail(set[s][0] + ": Premiere kept " + set[s][1] + " at " + p.getValue() + "."); }
+                        }
+                    }
+                    if (!a.off || has0) { done++; }
+                }
+                journal = []; did("voice clean-up on " + done + " clip(s)");
+                return { clips: done, how: how };
+            });
+        }, true);
+    };
+
+    // Keyframe shapes, measured on Premiere 27: 0 straight, 4 hold, 1 slows into the next key, 2 starts slow, 3 both.
+    var EASE = { linear: 0, ease_out: 2, ease_in: 1, ease: 3, hold: 4 };
+    F.v2_ease = function (a) {
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip), comp = findComp(f.clip, a.effect), out = [], i, k;
+        if (!comp) { fail(named(f) + " has no effect called '" + a.effect + "'. Its effects: " + compNames(f.clip).join(", ") + "."); }
+        var ps = [];
+        for (i = 0; i < comp.properties.numItems; i++) {
+            var p = comp.properties[i], v = false;
+            if (hiddenParam(p.displayName) || (a.param && lower(p.displayName) !== lower(a.param))) { continue; }
+            try { v = !!p.isTimeVarying(); } catch (e) {}
+            if (v) { ps.push(p); }
+        }
+        if (!ps.length) { fail((a.param ? comp.displayName + " > " + a.param : comp.displayName) + " on " + named(f) + " has no keyframes. Nothing was changed."); }
+        return guarded(a, function () {
+            for (i = 0; i < ps.length; i++) {
+                var ks = ps[i].getKeys(), n = 0;
+                for (k = 0; k < ks.length; k++) {
+                    var t = keyToClipT(f.clip, ks[k]);
+                    if ((has(a, "from") && t < a.from - 0.02) || (has(a, "to") && t > a.to + 0.02)) { continue; }
+                    ps[i].setInterpolationTypeAtKey(ks[k], EASE[a.shape], true); n++;
+                }
+                out.push({ param: ps[i].displayName, keyframes: n });
+            }
+            did(a.shape + " on '" + f.clip.name + "'");
+            return { effect: comp.displayName, params: out };
+        });
+    };
+
+    F.v2_tracks = function (a) {
+        var seq = getSeq(a.sequence_id), i, t, list = [], out = [], nameIt = false;
+        for (i = 0; i < a.changes.length; i++) { list.push(getTrack(seq, a.changes[i].track)); if (has(a.changes[i], "name")) { nameIt = true; } }
+        function go() {
+            for (i = 0; i < list.length; i++) {
+                var ch = a.changes[i]; t = list[i].track;
+                if (has(ch, "muted")) { t.setMute(ch.muted ? 1 : 0); if (!!t.isMuted() !== !!ch.muted) { fail("Premiere didn't " + (ch.muted ? "mute " : "unmute ") + ch.track + "."); } }
+                if (has(ch, "name")) { qeTrack(seq, list[i].kind, list[i].index).setName(ch.name); if (String(t.name) !== String(ch.name)) { fail("Premiere didn't rename " + ch.track + "."); } }
+                if (has(ch, "locked")) { t.setLocked(ch.locked ? 1 : 0); if (!!t.isLocked() !== !!ch.locked) { fail("Premiere didn't " + (ch.locked ? "lock " : "unlock ") + ch.track + "."); } }
+                out.push({ track: label(list[i].kind, list[i].index), name: String(t.name), muted: !!t.isMuted(), locked: !!t.isLocked() });
+            }
+            did("changed " + out.length + " track(s)");
+            return { tracks: out };
+        }
+        return guarded(a, function () { return nameIt ? withFront(seq, go) : go(); });
+    };
+
+    // Some of Premiere's commands only work on the selection. The editor's own selection goes back afterwards.
+    function withSelected(seq, list, fn) {
+        return withFront(seq, function () {
+            qeSeqFor(seq);   // in quiet mode this is what brings the agent's sequence to the front
+            var ts = allTracks(seq), want = {}, had = [], i, k, c;
+            for (i = 0; i < list.length; i++) { want[String(list[i].clip.nodeId)] = true; }
+            function all(f) { for (i = 0; i < ts.length; i++) { for (k = 0; k < ts[i].track.clips.numItems; k++) { f(ts[i].track.clips[k]); } } }
+            all(function (x) { if (x.isSelected()) { had.push(String(x.nodeId)); } });
+            all(function (x) { c = !!want[String(x.nodeId)]; if (!!x.isSelected() !== c) { x.setSelected(c ? 1 : 0, false); } });
+            try { return fn(); } finally { all(function (x) { c = inList(had, String(x.nodeId)); if (!!x.isSelected() !== c) { x.setSelected(c ? 1 : 0, false); } }); }
+        });
+    }
+    F.v2_link = function (a) {
+        var seq = getSeq(a.sequence_id), list = clipsFrom(seq, a), i, k, seen = {};
+        for (i = 0; i < list.length; i++) { seen[String(list[i].clip.nodeId)] = true; }
+        if (!a.link) { for (i = list.length - 1; i >= 0; i--) { var li = linkedTo(list[i].clip); for (k = 0; k < li.length; k++) { if (!seen[String(li[k].nodeId)]) { seen[String(li[k].nodeId)] = true; list.push(findClip(seq, { node_id: String(li[k].nodeId) })); } } } }
+        if (a.link && list.length < 2) { fail("Linking needs at least two clips (a picture and its sound). Nothing was changed."); }
+        return guarded(a, function () {
+            withSelected(seq, list, function () { if (a.link) { seq.linkSelection(); } else { seq.unlinkSelection(); } });
+            for (i = 0; i < list.length; i++) { var n = linkedTo(list[i].clip).length; if (a.link ? !n : n) { fail("Premiere didn't " + (a.link ? "link " : "unlink ") + named(list[i]) + "."); } }
+            did((a.link ? "linked " : "unlinked ") + list.length + " clips");
+            return { clips: list.length };
+        });
+    };
+    F.v2_looks = function () { var l = app.project.getAllLumetriPresetsList(), o = []; for (var i = 0; i < l.length; i++) { o.push(String(l[i])); } return { looks: o }; };
+    F.v2_apply_look = function (a) {
+        var seq = getSeq(a.sequence_id), list = clipsFrom(seq, a, "video"), i;
+        return edit(a, seq, "look", function () {
+            var had = [];
+            for (i = 0; i < list.length; i++) { had.push(compNames(list[i].clip).length); }
+            withSelected(seq, list, function () { project().applyLumetriPreset(a.look); });
+            var out = [];
+            for (i = 0; i < list.length; i++) {
+                var n = compNames(list[i].clip);
+                if (n.length <= had[i]) { fail("Premiere didn't put '" + a.look + "' on " + named(list[i]) + "."); }
+                out.push({ clip: list[i].clip.name, node_id: String(list[i].clip.nodeId) });
+            }
+            did("look on " + out.length + " clip(s)");
+            return { clips: out };
+        }, true);
+    };
+    F.v2_version = function (a) {
+        var seq = getSeq(a.sequence_id), i;
+        for (i = 0; i < project().sequences.numSequences; i++) { if (project().sequences[i].name === a.name) { fail("There is already a sequence called '" + a.name + "'. Nothing was made."); } }
+        if (!a.ratio) { var c = cloneSeq(seq, a.name, null), r = copyInfo(c); r.size = c.seq.frameSizeHorizontal + "x" + c.seq.frameSizeVertical; did("made \"" + a.name + "\""); return r; }
+        var n = null, was = inFront();
+        try { n = seq.autoReframeSequence(a.ratio[0], a.ratio[1], a.motion || "default", a.name, false); } finally { frontAgain(was); }
+        if (!n) { fail("Premiere didn't make the reframed copy."); }
+        if (String(n.name) !== a.name) { n.name = a.name; }
+        labelClaude(n); did("made \"" + a.name + "\"");
+        return { id: String(n.sequenceID), name: n.name, project: project().name, size: n.frameSizeHorizontal + "x" + n.frameSizeVertical };
     };
 
     // ------------------------------------------------------------------ markers
@@ -2059,7 +2513,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
     function addQEEffect(seq, f, name) {
         var qi = qeItemFor(seq, f.kind, f.ti, f.clip);
-        var fx = f.kind === "audio" ? qe.project.getAudioEffectByName(name) : qe.project.getVideoEffectByName(name);
+        var fx = f.kind === "audio" ? qe.project.getAudioEffectByName(name, 0, false) : qe.project.getVideoEffectByName(name);
         if (!fx) { fail("Premiere has no " + f.kind + " effect called '" + name + "'."); }
         var k0 = compKeys(f.clip);
         if (f.kind === "audio") { qi.addAudioEffect(fx); } else { qi.addVideoEffect(fx); }

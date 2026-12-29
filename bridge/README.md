@@ -313,6 +313,32 @@ Moves sequence markers by an amount: all of them, those in a time range, or thos
 { "delta": "+12f", "names": ["chapter"] }
 ```
 
+### Hands-on cutting
+
+The trim tools, the razor and the rest of what an editor does by hand. Limits are checked before anything changes: how much of the file is left, the next clip, locked tracks. A refused edit changes nothing and says how much room there is. Everything that edits clips saves a copy first (`snapshot: false` skips it).
+
+| Tool | What it does |
+|---|---|
+| `premiere_trim` | `ripple` (everything after follows), `roll` (moves the cut between two clips), `slip` (another part of the file, same place), `slide` (moves a clip between its neighbours), `edge` (one edge into free space). `by` in seconds or frames, or `to` a time |
+| `premiere_split` | Cuts at one or many times, on every track or the ones named |
+| `premiere_remove_clips` | Takes whole clips off; the gap stays, or closes on their own tracks |
+| `premiere_nest` | A stretch, or only some of its tracks, becomes one nested clip |
+| `premiere_link` | Links or unlinks picture and sound |
+| `premiere_tracks` | Mutes, locks, renames |
+| `premiere_remove_effects` | Takes effects off picture or sound clips |
+| `premiere_clean_voice` | Echo and noise off speech, live, with the Mac's voice isolation (or Premiere's DeNoise and DeReverb) |
+| `premiere_ease` | Eases existing keyframes, or makes them straight or hold |
+| `premiere_apply_look` | Finds and applies Premiere's own looks |
+| `premiere_version` | A copy under a new name, or one reframed to 9:16, 4:5, 1:1 |
+
+- **J and L cuts:** `premiere_trim` with `mode: "roll"` on the sound clip and `include_linked: false`.
+- **Music:** a ripple on every track also cuts the music where the time goes out or in. `ripple: "track"` moves only the clip's own picture and sound.
+- **Voice clean-up:** measured with DNSMOS (speech quality, 1 to 5) on five recordings: three echoey camera mics, a made-up echoey voice and one with a horn in the street. Untouched 1.80 on average, voice isolation at 0.8 gave 2.65, DeNoise with DeReverb 2.63. At full strength it dropped to 2.40: less room, but a thinner voice. It lowers the voice by 1 to 3 dB. Leave a good lav alone.
+- **Reframed versions** keep the sequence's height, so 1920x1080 becomes 608x1080 for 9:16.
+```json
+{ "sequence_id": "Main cut", "clip": { "track": "A1", "at": 12 }, "mode": "roll", "edge": "start", "by": "-10f", "include_linked": false }
+```
+
 ### Effects
 
 #### premiere_list_effects
@@ -557,7 +583,7 @@ Changes existing captions: words, text colour (the whole caption or single words
 | Can't | Workaround |
 |---|---|
 | Colour a clip that is already on the timeline | Colour its project item before placing it (`premiere_change_items`), or by hand |
-| Enhance Speech / Enhance Audio | Select the dialogue clips and click Enhance in the Essential Sound panel |
+| Enhance Speech | `premiere_clean_voice` takes off echo and noise; for Enhance Speech itself, click Enhance in the Essential Sound panel |
 | Read or change graphic text (Type tool, Essential Graphics) | `premiere_read_graphics` reads the saved project file; `premiere_edit_graphics` and `premiere_add_text_graphics` place one-off templates with the text already in them, live (keyframed ones too) |
 | Style captions while building them | Save a Track Style once in the Properties panel and apply it to each new caption track; afterwards `premiere_edit_captions` changes font, size, outline and colours on the saved project |
 | Delete a caption track | Delete or hide the old one by hand after making a new version |
@@ -565,9 +591,9 @@ Changes existing captions: words, text colour (the whole caption or single words
 | Copy Lumetri curves / LUT data | Edit > Paste Attributes (the copy report lists what was skipped) |
 | Set the work area | The bridge uses the sequence In/Out instead and restores them |
 | Undo reliably | Snapshots (see Safety) |
-| Read keyframe interpolation | Copied keyframes use Premiere's default; re-ease by hand if it matters |
+| Read keyframe interpolation | Copied keyframes use Premiere's default; `premiere_ease` sets it again |
 | Remove some transitions | Select it and press Delete |
-| Remove an effect from a clip | Remove it in Effect Controls, or right-click the clip > Remove Attributes |
+| Multicam angle switching, speed ramps, freeze frames | No tool yet: by hand in Premiere |
 
 ## Premiere 27 facts the bridge relies on
 
@@ -577,6 +603,11 @@ Each one was found or confirmed on Premiere Pro 27 with the scratch test below.
 - **Source marks snap to frames:** a project item's In/Out snap to the media's frames (rounded down), so clips land up to a frame off and are slipped back.
 - **Speed and source times:** a speed-changed clip's `inPoint` reads divided by its speed (a 30 s In at 50% reads 60 s). Keyframe times stay in real source time.
 - **Changing speed:** setting a slowed clip's end or Out point by script leaves a clip Premiere can't razor. Premiere's own speed call with the new duration doesn't.
+- **Speed late in a file:** Premiere quietly gives less speed than asked when the clip's In, counted at the new speed, runs past the end of the file (50 to 55 s of a 60 s file at 150% came out at 112.6%). The bridge slips the clip to the start of its file, sets the speed and slips it back.
+- **Trimming by script:** set the clip's `end` and `outPoint` by the same amount (or `start` and `inPoint`). Setting only one leaves them out of step. Premiere lets both run past the end of the file or over the next clip.
+- **Audio effects:** `getAudioEffectByName(name)` gives an effect clips refuse; `getAudioEffectByName(name, 0, false)` gives one they take.
+- **Razor:** `razor(time, true, true)` also cuts the linked clip on the other track; `razor(time)` cuts only this one.
+- **Keyframe shapes** (`setInterpolationTypeAtKey`): 0 straight, 1 slows into the next key, 2 starts slow, 3 both, 4 hold.
 - **Transitions don't follow scripted moves.**
   - After a DOM `trackItem.move()`, the clip's transitions stay where the clip was.
   - A QE `move()` deletes the clip's transitions, even ones already moved away from it.
@@ -622,6 +653,7 @@ No Premiere needed.
 - **setup.test.mjs:** `setup.sh` in throwaway home folders: new Mac, no git, old copy, own changes.
 - **live.test.mjs:** what clocks read on every frame, their keyframes inside the graphic, tracks after a move or trim, and the tracker and patch on a made-up shot (skipped without OpenCV).
 - **many.test.mjs** and **scratch-many.mjs:** the tools that do many things in one call, offline and live on the scratch project.
+- **cut.test.mjs** and **scratch-cut.mjs:** the hands-on cutting tools, offline and live on the scratch project (`node test/scratch-cut.mjs <scratch folder>`).
 - **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept), the keyframe fades (key times and levels), speed changes (graphics and still pictures refused with nothing changed, normal clips as before, no unused snapshot left by a failed call), placing text graphics (one template for all, or each its own), live graphic edits (the copy takes the old clip's exact place, name and on/off state; keyframes kept, a transition at an edge added back, a locked track locked again; refusals for a speed of its own, a transition a script can't add, or a moved clip; a copy that doesn't match, or whose keyframes would land elsewhere, taken back with Undo), and that saving and closing for an edit reach only the project being edited.
 - **quiet.test.mjs:** quiet mode: off changes nothing; on, only the named sequence, waiting while the editor works or plays, the flip to the agent's sequence and back inside one script (also when it fails), Stop in the panel, and never starting without the editor's answer. Also the look of captions turned into graphics.
 - **graphic-text.test.mjs:** reading and editing text graphics on a made-up project: words, line breaks, colours, outline, position, shared records, find/replace, refusals, new graphics from a template, and the checks that catch a lost or moved graphic. Also the one-off templates on a made-up `.mogrt`: words, coloured words, position, length and frame size built in, text control left out, templates whose text is in Premiere's older form, and the zip writer. And the whole-graphic copies for live edits: every layer, value and binary value copied with the edit in it, the template link kept, nothing left pointing at a missing object, keyframes copied and the copy starting at the same point of its media, and shared graphics refused; `highlight` leaving other words' colours alone.

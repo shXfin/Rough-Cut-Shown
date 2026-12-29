@@ -15,9 +15,16 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
   - `premiere_cover_area` hides a name, logo, screen or face that moves: a clean patch, a blur or a mosaic
   - `premiere_follow_object` makes any clip follow it
   - Moving, trimming or extending the clips afterwards keeps the clock and the movement right
+- Hands-on cutting: 11 tools for what Claude had to leave to the editor or script by hand. All checked before anything changes, tested live in Premiere and in quiet mode
+  - `premiere_trim`: ripple, roll, slip, slide and single edges, with J and L cuts. It knows how much of the file is left
+  - `premiere_split`, `premiere_remove_clips`, `premiere_nest`, `premiere_link`, `premiere_tracks` (mute, lock, rename)
+  - `premiere_clean_voice` takes echo and noise off speech, live on the clip. On five bad recordings the average quality score went from 1.80 to 2.65 out of 5
+  - `premiere_remove_effects`, `premiere_ease` (keyframes), `premiere_apply_look` (Premiere's own looks), `premiere_version` (a copy, or one reframed to vertical)
 - `premiere_change_clips` and `premiere_change_items`: names, on/off, effect values, colour labels and bins for many at once, all checked before the first change
 
 ### Fixed
+- `premiere_set_speed` gave the wrong speed on a clip from late in its file (150% came out at 112.6%): Premiere caps it without a word. It lands on the asked speed now, with the same source playing
+- Audio effects can be added to clips (`premiere_set_effect_param` and `premiere_change_clips` with `add_if_missing`): Premiere refused every one before
 - Quiet mode, after live tests in Premiere (panel 2.4.2). Stop could miss a press while Claude was editing: the panel draws itself again several times a second and replaced the button under the finger. It now waits until the button is let go, for every button, and Stop is a real button instead of a grey word. And an edit that was halfway when the editor got busy went ahead after 15 seconds, in the middle of typing or playback: it waits for a short gap now
 - Stills from `premiere_render_frames` and `premiere_render_source` were about 3 levels darker than Premiere's own picture (ffmpeg's quick colour conversion). They match to within half a level now
 - The installer ended with a `claude mcp add` command that doesn't exist on a Mac with only the Claude app, so the bridge never reached Claude there. The entry is written directly now, for every folder
