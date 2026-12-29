@@ -89,7 +89,7 @@ export function makeClock(info) {
       if ("s" in value) return parse(Number(value.s), what);
       if ("f" in value) return Number(value.f) * frameTicks;
     }
-    const s = String(value).trim();
+    const s = String(value).trim().replace(/^["'\\]+|["'\\]+$/g, "").trim(); // "\"314f\"" happens: quotes sent twice
     let m;
     if ((m = s.match(/^(\d+(?:\.\d+)?)\s*s?$/i))) return Math.round(Number(m[1]) * TPS);
     if ((m = s.match(/^(\d+)\s*f$/i))) return Number(m[1]) * frameTicks;

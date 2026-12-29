@@ -23,6 +23,7 @@
 # Without Codex the numbers work on their own. SHOWN_LISTEN_OFF=1 turns Astra off. CODEX_BIN, LISTEN_MODEL, LISTEN_EFFORT as in listen.py.
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 import cv2, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # finds picture_notes.py under python -I too
 import picture_notes as pn
 
 USAGE = open(__file__).read().split("\nimport ")[0].replace("# ", "")

@@ -9,7 +9,7 @@
 function bootBridgePanel() {
   "use strict";
 
-  var BRIDGE_VERSION = "2.3.0";
+  var BRIDGE_VERSION = "2.4.0";
   var PORTS = { PPRO: 47811, AEFT: 47812 };
   var MAX_BODY = 8 * 1024 * 1024;
 
@@ -34,6 +34,45 @@ function bootBridgePanel() {
   var TOKEN_FILE = path.join(BRIDGE_HOME, "token");
   var ACT_DIR = path.join(BRIDGE_HOME, "activity");
   var JOB_DIR = path.join(BRIDGE_HOME, "jobs");
+
+  // ---------- a newer version takes over by itself ----------
+  // install.sh replaces this panel's folder while the panel is open. It looks every 5 s; once the new files have been the
+  // same for two looks and Premiere is doing nothing for Claude, it closes its port and reloads its own page, in about a
+  // second. Nothing in Premiere closes, and the Activity list stays.
+  var OWN = ["index.html", "main.js", "ui.js", "detect.js", "host/bridge.jsx", "host/ppro.jsx", "host/aeft.jsx"];
+  function ownFiles() {   // "" while an install is halfway
+    try {
+      var h = crypto.createHash("sha1");
+      for (var i = 0; i < OWN.length; i++) h.update(fs.readFileSync(path.join(extPath, OWN[i])));
+      return h.digest("hex");
+    } catch (e) { return ""; }
+  }
+  function ownTimes() {
+    try { return OWN.map(function (f) { return fs.statSync(path.join(extPath, f)).mtimeMs; }).join(); } catch (e) { return ""; }
+  }
+  var runs = ownFiles(), looked = ownTimes(), newer = "", working = 0, sockets = [];
+  function lookForUpdate() {
+    var t = ownTimes();
+    if (!t || (t === looked && !newer)) return;   // the usual case: seven file times, nothing read
+    looked = t;
+    var now = ownFiles();
+    if (!now || now === runs) { newer = ""; return; }
+    if (now !== newer) { newer = now; return; }   // changed since the last look: wait until the install is finished
+    if (working || readActivity().length) return;
+    reloadPanel();
+  }
+  function reloadPanel() {
+    clearInterval(updateTimer);
+    log("Updating this panel");
+    try { window.sessionStorage.setItem("bridge.events", JSON.stringify(events)); } catch (e) {}
+    var gone = false, go = function () { if (!gone) { gone = true; window.location.reload(); } };
+    if (actWatch) try { actWatch.close(); } catch (e2) {}
+    if (!server) return go();
+    server.close(go);   // the port has to be free before the new page asks for it
+    sockets.forEach(function (s) { try { s.destroy(); } catch (e) {} });
+    setTimeout(go, 1500);
+  }
+  var updateTimer = setInterval(lookForUpdate, 5000);
 
   var LOADER =
     'if (typeof __claudeBridge === "undefined" || !__claudeBridge.hostLoaded) {' +
@@ -143,6 +182,11 @@ function bootBridgePanel() {
   if (window.addEventListener) window.addEventListener("focus", function () { lookDue = true; });
 
   var events = [];   // bridge calls, newest last
+  var updated = false;
+  try {
+    var kept = window.sessionStorage.getItem("bridge.events");
+    if (kept) { updated = true; events = JSON.parse(kept); window.sessionStorage.removeItem("bridge.events"); }
+  } catch (e) {}
   function cancelJob(id) {
     try { fs.mkdirSync(JOB_DIR, { recursive: true }); fs.writeFileSync(path.join(JOB_DIR, id + ".cancel"), "cancel"); }
     catch (e4) { log("cancel failed: " + e4.message, true); }
@@ -176,11 +220,11 @@ function bootBridgePanel() {
     } catch (e) { console.error("panel draw failed: " + e.message); }
   }
 
-  var actTimer = null;
+  var actTimer = null, actWatch = null;
   function watchActivity() {
     try { fs.mkdirSync(ACT_DIR, { recursive: true }); } catch (e) {}
     try {
-      fs.watch(ACT_DIR, function () {
+      actWatch = fs.watch(ACT_DIR, function () {
         if (actTimer) return;
         actTimer = setTimeout(function () { actTimer = null; redraw(); }, 150);
       });
@@ -297,7 +341,8 @@ function bootBridgePanel() {
         var timeoutMs = Math.min(Math.max(Number(payload.timeoutMs) || 60000, 1000), 60 * 60 * 1000);
         var label = payload.label || "script";
         var started = Date.now();
-        return evalScript(LOADER + payload.script, timeoutMs).then(function (raw) {
+        working++;
+        return evalScript(LOADER + payload.script, timeoutMs).then(function (raw) { working--; return raw; }, function (e) { working--; throw e; }).then(function (raw) {
           var bad = raw === "EvalScript error." || raw === undefined || raw === null;
           lookDue = true;   // the agent may have added a sequence or media
           log(label + "  " + (Date.now() - started) + "ms" + (bad ? "  ERROR" : ""), bad);
@@ -313,7 +358,7 @@ function bootBridgePanel() {
     send(res, 404, { ok: false, error: "not found" });
   }
 
-  var server = null;
+  var server = null, tries = 0;
 
   function start() {
     if (!PORT) { setStatus("bad", "Unsupported host app: " + APP); return; }
@@ -322,7 +367,9 @@ function bootBridgePanel() {
       return;
     }
     server = http.createServer(handle);
+    server.on("connection", function (s) { sockets.push(s); s.on("close", function () { sockets.splice(sockets.indexOf(s), 1); }); });
     server.on("error", function (e) {
+      if (e.code === "EADDRINUSE" && tries++ < 8) { setTimeout(start, 700); return; }   // the page before this one is still letting go of it
       var msg = e.code === "EADDRINUSE"
         ? "Port " + PORT + " is busy — is another copy of " + APP_LABEL + " (or this panel) open?"
         : "Server error: " + e.message;
@@ -331,10 +378,13 @@ function bootBridgePanel() {
     });
     server.listen(PORT, "127.0.0.1", function () {
       setStatus("ok", "Ready. Keep this panel open (docked is fine).", APP_LABEL + " " + env.appVersion + ", bridge " + BRIDGE_VERSION + ", port " + PORT);
-      log("bridge " + BRIDGE_VERSION + " ready");
+      tries = 0;
+      log(updated ? "Updated to " + BRIDGE_VERSION : "bridge " + BRIDGE_VERSION + " ready");
+      updated = false;
     });
     setTimeout(function () {   // a warm-up only (every /eval loads them too), so it waits until the panel shows and Premiere settles
-      evalScript(LOADER + '"loaded " + __claudeBridge.hostLoaded', 15000).then(
+      // Premiere keeps the scripts of the panel before this one: they are dropped first, so a new panel never runs old scripts
+      evalScript('__claudeBridge = undefined;' + LOADER + '"loaded " + __claudeBridge.hostLoaded', 15000).then(
         function (r) { log("Premiere scripts loaded", false, r); },
         function (e) { log("script load failed: " + e.message, true); }
       );
@@ -354,7 +404,7 @@ function bootBridgePanel() {
   }
 
   // Exposed for tests.
-  window.__claudeBridgePanel = { start: start, restart: restart, port: PORT, stop: function () { if (server) server.close(); } };
+  window.__claudeBridgePanel = { start: start, restart: restart, lookForUpdate: lookForUpdate, port: PORT, stop: function () { clearInterval(updateTimer); if (actWatch) actWatch.close(); if (server) server.close(); } };
 
   start();
   if (doc) watchActivity();

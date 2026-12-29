@@ -48,8 +48,9 @@ Upgrades only the bridge and leaves Take Finder alone.
 Puts back the most recent backup. `./install.sh --list-backups` lists them, and `./install.sh --rollback <name>` restores a specific one.
 
 **After installing:**
-- **Claude:** sessions that are already running keep the old server. Restart Claude Code (or start a new session) to get the new tools.
-- **Panel:** the panel that's open keeps running the old version until you reopen it (Window > Extensions > Premiere Bridge) or restart Premiere. The v2 tools work with the old panel too; reopening adds the "Claude is editing" line and the Cancel button.
+- **Claude:** running sessions pick up new and changed v2 tools by themselves within a minute, once no job or edit is running (the server loads the installed files and tells Claude its tool list changed). `adobe_status` shows when it last did (`updatedItself`) and any problem (`updateProblem`; the old tools keep working). Only a change to `server.mjs` itself needs Claude Code restarted, and `adobe_status` says so.
+- **Panel (2.4.0 and later):** reloads itself when its installed files change and stay the same for 10 s, never while a script runs or Claude is editing. The Activity list is kept. A panel older than 2.4.0 needs one last reopen (Window > Extensions > Premiere Bridge) or a Premiere restart.
+- **Take Finder (v22 and later):** reloads itself within about 40 s of an install, keeping the scrub you picked and Follow. Older ones need one last reopen.
 
 `adobe_status` shows the server version, whether the v2 tools loaded, the panel version, ffmpeg, and whether proxies are on. When the bridge, its panel or Take Finder is older than the rough-cut repo's last commit (or Premiere still runs an older panel than the one installed), it lists `update` lines for the editor; `tools/check_bridge.sh` checks the same from a terminal.
 
@@ -152,6 +153,19 @@ With two projects open (example path):
 ```json
 { "label": "tighten act 2", "project": "/Volumes/Work/Example/Example.prproj" }
 ```
+
+#### premiere_clean_snapshots
+Lists the copies in **Claude snapshots**, per sequence. Dozens of them make a project big and slow to open. Without `remove` it changes nothing.
+```json
+{ "project": "/Volumes/Work/Example/Example.prproj" }
+```
+To remove old ones, show the editor the list, get their yes, then name each one:
+```json
+{ "remove": ["<id>", "<id>"], "editor_said_yes": true }
+```
+- The project is saved and its file copied next to it first. That copy still has every snapshot.
+- Only the bridge's own copies in that bin can go, and never the sequence in front. One wrong id stops everything.
+- The project gets smaller at the next save.
 
 ### Frames and audio
 
@@ -470,6 +484,7 @@ Changes existing captions: words, text colour (the whole caption or single words
 | Undo reliably | Snapshots (see Safety) |
 | Read keyframe interpolation | Copied keyframes use Premiere's default; re-ease by hand if it matters |
 | Remove some transitions | Select it and press Delete |
+| Remove an effect from a clip | Remove it in Effect Controls, or right-click the clip > Remove Attributes |
 
 ## Premiere 27 facts the bridge relies on
 

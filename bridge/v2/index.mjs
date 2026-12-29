@@ -5,7 +5,7 @@ import * as P from "./lib/premiere.mjs";
 import * as quiet from "./lib/quiet.mjs";
 import { schemas } from "./lib/common.mjs";
 import { findTool, BRIDGE_HOME } from "./lib/files.mjs";
-import { waitForJobs as wait } from "./lib/jobs.mjs";
+import { waitForJobs as wait, idle } from "./lib/jobs.mjs";
 import { updateCheck } from "./lib/update.mjs";
 import * as timeline from "./tools/timeline.mjs";
 import * as render from "./tools/render.mjs";
@@ -21,6 +21,7 @@ import * as captionGraphics from "./tools/caption-graphics.mjs";
 import * as quietTool from "./tools/quiet.mjs";
 
 export { quiet };   // server.mjs sends every Premiere script and tool call through it
+export { idle };    // and asks this before it swaps these files for a newer version
 
 export const V2_VERSION = "2.0.0";
 let ctxRef = null;
@@ -89,8 +90,12 @@ export async function statusInfo() {
     }
   }
   info.home = BRIDGE_HOME;
+  const up = ctxRef && ctxRef.update;
+  if (up && up.at) info.updatedItself = up.at;
+  if (up && up.error) info.updateProblem = `A newer version is installed but didn't load, so this session still has the old tools: ${up.error}`;
   try {   // an out-of-date bridge, panel or Take Finder: the session tells the editor before anything else
     const update = updateCheck(BRIDGE_HOME, info.premierePanel);
+    if (up && up.coreOld) update.push("This Claude session still runs the bridge from before the last install. Its tools work; restart Claude Code when it suits you to finish the update.");
     if (update.length) { info.update = update; info.updateNote = "Tell the editor about this first, word for word, before any other work."; }
   } catch {}
   return info;

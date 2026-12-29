@@ -9,8 +9,9 @@
 #   ./install.sh --list-backups
 #
 # Every install backs up what's there first, to ~/.claude-adobe-bridge/backups/<date-time>/ (last 10 kept).
-# Upgrading doesn't touch running Claude sessions: they keep the server they started with until Claude Code is
-# restarted. The open Premiere Bridge panel keeps running until Premiere restarts or the panel is reopened.
+# Nothing to restart after an upgrade: running Claude sessions, the open Premiere Bridge panel and Take Finder notice
+# the new files within a minute and load them, as soon as nothing is running. (From panel 2.4.0 on; older ones need one
+# last reopen, and Claude Code one last restart.)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EXT="$HOME/Library/Application Support/Adobe/CEP/extensions"
@@ -89,7 +90,7 @@ if [ "$MODE" = rollback ]; then
   [ -d "$SRC/cep/$PANEL" ] && swap_dir "$SRC/cep/$PANEL" "$EXT/$PANEL"
   [ -d "$SRC/cep/$TF" ] && swap_dir "$SRC/cep/$TF" "$EXT/$TF"
   say "Rolled back to: $(/usr/bin/env node "$BR/server.mjs" version 2>/dev/null | head -n 1)"
-  say "Restart Claude Code to use it; reopen the Premiere Bridge panel (or restart Premiere) for the panel."
+  say "Restart Claude Code and reopen the Premiere Bridge panel to be sure everything runs the restored version."
   exit 0
 fi
 
@@ -122,6 +123,7 @@ FF="$(command -v ffmpeg || true)"; FP="$(command -v ffprobe || true)"
   if (process.argv[4]) c.roughcut_repo = process.argv[4];   // the bridge tells every Claude session where the runbook is
   fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n");
 ' "$BR/config.json" "$FF" "$FP" "$HERE"
+[ -n "$FF" ] || { FF="$("$NODE" -e 'try{const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(c.ffmpeg&&require("fs").existsSync(c.ffmpeg))console.log(c.ffmpeg)}catch{}' "$BR/config.json")"; }   # already set up, just not in this shell's PATH
 [ -n "$FF" ] || say "Note: ffmpeg not found. Frames, WAV, bleeps and title cards need it (brew install ffmpeg), then re-run this."
 
 # 2. CEP panels: the bridge (runs the scripts inside the app) and Take Finder
@@ -148,6 +150,10 @@ if ! grep -q '"adobe-bridge"' "$HOME/.claude.json" 2>/dev/null; then
   say "Add the bridge to Claude Code:  claude mcp add adobe-bridge -- \"$NODE\" \"$BR/server.mjs\""
 fi
 say "Next:"
-say "  - Restart Claude Code (or start a new session) to get the new tools. Sessions already running keep the old ones."
-say "  - The Premiere Bridge panel: reopen it (Window > Extensions > Premiere Bridge) or restart Premiere for the new"
-say "    status line and Cancel button. The new tools also work with the panel that's open now."
+RUNNING="$(curl -s -m 2 -H "x-bridge-token: $(cat "$BR/token" 2>/dev/null)" http://127.0.0.1:47811/ping 2>/dev/null | sed -n 's/.*"bridgeVersion":"\([^"]*\)".*/\1/p' || true)"
+case "$RUNNING" in
+  1.*|2.0.*|2.1.*|2.2.*|2.3.*)
+    say "  - One last time: close and reopen the Premiere Bridge panel and Take Finder (Window > Extensions), and restart"
+    say "    Claude Code. From now on all three update themselves." ;;
+  *) say "  - Nothing: Claude Code, the Premiere Bridge panel and Take Finder pick the new version up within a minute." ;;
+esac

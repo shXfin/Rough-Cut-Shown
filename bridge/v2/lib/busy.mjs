@@ -38,6 +38,26 @@ export function adobeCpu() {
   });
 }
 
+/** `ps -A -o time=,comm=` text -> { premiere, encoder } CPU seconds used so far ("12:34.56", "1:02:03.4"). */
+export function parseCpuTime(text) {
+  const rows = String(text).split("\n").map((l) => l.match(/^\s*((?:\d+[:-])*[\d.]+)\s+(.*)$/)).filter(Boolean);
+  return parsePs(rows.map((m) => `${m[1].split(/[:-]/).reduce((sum, x) => sum * 60 + Number(x), 0)} ${m[2]}`).join("\n"));
+}
+
+/**
+ * CPU percent over the next moment. The %cpu of ps is an average over up to a minute, so it still says "busy" well after
+ * a render ended (it refused 9 renders in a row on one job, each time because of the bridge's own render before it).
+ */
+export async function adobeCpuNow(ms = 1500) {
+  const read = () => new Promise((resolve) => execFile("ps", ["-A", "-o", "time=,comm="], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, stdout) => resolve(err ? null : { at: Date.now(), ...parseCpuTime(stdout) })));
+  const a = await read();
+  await new Promise((r) => setTimeout(r, ms));
+  const b = await read();
+  if (!a || !b) return null;
+  const pct = (k) => Math.max(0, (b[k] - a[k]) / ((b.at - a.at) / 1000)) * 100;
+  return { premiere: pct("premiere"), encoder: pct("encoder") };
+}
+
 /** config.json "busy_check": true / { premiere, encoder } -> limits; anything else -> null (check off). */
 export function busyLimits(cfg) {
   const b = cfg && cfg.busy_check;
@@ -47,11 +67,19 @@ export function busyLimits(cfg) {
 }
 
 /** Throw before a render/export if this Mac has the check on and the editor looks busy, unless they said go (evenIfBusy). */
-export async function refuseIfBusy(what, evenIfBusy, cfg = loadConfig()) {
+export async function refuseIfBusy(what, evenIfBusy, cfg = loadConfig(), read = { average: adobeCpu, now: adobeCpuNow }) {
   const limits = busyLimits(cfg);
   if (!limits || evenIfBusy) return;
-  const u = await adobeCpu();
-  const why = u && busyReason(u, limits);
+  const u = await read.average();
+  if (!u || !busyReason(u, limits)) return;
+  // Still busy this moment, or only the average of the last minute? Premiere also needs a few seconds to finish up after
+  // a render of ours, while an editor's playback or export goes on: look for up to ~10 s, and go as soon as it's quiet.
+  let why = null;
+  for (let i = 0; i < 7; i++) {
+    const now = await read.now();
+    why = busyReason(now || u, limits);
+    if (!why || !now) break;
+  }
   if (why) {
     throw new Error(`Not starting ${what}: ${why}. The editor may be watching or exporting. Ask them first; when they say go, call again with even_if_busy: true.`);
   }

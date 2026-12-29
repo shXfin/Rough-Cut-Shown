@@ -103,6 +103,11 @@ export function startJob(kind, label, fn, { pauseMs = 250 } = {}) {
   return job;
 }
 
+/** Nothing running, and no result somebody may still ask for: a new version of these files can take over. */
+export function idle(now = Date.now()) {
+  return !editing && [...jobs.values()].every((j) => j.ended && now - Date.parse(j.ended) > 600e3);
+}
+
 export function getJob(id) {
   return jobs.get(id) || null;
 }

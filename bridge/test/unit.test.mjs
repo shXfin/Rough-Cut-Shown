@@ -225,7 +225,7 @@ test("render: frames group into a few renders", () => {
   assert.throws(() => R.framesFrom(c, {}, F23), /Pass times/);
 });
 
-import { parsePs, busyReason, busyLimits, refuseIfBusy } from "../v2/lib/busy.mjs";
+import { parsePs, parseCpuTime, busyReason, busyLimits, refuseIfBusy } from "../v2/lib/busy.mjs";
 
 test("busy check: reads Premiere and Media Encoder CPU from ps, ignores helpers", () => {
   const ps = [
@@ -249,4 +249,23 @@ test("busy check is off unless this Mac's config turns it on", async () => {
   assert.deepEqual(busyLimits({ busy_check: true }), { premiere: 150, encoder: 40 });
   assert.deepEqual(busyLimits({ busy_check: { premiere: 300 } }), { premiere: 300, encoder: 40 });
   await refuseIfBusy("the render", false, {}); // off: returns without looking
+});
+
+test("busy check: a high average alone (a render that just ended) doesn't refuse, a busy moment does", async () => {
+  const on = { busy_check: true }, high = async () => ({ premiere: 320, encoder: 0 }), low = async () => ({ premiere: 9, encoder: 0 });
+  await refuseIfBusy("the render", false, on, { average: high, now: low });
+  await assert.rejects(refuseIfBusy("the render", false, on, { average: high, now: high }), /Not starting the render: Premiere is at 320% CPU/);
+  await assert.rejects(refuseIfBusy("the render", false, on, { average: high, now: async () => null }), /Not starting/); // can't tell: careful
+  let looks = 0; // the end of our own last render: busy for a moment, then quiet
+  await refuseIfBusy("the render", false, on, { average: high, now: async () => (++looks < 3 ? { premiere: 200, encoder: 0 } : { premiere: 20, encoder: 0 }) });
+  assert.equal(looks, 3);
+  const app = "/Applications/Adobe Premiere Pro 2027/Adobe Premiere Pro 2027.app/Contents/MacOS/Adobe Premiere Pro 2027";
+  assert.equal(parseCpuTime(`  12:34.50 ${app}`).premiere, 754.5);
+  assert.equal(parseCpuTime(`1:02:03.00 ${app}`).premiere, 3723);
+});
+
+test("a time sent with its quotes doubled is still read", () => {
+  const c = makeClock({ timebase: 10594584000, zeroPoint: 0 });
+  assert.equal(c.parse('"314f"'), c.parse("314f"));
+  assert.equal(c.parse("\\\"00:00:01:00\\\""), c.parse("00:00:01:00"));
 });

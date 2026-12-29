@@ -625,8 +625,8 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             var E = cands[c];
             if (E < s - tol || E > e + tol) { continue; }
             var side = s >= E - tol ? "in" : (e <= E + tol ? "out" : "both");
-            var ok = side === "in" ? near(starts, E) : (side === "out" ? near(ends, E) : (near(starts, E) && near(ends, E)));
-            if (!ok) { continue; }
+            var fits = side === "in" ? near(starts, E) : (side === "out" ? near(ends, E) : (near(starts, E) && near(ends, E)));
+            if (!fits) { continue; }
             var score = Math.min(absf(E - s), absf(E - e), absf(E - (s + e) / 2));
             if (best === null || score < best) { best = score; out = { edge: E, side: side }; }
         }
@@ -1173,6 +1173,40 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
     F.v2_snapshot = function (a) {
         var seq = getSeq(a.sequence_id);
         return snapshot(seq, a.label || "Claude edit");
+    };
+
+    // The bridge's own copies in its "Claude snapshots" bin (nothing else counts, whatever its name), oldest first.
+    function snapshots() {
+        var bin = getBin(BIN_SNAP, false), p = project(), inBin = {}, out = [], i;
+        if (!bin) { return out; }
+        for (i = 0; i < bin.children.numItems; i++) { inBin[String(bin.children[i].nodeId)] = i; }
+        for (i = 0; i < p.sequences.numSequences; i++) {
+            var q = p.sequences[i], node = null;
+            try { node = String(q.projectItem.nodeId); } catch (e) {}
+            if (node === null || inBin[node] === undefined || q.name.indexOf(" - before ") < 1) { continue; }
+            out.push({ id: String(q.sequenceID), name: q.name, of: q.name.substring(0, q.name.lastIndexOf(" - before ")), order: inBin[node] });
+        }
+        out.sort(function (x, y) { return x.order - y.order; });
+        return out;
+    }
+    F.v2_snapshots = function () {
+        var active = project().activeSequence;
+        return { project: project().path, active: active ? String(active.sequenceID) : null, snapshots: snapshots() };
+    };
+    // Remove copies by ID. Every ID is checked before the first one goes; the sequence in front is never removed.
+    F.v2_remove_snapshots = function (a) {
+        var have = {}, list = snapshots(), i, active = project().activeSequence ? String(project().activeSequence.sequenceID) : "", gone = [], left = [];
+        for (i = 0; i < list.length; i++) { have[list[i].id] = list[i].name; }
+        for (i = 0; i < a.ids.length; i++) {
+            if (!have[a.ids[i]]) { fail("Not one of the bridge's snapshots: " + a.ids[i] + ". Nothing was removed."); }
+            if (a.ids[i] === active) { fail("'" + have[a.ids[i]] + "' is open in front of the editor. Nothing was removed."); }
+        }
+        for (i = 0; i < a.ids.length; i++) {
+            try { project().deleteSequence(seqById(a.ids[i])); } catch (e) {}
+            (seqById(a.ids[i]) ? left : gone).push(have[a.ids[i]]);
+        }
+        did("removed " + gone.length + " old snapshot(s)");
+        return { removed: gone, not_removed: left };
     };
 
     F.v2_clone = function (a) {
@@ -1798,7 +1832,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             });
             carryTransitions(seq, otherRecs, function (t) { return t >= oldEnd && shiftBy ? t + shiftBy : t; }, function (t) { return t > oldEnd && shiftBy ? t + shiftBy : t; });
             var inMoved = srcIn(main) - oldIn;
-            var res = { clips: results, oldSpeed: oldSpeed, newSpeed: speed, oldEnd: oldEnd, newEnd: gotEnd, expectedEnd: newEnd };
+            var res = { clips: results, oldSpeed: oldSpeed, newSpeed: speed, oldEnd: oldEnd, newEnd: gotEnd, expectedEnd: newEnd, seqEnd: tk(seq.end) };
             if (absf(inMoved) > ft / 2) { res.note = "Premiere moved the source In by " + secs(inMoved) + "s when the speed changed."; }
             if (capped.length) { res.note = (res.note ? res.note + " " : "") + "ripple 'none': " + capped.join(", ") + " stopped at the next clip, so less of the source plays."; }
             return res;

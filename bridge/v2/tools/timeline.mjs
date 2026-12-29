@@ -1,11 +1,17 @@
 // Reading the timeline, timecode conversion, snapshots.
+import fsp from "node:fs/promises";
+import path from "node:path";
 import * as P from "../lib/premiere.mjs";
+import { withActivity } from "../lib/jobs.mjs";
+import { projectFile, settled } from "../lib/projectfile.mjs";
+import { stamp } from "../lib/files.mjs";
 import { seqClock, clipOut, layoutToken, when } from "../lib/common.mjs";
 
 // Premiere reads an unset In or Out as -400000 s.
 const markOrUnset = (clock, t) => (t === null || t === undefined || t < -1e15 ? "not set" : when(clock, t));
 
-export function register(def, { z, S }) {
+export function register(def, ctx) {
+  const { z, S } = ctx;
   def(
     "premiere_timecode",
     "Convert times for a sequence exactly as Premiere shows them: seconds <-> timecode <-> frame number. Handles 23.976 non-drop (24 timecode frames per real 1.001 s), 29.97/59.94 drop-frame, and a sequence that starts at 01:00:00:00. Every v2 tool accepts any of these forms; use this to check a conversion.",
@@ -79,6 +85,35 @@ export function register(def, { z, S }) {
     async (a) => {
       const r = await P.call("v2_snapshot", { sequence_id: a.sequence_id || null, label: a.label || "Claude edit" });
       return { saved: r.name, id: r.id, bin: "Claude snapshots", project: r.project, label: r.labelWarning || "Magenta" };
+    }
+  );
+
+  def(
+    "premiere_clean_snapshots",
+    'List the copies the bridge saved in the "Claude snapshots" bin, per sequence, and remove old ones: dozens of them make a project big and slow to open. Without remove it only lists. To remove: show the editor the list, get their yes, then pass those ids with editor_said_yes: true. The project is saved and its file copied next to it first (that copy still has every snapshot), and only the bridge\'s own copies can be removed, never the sequence in front.',
+    {
+      project: z.string().optional().describe("Full path of the .prproj. Default: the project Premiere has in front"),
+      remove: z.array(z.string()).min(1).optional().describe("Snapshot ids to remove, from the list"),
+      editor_said_yes: z.boolean().optional().describe("Only true after the editor agreed to remove exactly these")
+    },
+    async (a) => {
+      const file = await projectFile(ctx, a);
+      const now = await P.inProject(file, () => P.call("v2_snapshots", {}));
+      const by = {};
+      for (const s of now.snapshots) (by[s.of] ||= []).push({ id: s.id, name: s.name, ...(s.id === now.active ? { open_in_front: true } : {}) });
+      if (!a.remove) return { project: file, snapshots: now.snapshots.length, by_sequence: by, ...(now.snapshots.length > 10 ? { tip: "More than 10: suggest removing all but the newest 3 of each sequence, and ask the editor first." } : {}) };
+      if (!a.editor_said_yes) throw new Error("Nothing was removed. Show the editor which snapshots would go and ask them first, then call again with editor_said_yes: true.");
+      const names = new Map(now.snapshots.map((s) => [s.id, s.name]));
+      const wrong = a.remove.filter((id) => !names.has(id));
+      if (wrong.length) throw new Error(`Not the bridge's snapshots: ${wrong.join(", ")}. Nothing was removed.`);
+      return withActivity("removing old snapshots", async () => {
+        await P.inProject(null, () => P.call("v2_save_project", { path: file }, { timeoutMs: 300000, label: "saving the project" }));
+        await settled(file);
+        const copy = path.join(path.dirname(file), `${path.basename(file, ".prproj")} - before removing snapshots ${stamp()}.prproj`);
+        await fsp.copyFile(file, copy, fsp.constants.COPYFILE_EXCL);
+        const r = await P.inProject(file, () => P.call("v2_remove_snapshots", { ids: [...new Set(a.remove)] }, { timeoutMs: 300000 }));
+        return { ...r, kept: now.snapshots.length - r.removed.length, project_copy: copy, note: "Not saved yet: the project gets smaller at the next save. The copy still has every snapshot." };
+      });
     }
   );
 }

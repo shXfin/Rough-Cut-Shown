@@ -25,6 +25,9 @@ function same(repo, prefix, dest, keep) {   // every file the last commit has un
 }
 function panelVersion(text) { return ((text || "").match(/var BRIDGE_VERSION = "([^"]+)"/) || [])[1] || ""; }
 
+// From these versions on, the panel (2.4.0) and running Claude sessions load an installed update by themselves.
+export function reloadsItself(version) { const [a, b] = String(version || "").split(".").map(Number); return a > 2 || (a === 2 && b >= 4); }
+
 export function updateCheck(bridgeHome, runningPanel) {
   let repo = "";
   try { repo = JSON.parse(fs.readFileSync(path.join(bridgeHome, "config.json"), "utf8")).roughcut_repo || ""; } catch {}
@@ -34,19 +37,23 @@ export function updateCheck(bridgeHome, runningPanel) {
     let server = false;
     try { server = blob(path.join(bridgeHome, "server.mjs")) === git(repo, ["rev-parse", "HEAD:bridge/server.mjs"]).trim(); } catch {}
     if (!server || !same(repo, "bridge/v2", path.join(bridgeHome, "v2")) || !same(repo, "bridge/host", path.join(bridgeHome, "host")))
-      out.push(`The Premiere bridge on this Mac is not the latest: ${fix}, then restart Claude Code.`);
+      out.push(`The Premiere bridge on this Mac is not the latest: ${fix}. Nothing to restart: Claude picks it up within a minute.`);
     const panel = path.join(EXT, "com.shownmedia.claudebridge");
     let installed = "";
     try { installed = panelVersion(fs.readFileSync(path.join(panel, "main.js"), "utf8")); } catch {}
     if (!same(repo, "bridge/cep/com.shownmedia.claudebridge", panel)) {
       let latest = "";
       try { latest = panelVersion(git(repo, ["show", "HEAD:bridge/cep/com.shownmedia.claudebridge/main.js"])); } catch {}
-      out.push(`The Premiere Bridge panel on this Mac is not the latest (${installed || "not installed"}, latest ${latest || "?"}): ${fix}, then close and reopen the panel.`);
-    } else if (runningPanel && installed && String(runningPanel) !== installed) {
-      out.push(`Premiere is still running Premiere Bridge ${runningPanel} but ${installed} is installed: close and reopen it (Window > Extensions > Premiere Bridge), or restart Premiere.`);
+      out.push(`The Premiere Bridge panel on this Mac is not the latest (${installed || "not installed"}, latest ${latest || "?"}): ${fix}${reloadsItself(runningPanel) ? ". The panel reloads itself." : ", then close and reopen the panel, for the last time: it updates itself from then on."}`);
+    } else if (runningPanel && installed && String(runningPanel) !== installed && !(reloadsItself(runningPanel) && Date.now() - fs.statSync(path.join(panel, "main.js")).mtimeMs < 300e3)) {
+      out.push(`Premiere is still running Premiere Bridge ${runningPanel} but ${installed} is installed: close and reopen it (Window > Extensions > Premiere Bridge), or restart Premiere.${reloadsItself(runningPanel) ? "" : " This is the last time: it updates itself from then on."}`);
     }
     if (!same(repo, "panel-takefinder", path.join(EXT, "com.shownmedia.takefinder"), p => /^panel-takefinder\/(index\.html|CSXS\/)/.test(p)))
-      out.push(`Take Finder on this Mac is not the latest: ${fix}, then close and reopen Take Finder.`);
+    {
+      let tf = 0;
+      try { tf = +((fs.readFileSync(path.join(EXT, "com.shownmedia.takefinder", "index.html"), "utf8").match(/<span class="v">v(\d+)</) || [])[1] || 0); } catch {}
+      out.push(`Take Finder on this Mac is not the latest: ${fix}${tf >= 22 ? ". Take Finder reloads itself within a minute." : ", then close and reopen Take Finder, for the last time: it reloads itself from then on."}`);
+    }
   } catch { /* no git or an unreadable repo: nothing to say */ }
   return out;
 }

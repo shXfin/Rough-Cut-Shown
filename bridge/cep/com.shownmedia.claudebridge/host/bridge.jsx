@@ -87,6 +87,16 @@ var __claudeBridge = (function () {
     api.stringify = stringify;
     api.execIsolated = true;
 
+    // Premiere's ExtendScript has no JSON, and scripts use it anyway (53 failed scripts in past jobs): give them one.
+    try {
+        if (typeof JSON === "undefined") {
+            $.global.JSON = {
+                stringify: function (v) { return v === undefined ? undefined : stringify(v); },
+                parse: function (s) { return eval("(" + String(s) + ")"); }
+            };
+        }
+    } catch (e) {}
+
     // Run arbitrary ExtendScript source; the value of the last expression is returned.
     api.exec = function (src) {
         try {

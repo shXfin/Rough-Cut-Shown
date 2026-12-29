@@ -2,6 +2,28 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-29
+
+### Added
+- The bridge updates itself (the editor: "we don't have reopens anymore, make sure you fix this"). After `./install.sh`, running Claude sessions load new and changed tools, and the Premiere Bridge panel (2.4.0) and Take Finder (v22) reload themselves, all within about a minute and never while a script, job or edit runs. A new version that doesn't load changes nothing, and `adobe_status` says why. Older versions need one last reopen and one last Claude Code restart
+- Bridge: `premiere_clean_snapshots` lists the copies the bridge saved, per sequence, and removes old ones after the editor's yes (44 of them had made one project slow to open). The project file is copied first, and only the bridge's own copies can go
+- Scripts run in Premiere can use `JSON` (many hand-written scripts failed on it in past jobs)
+
+### Fixed
+- Text edits that failed with "Premiere Pro isn't reachable" while Premiere was open (15 times on one job). The panel closes an idle connection after 5 seconds, and after reading a big project the bridge sent its next request on the closed one. Every request has its own connection now. This also removes a hidden 5 minute limit on long exports
+- A dropped connection is reported as that, with its cause, and says the script may have run
+- `premiere_run_jsx` refuses `refreshMedia()`: reloading a clip whose file was being written again crashed Premiere. The message says what to do instead
+- The busy check no longer refuses a render because of the bridge's own render just before it: it looks at what Premiere uses at that moment, not at the average of the last minute, and gives it up to 10 seconds to finish up
+- The older tools find a sequence in any open project, not only the one in front, and refuse a name that is in more than one of the others
+- `premiere_set_speed` reports where the sequence ends, not where the clip ends
+- A time sent with its quotes doubled is read instead of refused
+- `tools/picture_check.py` also starts under `python -I`
+- `./install.sh` no longer says ffmpeg is missing when it's already set up
+- `bridge/test/scratch-premiere.mjs` reads picture results again (they end with a timing line now)
+
+### Changed
+- Rules: new renders get new names, snapshots are the editor's to remove, and why exposure and walk-throughs still need somebody to look
+
 ## 2026-12-17
 
 ### Added

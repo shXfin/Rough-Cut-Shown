@@ -280,8 +280,10 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 ## Camera sound under every take, and Take Finder on any sequence (2026-12-15)
 - **Tell the editor when their bridge is old.** Not every editor updates. At the start of every session run
   `tools/check_bridge.sh` (after `git pull --ff-only`); `adobe_status` lists the same under `update`. Any UPDATE line
-  goes to the editor first, word for word, with its command: `./install.sh`, then restart Claude Code or reopen the
-  panel. It compares the install with the repo's last commit, so it's only as new as the last pull.
+  goes to the editor first, word for word, with its command (`./install.sh`). From bridge panel 2.4.0 and Take Finder
+  v22 nothing needs restarting after that: Claude, the panel and Take Finder load the install by themselves within a
+  minute, once nothing is running. Older ones need one last reopen, and the message says so. It compares the install
+  with the repo's last commit, so it's only as new as the last pull.
 - **Every scrub and rough cut carries the main camera's own sound** on the bottom audio track: under every take, the
   same length as the picture, switched off and linked to the take. The editor: dragging the cut-up dialogue stops at
   the end of its piece; the camera's track runs through the whole recording. `build_scrub.py` adds it (the camera's
@@ -847,6 +849,18 @@ A previz is a quick 3D render (example: headless Blender, EEVEE) used as the mot
 - **When a gen comes back,** compare it with the previz at the same times before blaming either. If the previz is clean at that moment, the fix is a prompt line naming the time and the fault.
 - **Tagged reference images pull the camera towards their framing.** Tag an end-frame image for its look only, or match the previz's final framing to it; otherwise the gen jumps to it near the end.
 - **Give the whole copy-ready prompt every time,** with the exact node name for every tag, and check those nodes exist.
+
+## Lessons from past bridge jobs (2026-12-29)
+- **A new render gets a new file name, always.** Writing over a clip Premiere has open and then reloading it hung and
+  crashed Premiere. Use `premiere_versioned_path`, then `premiere_replace_media`. `premiere_run_jsx` refuses
+  `refreshMedia()` for this reason.
+- **Old snapshots are the editor's to remove.** When `premiere_clean_snapshots` lists more than 10, suggest removing all but
+  the newest 3 per sequence. Remove only after their yes.
+- **"Dropped the connection" isn't "not reachable".** The script may have run: read the timeline before running it again.
+- **Judging exposure and walk-throughs by numbers doesn't work yet** (tried on a full shoot, two cameras). A face's
+  brightness mostly tells people apart, not good exposure from bad, so never use it as a limit. Whole-picture brightness
+  follows the framing. "Covered for a moment, then the same picture" was right 2 times in 20. Somebody has to look:
+  1 frame a second on B-roll before it's used, and Astra's pass in `picture_check.py --sequence`.
 
 ## How to write these rules (hard rule)
 - Every rule must make sense on any project. Write the general principle; a project's specifics (a character's name, "the phone", one camera's numbers) can only appear as a labelled example.

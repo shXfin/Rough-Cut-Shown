@@ -39,12 +39,26 @@
             if (!p.activeSequence) { throw new Error("No active sequence. Open a sequence or pass sequence_id."); }
             return p.activeSequence;
         }
-        for (var i = 0; i < p.sequences.numSequences; i++) {
-            var s = p.sequences[i];
-            if (String(s.sequenceID) === String(id) || s.name === id) { return s; }
-        }
-        throw new Error("Sequence not found: " + id);
+        return findSequence(p, id).sequence;
     }
+
+    // With two projects open, app.project is the one in front and the sequence can be in the other: every open project is
+    // searched, the one in front first. A name that is in more than one of the others is refused.
+    function findSequence(p, id) {
+        var list = [p], found = [], i, k, s;
+        try { for (i = 0; i < app.projects.numProjects; i++) { if (app.projects[i].path !== p.path) { list.push(app.projects[i]); } } } catch (e) {}
+        for (i = 0; i < list.length; i++) {
+            for (k = 0; k < list[i].sequences.numSequences; k++) {
+                s = list[i].sequences[k];
+                if (String(s.sequenceID) === String(id)) { return { sequence: s, project: list[i] }; }
+                if (s.name === id) { found.push({ sequence: s, project: list[i], front: i === 0 }); }
+            }
+        }
+        if (!found.length) { throw new Error("Sequence not found in any open project: " + id); }
+        if (found.length > 1 && !found[0].front) { throw new Error("More than one open project has a sequence called " + id + ". Pass its ID."); }
+        return found[0];
+    }
+    function openIt(seq) { return findSequence(project(), seq.sequenceID).project.openSequence(seq.sequenceID); }
 
     function seqFps(seq) {
         try { var tb = parseFloat(seq.timebase); if (tb > 0) { return U.round(TICKS / tb, 3); } } catch (e) {}
@@ -316,7 +330,7 @@
 
     fns.ppro_open_sequence = function (a) {
         var seq = getSequence(a.sequence_id);
-        var opened = project().openSequence(seq.sequenceID);
+        var opened = openIt(seq);
         return { opened: opened !== false, sequence: seqSummary(seq) };
     };
 
@@ -389,7 +403,7 @@
 
     fns.ppro_export_frame = function (a) {
         var seq = getSequence(a.sequence_id);
-        project().openSequence(seq.sequenceID);
+        openIt(seq);
         if (U.has(a, "seconds")) { seq.setPlayerPosition(ticks(a.seconds)); }
         app.enableQE();
         var q = qe.project.getActiveSequence();

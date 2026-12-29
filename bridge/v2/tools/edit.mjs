@@ -25,7 +25,7 @@ function transitionsOut(clock, t) {
 
 function finish(clock, r, extra = {}) {
   const out = { ...extra };
-  if (r.newEnd !== undefined) out.sequence_now_ends = clock.tc(r.newEnd);
+  if (r.newEnd !== undefined) out.sequence_now_ends = clock.tc(r.seqEnd ?? r.newEnd);   // speed: newEnd is the clip's
   const tr = transitionsOut(clock, r.transitions);
   if (tr) out.transitions = tr;
   const note = snapshotNote(r);

@@ -44,7 +44,7 @@ button.on{color:var(--pick);border-color:var(--pick)}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v21</span></h1>
+  <h1>Take Finder<span class="v">v22</span></h1>
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
   <div class="src"><span class="k">Your cut</span><b id="cname" class="dim">the sequence you have open</b></div>
@@ -61,7 +61,7 @@ button.on{color:var(--pick);border-color:var(--pick)}
   <div id="list"></div>
 </div>
 <script>
-// Take Finder v21. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v22. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -276,6 +276,11 @@ async function tick(){
   if (pos.id && sig !== lastSig) { lastSig = sig; try { await follow(pos); } catch (e) {} }
   setTimeout(tick, document.hidden ? 2000 : 330);
 }
+// An update takes over by itself: the installed page is compared with this one every 20 s and loaded once it is complete.
+// The full scrub you picked and Follow are remembered, so nothing is lost.
+const ownPage = () => { try { const r = window.cep.fs.readFile(decodeURI(CEP.getSystemPath("extension")).replace(/^file:\/\//, "") + "/index.html"); return r.err === 0 && /<\/html>\s*$/.test(r.data) ? r.data : ""; } catch (e) { return ""; } };
+let mine = ownPage(), newer = "";
+setInterval(() => { const now = document.hidden ? "" : ownPage(); if (!now || now === mine) { newer = ""; return; } if (now !== newer) { newer = now; return; } location.reload(); }, 20000);
 setFollow(following);
 loadSeqs().then(() => { if (following) tick(); }); window.addEventListener("focus", loadSeqs);   // new sequences appear when you click into the panel
 </script>

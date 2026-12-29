@@ -82,7 +82,7 @@ function tool(name, args, { noGuard } = {}) {
   const r = run(["call", name, "--file", f]);
   const lines = r.out.split("\n");
   const images = lines.filter((l) => /^\[image/.test(l)).length;
-  const text = lines.filter((l) => !/^\[image/.test(l)).join("\n");
+  const text = lines.filter((l) => !/^(\[image|took: \{)/.test(l)).join("\n");   // picture results end with their timing
   let data = null;
   try {
     data = JSON.parse(text);

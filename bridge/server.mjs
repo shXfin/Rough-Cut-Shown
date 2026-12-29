@@ -36546,7 +36546,9 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 import { execFile } from "node:child_process";
+import { fileURLToPath as urlToPath, pathToFileURL as pathToUrl } from "node:url";
 var VERSION = "2.0.0";
 var HANDLERS = /* @__PURE__ */ new Map();
 var HOSTS = {
@@ -36565,10 +36567,10 @@ function readToken() {
     throw new BridgeError(`No bridge token at ${TOKEN_FILE}. Run install.sh first.`);
   }
 }
-function notReachable(host) {
+function notReachable(host, code) {
   const h = HOSTS[host];
   return new BridgeError(
-    `${h.label} isn't reachable. Make sure ${h.label} is open and the Premiere Bridge panel is running (Window \u2192 Extensions \u2192 Premiere Bridge). If the panel isn't listed, re-run install.sh and restart ${h.label}.`
+    `${h.label} isn't reachable${code ? ` (${code})` : ""}. Make sure ${h.label} is open and the Premiere Bridge panel is running (Window \u2192 Extensions \u2192 Premiere Bridge). If the panel isn't listed, re-run install.sh and restart ${h.label}.`
   );
 }
 // Quiet mode (v2/lib/quiet.mjs): while the editor works in Premiere, every script waits for a free moment and puts their
@@ -36583,13 +36585,30 @@ async function request(host, method, route, body, timeoutMs = 6e4) {
     q.done(Date.now() - t0);
   }
 }
-async function send(host, method, route, body, timeoutMs = 6e4) {
+// A new connection for every request. fetch kept one open, and the panel closes it after 5 idle seconds: when reading a big
+// project held this process up for longer than that, the next request went out on the closed one and failed with
+// ECONNRESET (15 graphics edits in a row on one job). fetch also gives up on any answer that takes over 5 minutes, and a
+// long export takes longer.
+function panelRequest(url, { method = "GET", headers = {}, body, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method, agent: false, signal, headers: { ...headers, ...(body ? { "content-length": Buffer.byteLength(body) } : {}) } }, (res) => {
+      const parts = [];
+      res.on("data", (c) => parts.push(c));
+      res.on("error", reject);
+      res.on("end", () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, json: async () => JSON.parse(Buffer.concat(parts).toString("utf8")) }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+async function send(host, method, route, body, timeoutMs = 6e4, again = true) {
   const h = HOSTS[host];
+  const t0 = Date.now();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs + 5e3);
   let res;
   try {
-    res = await fetch(`http://127.0.0.1:${h.port}${route}`, {
+    res = await panelRequest(`http://127.0.0.1:${h.port}${route}`, {
       method,
       headers: { "content-type": "application/json", "x-bridge-token": readToken() },
       body: body ? JSON.stringify(body) : void 0,
@@ -36598,7 +36617,21 @@ async function send(host, method, route, body, timeoutMs = 6e4) {
   } catch (e) {
     if (e instanceof BridgeError) throw e;
     if (e.name === "AbortError") throw new BridgeError(`${h.label} didn't answer within ${Math.round(timeoutMs / 1e3)}s.`);
-    throw notReachable(host);
+    // Nothing is listening, so nothing ran: the panel may be reloading itself after an update (2 s). Ask once more.
+    if (again && route === "/eval" && e.code === "ECONNREFUSED") {
+      clearTimeout(timer);
+      await sleep(3e3);
+      return send(host, method, route, body, timeoutMs, false);
+    }
+    // The connection was made and then dropped without an answer: say so, and whether the panel still answers, instead of
+    // "isn't reachable" (a graphics edit failed 15 times like that while plain scripts worked, so nobody could tell why).
+    const code = e.code || e.message;
+    if (route === "/eval" && !(e.code === "ECONNREFUSED")) {
+      clearTimeout(timer);
+      const alive = await panelRequest(`http://127.0.0.1:${h.port}/ping`, { headers: { "x-bridge-token": readToken() }, signal: AbortSignal.timeout(3e3) }).then((r) => r.ok, () => false);
+      if (alive) throw new BridgeError(`${h.label} dropped the connection after ${Math.round((Date.now() - t0) / 1e3)}s without an answer (${code}), but the Premiere Bridge panel still answers. The script may or may not have run: check before running it again. If it keeps happening with this tool, send smaller pieces of work.`);
+    }
+    throw notReachable(host, code);
   } finally {
     clearTimeout(timer);
   }
@@ -36778,9 +36811,13 @@ function bridgeInstructions() {
 function buildServer() {
   const server = new McpServer({ name: "adobe-bridge", version: VERSION }, { instructions: bridgeInstructions() });
   const tool = (name, description, inputSchema, handler) => {
-    const run = safe(V2 && V2.quiet ? (args) => V2.quiet.tool(name, args, handler) : handler);
+    const run = safe((args) => V2 && V2.quiet ? V2.quiet.tool(name, args, handler) : handler(args));
     HANDLERS.set(name, run);
-    return server.registerTool(name, { description, inputSchema }, run);
+    const had = REGISTERED.get(name);   // an update replaces a tool in place (see takeUpdate)
+    if (had) return had.update({ description, paramsSchema: inputSchema, callback: run });
+    const made = server.registerTool(name, { description, inputSchema }, run);
+    REGISTERED.set(name, made);
+    return made;
   };
   tool("adobe_status", "Check whether Premiere Pro and After Effects are connected, plus their versions and open projects. Call this first.", {}, async () => {
     const out = {};
@@ -36809,7 +36846,11 @@ function buildServer() {
     "premiere_run_jsx",
     `Run ExtendScript inside Premiere Pro (full scripting API: app.project, sequences, tracks, QE DOM via app.enableQE()). Use when no dedicated tool fits. ${JSX_NOTES} Times in Premiere are Time objects (.seconds) or tick strings (254016000000 ticks per second).`,
     { script: external_exports.string().describe("ExtendScript source"), timeout_ms: external_exports.number().int().optional().describe("Default 60000") },
-    async ({ script, timeout_ms }) => text(await runScript("ppro", script, { timeoutMs: timeout_ms ?? 6e4, label: "run_jsx" }))
+    async ({ script, timeout_ms }) => {
+      // Premiere 27 hung and then crashed when a script reloaded a clip whose file was being written again (18 Dec 2026).
+      if (/\.\s*refreshMedia\s*\(/.test(script)) throw new BridgeError("Not run: refreshMedia() can hang and crash Premiere when the file is being written or was just written again (it crashed Premiere once). Render to a new file name (premiere_versioned_path gives one) and swap it in with premiere_replace_media, which keeps the clip's place, effects and label.");
+      return text(await runScript("ppro", script, { timeoutMs: timeout_ms ?? 6e4, label: "run_jsx" }));
+    }
   );
   tool(
     "premiere_get_project",
@@ -37056,14 +37097,104 @@ function buildServer() {
     { path: external_exports.string() },
     async (a) => text(await callFn("aeft", "ae_open_project", { path: expandHome(a.path) }, { timeoutMs: 18e4 }))
   );
+  const register = (mod) => {
+    const names = /* @__PURE__ */ new Set();
+    const v2tool = (name, ...rest) => {
+      tool(name, ...rest);
+      names.add(name);
+      REGISTERED.get(name).v2 = true;
+    };
+    mod.register({ server, tool: v2tool, z: external_exports, VERSION, HOME_DIR, FRAME_DIR, HOSTS, BridgeError, text, expandHome, request, runScript, callFn, ping, waitForFile, imageContent, findExportPresets, update: UPDATE });
+    return names;
+  };
   if (V2) {
     try {
-      V2.register({ server, tool, z: external_exports, VERSION, HOME_DIR, FRAME_DIR, HOSTS, BridgeError, text, expandHome, request, runScript, callFn, ping, waitForFile, imageContent, findExportPresets });
+      register(V2);
     } catch (e) {
       V2_ERROR = `v2 tools failed to register: ${e.message}`;
     }
   }
+  server.takeUpdate = () => takeUpdate(server, register);
   return server;
+}
+// ---------- updates ----------
+// install.sh replaces v2/ and host/ while Claude sessions are running. Each session notices within 15 s, loads the new
+// tools next to the old ones and tells Claude its tool list changed: nobody restarts Claude Code for a new tool. It waits
+// while a job runs or its result may still be asked for, and keeps the old tools when the new ones don't load.
+// Only a change in this file (the core) needs a restart, and adobe_status says so.
+var REGISTERED = /* @__PURE__ */ new Map();
+var UPDATE = { loaded: "", seen: "", failed: "", error: "", at: "", core: "" };
+var HERE_DIR = path.dirname(urlToPath(import.meta.url));
+function installedStamp() {   // what is installed now: the size and time of every file; "" halfway through an install
+  const out = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else {
+        const st = fs.statSync(p);
+        out.push(`${path.relative(HERE_DIR, p)}:${st.size}:${Math.round(st.mtimeMs)}`);
+      }
+    }
+  };
+  try {
+    walk(path.join(HERE_DIR, "v2"));
+    walk(path.join(HERE_DIR, "host"));
+  } catch {
+    return "";
+  }
+  return out.join("|");
+}
+function coreStamp() {
+  try {
+    const st = fs.statSync(path.join(HERE_DIR, "server.mjs"));
+    return `${st.size}:${Math.round(st.mtimeMs)}`;
+  } catch {
+    return "";
+  }
+}
+async function takeUpdate(server, register) {
+  const now = installedStamp();
+  if (!now || now === UPDATE.loaded || now === UPDATE.failed) return false;
+  if (now !== UPDATE.seen) {   // the same twice in a row: the install is finished
+    UPDATE.seen = now;
+    return false;
+  }
+  if (V2 && V2.idle && !V2.idle()) return false;
+  const runs = path.join(HOME_DIR, "run"), dir = path.join(runs, `${Date.now().toString(36)}-${process.pid}`);
+  const old = V2, tell = server.sendToolListChanged;
+  server.sendToolListChanged = () => {
+  };   // one message at the end, not one per tool
+  try {
+    // Node keeps a loaded file for as long as it runs, so the new version is loaded from a folder of its own.
+    for (const d of ["v2", "host"]) await fsp.cp(path.join(HERE_DIR, d), path.join(dir, d), { recursive: true });
+    const next = await import(pathToUrl(path.join(dir, "v2", "index.mjs")).href);
+    V2 = next;
+    const names = register(next);
+    for (const [name, t] of REGISTERED) if (t.v2 && !names.has(name)) {
+      t.remove();
+      REGISTERED.delete(name);
+      HANDLERS.delete(name);
+    }
+    Object.assign(UPDATE, { loaded: now, failed: "", error: "", at: new Date().toISOString() });
+    V2_ERROR = null;
+  } catch (e) {
+    if (V2 !== old) {
+      V2 = old;
+      if (old) register(old);
+    }
+    Object.assign(UPDATE, { failed: now, error: e.message });
+    console.error(`adobe-bridge: the new version didn't load, still on the old one: ${e.message}`);
+  } finally {
+    server.sendToolListChanged = tell;
+  }
+  try {   // the newest three stay: a session may still be reading its Premiere helpers from one
+    const all = (await fsp.readdir(runs)).sort();
+    for (const d of all.slice(0, -3)) await fsp.rm(path.join(runs, d), { recursive: true, force: true });
+  } catch {
+  }
+  if (UPDATE.loaded === now) server.sendToolListChanged();
+  return UPDATE.loaded === now;
 }
 function hostArg(v) {
   const k = String(v || "").toLowerCase();
@@ -37148,5 +37279,19 @@ if (argv.length) {
   });
 } else {
   const server = buildServer();
+  UPDATE.loaded = installedStamp();
+  UPDATE.core = coreStamp();
   await server.connect(new StdioServerTransport());
+  let busy = false;
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      UPDATE.coreOld = coreStamp() !== UPDATE.core;
+      await server.takeUpdate();
+    } catch {
+    } finally {
+      busy = false;
+    }
+  }, Number(process.env.CLAUDE_BRIDGE_UPDATE_MS) || 15e3).unref();
 }
