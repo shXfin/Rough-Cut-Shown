@@ -19,3 +19,6 @@ __pycache__/
 
 # CEP panel manifests are code, not client timelines
 !**/CSXS/manifest.xml
+
+# Which version a plain download (setup.sh without git) is
+.shown-version

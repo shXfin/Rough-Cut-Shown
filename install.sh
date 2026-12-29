@@ -1,6 +1,8 @@
 #!/bin/bash
 # install.sh: sets up (or upgrades) the Claude Adobe bridge (Claude <-> Premiere Pro / After Effects) and the
 # Take Finder panel on a Mac. Run from the repo folder.
+# For a person, ./setup.sh is the one to run: it updates the repo, gets what is missing, runs this and adds the bridge to
+# Claude. This one only copies the repo's version into place.
 #
 #   ./install.sh                 install or upgrade everything (bridge + Take Finder)
 #   ./install.sh --bridge-only   only the bridge (leaves Take Finder alone)
@@ -95,7 +97,7 @@ if [ "$MODE" = rollback ]; then
 fi
 
 # ---------- install / upgrade ----------
-command -v node >/dev/null || { say "Node.js is needed first: https://nodejs.org (or: brew install node)"; exit 1; }
+command -v node >/dev/null || { say "Node.js is missing. Run ./setup.sh instead: it gets everything that is missing."; exit 1; }
 NODE="$(command -v node)"
 NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 18 ] || { say "Node.js 18 or newer is needed (found $("$NODE" --version))."; exit 1; }
@@ -140,15 +142,17 @@ if [ -z "${CLAUDE_BRIDGE_SKIP_DEFAULTS:-}" ]; then
   done
 fi
 
+rm -f "$BR/latest.json"   # ask GitHub again: what it last said was about the version before this one
+
 # 4. Self-check of what was installed
 say
 say "Installed: $("$NODE" "$BR/server.mjs" version)"
 say "  tools: $("$NODE" "$BR/server.mjs" tools | wc -l | tr -d ' ')  ·  ffmpeg: ${FF:-missing}"
 say "  backups: $BACKUPS  (undo with: ./install.sh --rollback)"
 say
-if ! grep -q '"adobe-bridge"' "$HOME/.claude.json" 2>/dev/null; then
-  say "Add the bridge to Claude Code:  claude mcp add adobe-bridge -- \"$NODE\" \"$BR/server.mjs\""
-fi
+[ -n "${SHOWN_SETUP:-}" ] && exit 0   # setup.sh adds it to Claude and says what is left
+ADDED="$("$NODE" "$HERE/tools/add_to_claude.mjs" "$NODE" "$BR/server.mjs")" || say "Note: $ADDED"
+[ "$ADDED" = added ] && say "Added the bridge to Claude: quit Claude and open it again."
 say "Next:"
 RUNNING="$(curl -s -m 2 -H "x-bridge-token: $(cat "$BR/token" 2>/dev/null)" http://127.0.0.1:47811/ping 2>/dev/null | sed -n 's/.*"bridgeVersion":"\([^"]*\)".*/\1/p' || true)"
 case "$RUNNING" in

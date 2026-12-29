@@ -6,7 +6,7 @@ import * as quiet from "./lib/quiet.mjs";
 import { schemas } from "./lib/common.mjs";
 import { findTool, BRIDGE_HOME } from "./lib/files.mjs";
 import { waitForJobs as wait, idle } from "./lib/jobs.mjs";
-import { updateCheck } from "./lib/update.mjs";
+import { updateCheck, newerOnGitHub } from "./lib/update.mjs";
 import * as timeline from "./tools/timeline.mjs";
 import * as render from "./tools/render.mjs";
 import * as jobs from "./tools/jobs.mjs";
@@ -95,8 +95,10 @@ export async function statusInfo() {
   if (up && up.error) info.updateProblem = `A newer version is installed but didn't load, so this session still has the old tools: ${up.error}`;
   try {   // an out-of-date bridge, panel or Take Finder: the session tells the editor before anything else
     const update = updateCheck(BRIDGE_HOME, info.premierePanel);
+    const newer = await newerOnGitHub(BRIDGE_HOME);
+    if (newer) update.splice(0, update.length, newer);   // setup.sh brings everything up to date in one go
     if (up && up.coreOld) update.push("This Claude session still runs the bridge from before the last install. Its tools work; restart Claude Code when it suits you to finish the update.");
-    if (update.length) { info.update = update; info.updateNote = "Tell the editor about this first, word for word, before any other work."; }
+    if (update.length) { info.update = update; info.updateNote = "Tell the editor about this first, in one plain line, before any other work. When it needs a command, ask for their yes and run it yourself: never send them to a terminal."; }
   } catch {}
   return info;
 }

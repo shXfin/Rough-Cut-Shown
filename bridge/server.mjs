@@ -36564,7 +36564,7 @@ function readToken() {
   try {
     return fs.readFileSync(TOKEN_FILE, "utf8").trim();
   } catch {
-    throw new BridgeError(`No bridge token at ${TOKEN_FILE}. Run install.sh first.`);
+    throw new BridgeError(`No bridge token at ${TOKEN_FILE}. Run setup.sh from the rough-cut repo first.`);
   }
 }
 function notReachable(host, code) {

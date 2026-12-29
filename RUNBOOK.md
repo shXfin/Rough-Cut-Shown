@@ -100,10 +100,10 @@ wrong, missing or flubbed line ends the run: never keep a bad read only because 
 
 ## 0. Once per Mac
 
-1. Clone the repo and run `./install.sh` (the Premiere bridge, the Take Finder panel, debug mode for panels). Add the
-   bridge to Claude Code with the command it prints, restart Premiere, open Window > Extensions > Premiere Bridge and
-   Take Finder.
-2. Run `tools/check_setup.sh` and fix every MISSING line: `brew install ffmpeg rclone`, the Python packages into one
+1. The install line in [README.md](README.md) (or `./setup.sh` from this folder): the Premiere bridge, the Take Finder
+   panel, Node.js and ffmpeg if missing, and the bridge added to Claude. Then the one or two things it says are left.
+2. Run `tools/check_setup.sh` and fix every MISSING line for the editor (say what and how big, get one yes, don't hand them commands):
+   `brew install rclone` (or its download from rclone.org on a Mac without Homebrew), the Python packages into one
    Python. If that Python isn't `python3`, put its full path in `~/.shown/python`; if ffmpeg lives outside Homebrew,
    put its folder in `~/.shown/path`. Both files are this Mac's own settings and never go to GitHub.
 3. `rclone config`: a Google Drive remote named `gdrive`.

@@ -2,6 +2,18 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-30
+
+### Added
+- One line installs or updates everything, the same on a new Mac and on one with an old version (the editor: it "needs to be more simple", people didn't update because it was a long process). `setup.sh` gets the latest version, Node.js and ffmpeg if there are none, the bridge, both panels, and adds the bridge to Claude. No Homebrew, git, GitHub account or password. It ends with the one or two things left to do
+- Updates without a terminal: `adobe_status` and `tools/check_bridge.sh` look on GitHub, Claude says there is a new version, and runs the update itself after a yes
+
+### Fixed
+- The installer ended with a `claude mcp add` command that doesn't exist on a Mac with only the Claude app, so the bridge never reached Claude there. The entry is written directly now, for every folder
+
+### Changed
+- README, runbook and rules: install and update are that one line, and Claude never sends an editor to a terminal
+
 ## 2026-12-29
 
 ### Added

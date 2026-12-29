@@ -6,7 +6,7 @@ Lets Claude (Claude Code or the desktop app) read and edit Premiere Pro and Afte
 
 Every Claude session that connects through the bridge is told where to start: the rough-cut repo's
 [RUNBOOK.md](../RUNBOOK.md) (from a new Mac to a finished cut) and its rules. A new editor needs, once per Mac:
-`./install.sh` in the repo, then `tools/check_setup.sh` and the fixes it lists. In Premiere: the job's project open and
+the install line in the [main README](../README.md); for rough cuts also `tools/check_setup.sh`, whose fixes Claude does. In Premiere: the job's project open and
 this panel open. No sequence needs to be open.
 
 ## How it works
@@ -18,17 +18,23 @@ Claude ──(MCP, on your Mac)──> server.mjs ──(http://127.0.0.1, secre
 - **`server.mjs`** is a small Node program Claude starts. It turns tool calls ("render these frames", "ripple delete 4-6 s") into scripts.
 - **The Premiere Bridge panel** (Window > Extensions > Premiere Bridge) runs inside Premiere or After Effects and executes those scripts. It only listens on 127.0.0.1, and only answers calls carrying the token in `~/.claude-adobe-bridge/token`.
 - **Everything stays on your Mac.** The bridge itself needs no internet. Claude does: it is the one deciding which tools to call.
-- **ffmpeg** (optional, `brew install ffmpeg`) cuts stills and WAVs out of renders and draws title cards.
+- **ffmpeg** (`setup.sh` gets it) cuts stills and WAVs out of renders and draws title cards.
 
 Version 2 adds 34 tools. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
 
 ## Install, upgrade, roll back
 
 ```bash
+./setup.sh
+```
+
+The one to run, for a new Mac, an old version or an update (without the folder: the line in the [main README](../README.md)). It gets the latest version from GitHub, Node.js and ffmpeg if there are none, runs `install.sh`, and adds the bridge to Claude's own settings (`~/.claude.json`, a copy is kept), because a Mac with only the Claude app has no `claude` command. It works without git, Homebrew or a password. The bridge asks GitHub for a newer version at most every 6 hours, when `adobe_status` is called; it sends nothing about you or your projects.
+
+```bash
 ./install.sh
 ```
 
-From the repo folder. It:
+Only copies this folder's version into place (for working on the bridge itself). It:
 1. checks the new server loads;
 2. backs up whatever is installed to `~/.claude-adobe-bridge/backups/<date-time>/` (the last 10 are kept);
 3. installs the server, its v2 tools and the Premiere helpers to `~/.claude-adobe-bridge/`, keeps your token (or makes one), and writes the ffmpeg location to `config.json`;

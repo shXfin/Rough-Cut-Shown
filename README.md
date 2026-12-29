@@ -2,13 +2,29 @@
 
 Tools that turn a Shown launch shoot (camera proxies, recorder audio, shooting script) into a Premiere rough cut. Built on top of the Socrates agent and the Claude Adobe bridge; tested on several launch shoots.
 
-## New to the agent? Start here
+## Install or update
 
-1. Clone this repo, run `./install.sh`, then `tools/check_setup.sh` and fix what it lists (once per Mac).
-2. Open Claude Code in this folder. It pulls the latest from GitHub and follows [RUNBOOK.md](RUNBOOK.md), every step
-   from footage to a handed-over rough cut, with [the rules](rules-rough-cut-draft.md).
-3. In Premiere: the job's project open, and the Premiere Bridge panel open. No sequence needs to be open.
-4. Taking over someone else's project: the project folder on a drive you can reach, plus its Premiere project. The
+Open **Terminal**, paste this line and press Return:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shXfin/Rough-Cut-Shown/main/setup.sh | bash
+```
+
+The same line for a new Mac, an old version, or just to update. It takes about a minute, needs nothing installed first and
+never asks for a password. At the end it says the one or two things left to do, such as opening the panel in Premiere.
+
+Rather not use Terminal? Tell Claude: *"Set up the Premiere bridge from github.com/shXfin/Rough-Cut-Shown"*, and it runs
+the line for you.
+
+After that, updates need no terminal at all: Claude says when there is a new version, you say yes, and it loads by itself.
+
+## Start a rough cut
+
+1. In Premiere, have the job's project open, and the Premiere Bridge panel (Window > Extensions). No sequence needs to be open.
+2. Open Claude in this folder and say what the job is. It follows [RUNBOOK.md](RUNBOOK.md), every step from footage to a
+   handed-over rough cut, with [the rules](rules-rough-cut-draft.md). The first time on a Mac it also sets up what rough
+   cuts need on top of the bridge (`tools/check_setup.sh` lists it).
+3. Taking over someone else's project: the project folder on a drive you can reach, plus its Premiere project. The
    agent reads `STATUS.md` in that folder and carries on.
 
 ## Shared editor feedback
@@ -22,7 +38,7 @@ Keep client details and private feedback out of Git.
 ## Before rough-cut work
 
 Run `git pull --ff-only` from the repository root so tools and rules match GitHub; if it refuses (local changes),
-tell the editor and carry on. Then read [the runbook](RUNBOOK.md) (every step from a new Mac to a finished cut) and
+tell the editor and carry on (no `.git` folder here: skip it, the next line covers it). Then read [the runbook](RUNBOOK.md) (every step from a new Mac to a finished cut) and
 [the editing rules](rules-rough-cut-draft.md) (every rule learned so far, including "Claude and Codex: who does what").
 On a project that already has a work folder, read its `STATUS.md` first and keep it current after every step.
 
@@ -51,18 +67,15 @@ On a project that already has a work folder, read its `STATUS.md` first and keep
 | Preview | `tools/render_preview.py` | Quick MP4 with plain-English labels |
 | Measure | `tools/style.py` | Pacing stats of any rough cut, ours or an editor's |
 
-## Install (Mac)
+## What the install puts on a Mac
 
-```bash
-./install.sh
-```
-
-It sets up three things:
+`setup.sh` gets the latest version, plus Node.js and ffmpeg if the Mac has none (into `~/.shown`), runs `install.sh`, and
+adds the bridge to Claude. `install.sh` sets up:
 - **Claude Adobe bridge** (`bridge/`): the MCP server Claude calls (`server.mjs`) and the panel that runs the scripts inside Premiere Pro or After Effects. They share a secret token in `~/.claude-adobe-bridge/token`, made on first install and never committed. The panel only listens on 127.0.0.1.
 - **Take Finder** (`panel-takefinder/`): the Premiere panel for swapping takes.
 - **Debug mode** for unsigned panels (CSXS 9 to 12).
 
-Then add the bridge to Claude Code with the command the script prints, restart Premiere, and open Window > Extensions > Premiere Bridge and Take Finder. Run `tools/check_setup.sh` to see anything still missing, with its fix.
+A repo folder with somebody's own changes is left as it is, and a fresh copy goes to `~/Rough-Cut-Shown`.
 
 Optional: the **ChatGPT app, signed in** with the editor's own account, for Astra's take check and listening pass (`tools/take_check.py`, `tools/listen.py`, GPT-6.3 Astra through Codex). Nothing else needs it: without it the scrub builds as usual with no Astra flags or notes, and Claude does Codex's jobs (see the rules).
 
