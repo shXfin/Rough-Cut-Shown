@@ -264,12 +264,20 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return hit;
     }
 
+    // Premiere's insertion bin follows the Project panel, which can still show the other open project after this one came to
+    // the front: an import then lands in the wrong project (seen 30 Dec 2026). Only a bin of this project counts.
+    function insertionBin() {
+        var p = project(), root = p.rootItem, b = null;
+        try { b = p.getInsertionBin(); if (b && (b.treePath === root.treePath || b.treePath.indexOf(root.treePath + "\\") === 0)) { return b; } } catch (e) {}
+        return root;
+    }
+
     function importFile(p, binName) {
         var it = itemByPath(p);
         if (it) { return it; }
         var f = new File(p);
         if (!f.exists) { fail("File not found: " + p); }
-        var bin = binName ? getBin(binName, true) : project().getInsertionBin();
+        var bin = binName ? getBin(binName, true) : insertionBin();
         project().importFiles([p], true, bin, false);
         it = itemByPath(p);
         if (!it) { fail("Premiere didn't import " + p); }
@@ -412,6 +420,24 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                 if (String(ps[i].sequences[k].sequenceID) === String(id)) { try { ps[i].openSequence(String(id)); } catch (e) {} if (frontSequenceId() === String(id)) { return; } }
             }
         }
+    }
+
+    // What the editor has in front, project and sequence, and putting it back. Both are needed: with two projects open
+    // Premiere can name one as the project in front while the active sequence is still the other's.
+    function inFront() { var p = null; try { p = String(app.project.path); } catch (e) {} return { path: p, seq: frontSequenceId() }; }
+    function frontAgain(o) {
+        putBack(o.seq);
+        try { if (o.path && String(app.project.path) !== o.path && projectByPath(o.path)) { app.openDocument(o.path, true, true, true); } } catch (e) {}
+    }
+
+    // Run fn with this sequence in front (adding effects and grabbing pictures need it), then put back what was: once
+    // for the whole job, not once per clip. In quiet mode the wrapper around the script does the switching.
+    function withFront(seq, fn) {
+        var was = inFront(), away = was.seq !== String(seq.sequenceID) || !!(V.proj && !sameProject(V.proj, app.project));
+        if (!away || B.quiet) { return fn(); }
+        project().openSequence(String(seq.sequenceID));
+        if (V.proj && !sameProject(V.proj, app.project)) { frontProject(V.proj.path); }
+        try { return fn(); } finally { frontAgain(was); }
     }
 
     // ------------------------------------------------------------------ QE (needed for razor, speed, effects, transitions)
@@ -1618,80 +1644,171 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return res;
     }
 
-    F.v2_place_clip = function (a) {
-        var seq = getSeq(a.sequence_id);
-        var pi = resolveItem(a.source);
-        var inT = a.src_in, outT = a.src_out, at = a.at;
-        if (!(outT > inT)) { fail("src_out must be after src_in."); }
-        var vt = a.video_track ? getTrack(seq, a.video_track) : null;
-        var at_ = a.audio_track ? getTrack(seq, a.audio_track) : null;
+    // Lock every track a placement must not touch, so a multi-channel camera clip can't spill onto them. Tracks
+    // Premiere adds for the extra channels (at or past nV0/nA0) stay open: they're emptied and removed afterwards.
+    function lockAllBut(seq, H, vt, at_) {
+        var key = (vt ? vt.index : "-") + "/" + (at_ ? at_.index : "-");
+        if (H.key === key) { return; }
+        unlockAll(H);
+        var ts = allTracks(seq);
+        for (var k = 0; k < ts.length; k++) {
+            var t = ts[k], v = t.kind === "video", own = v ? vt : at_;
+            if ((own && own.index === t.index) || t.locked || t.index >= (v ? H.nV0 : H.nA0)) { continue; }
+            try { t.track.setLocked(1); H.locks.push(t.track); } catch (e) {}
+        }
+        H.key = key;
+    }
+    function unlockAll(H) {
+        for (var u = 0; u < H.locks.length; u++) { try { H.locks[u].setLocked(0); } catch (e) {} }
+        H.locks = []; H.key = null;
+    }
+    function holdFor(seq) { return { nV0: seq.videoTracks.numTracks, nA0: seq.audioTracks.numTracks, locks: [], key: null, spill: 0 }; }
+
+    // The clip of item pi that starts at `at` (within a frame) on a track, or null. Halves its way there, because
+    // reading every clip of a long timeline is what makes placing slow; reads them all only when that finds nothing.
+    function pieceAt(track, at, pi, ft) {
+        var cl = track.clips, n = cl.numItems, lo = 0, hi = n - 1, best = null, k;
+        function look(c) {
+            var d = absf(tk(c.start) - at), same = true;
+            if (d > ft * 1.01) { return; }
+            try { same = String(c.projectItem.nodeId) === String(pi.nodeId); } catch (e) {}
+            if (same && (!best || d < best.d)) { best = { d: d, clip: c }; }
+        }
+        while (lo < hi) { k = Math.floor((lo + hi) / 2); if (tk(cl[k].start) < at - ft * 1.01) { lo = k + 1; } else { hi = k; } }
+        for (k = Math.max(0, lo - 1); k < Math.min(n, lo + 3); k++) { look(cl[k]); }
+        for (k = 0; !best && k < n; k++) { look(cl[k]); }
+        return best ? best.clip : null;
+    }
+
+    // Put [p.src_in, p.src_out) of pi at p.at. Only the clips that really are the new ones come back: overwriting the
+    // middle of a longer clip leaves the rest of it as a new clip too, and that one must stay as it is.
+    function placeRange(seq, H, pi, p, vt, at_) {
+        var ft = frameTicks(seq), placed = [], i;
+        lockAllBut(seq, H, vt, at_);
+        setItemRange(pi, p.src_in, p.src_out);
+        function put(track) {
+            if (!track.overwriteClip(pi, tstr(p.at))) { var t2 = new Time(); t2.ticks = tstr(p.at); track.overwriteClip(pi, t2); }
+            var ts = [];
+            for (i = H.nV0; i < seq.videoTracks.numTracks; i++) { ts.push(seq.videoTracks[i]); }
+            for (i = H.nA0; i < seq.audioTracks.numTracks; i++) { ts.push(seq.audioTracks[i]); }
+            for (i = 0; i < ts.length; i++) { while (ts[i].clips.numItems) { var n = ts[i].clips.numItems; ts[i].clips[n - 1].remove(false, false); if (ts[i].clips.numItems >= n) { break; } H.spill++; } }
+        }
+        put(vt ? vt.track : at_.track);
+        var v = vt ? pieceAt(vt.track, p.at, pi, ft) : null, a = at_ ? pieceAt(at_.track, p.at, pi, ft) : null;
+        // with a picture, the sound there only counts when it is this very range: else it's what was there before
+        if (a && vt && (absf(tk(a.inPoint) - p.src_in) > ft * 1.01 || absf(tk(a.end) - p.at - (p.src_out - p.src_in)) > ft * 1.01)) { a = null; }
+        if (v) { placed.push({ clip: v, kind: "video", ti: vt.index }); }
+        if (at_ && !a && vt) {   // the sound didn't come along onto that track: place it by itself
+            lockAllBut(seq, H, null, at_);
+            put(at_.track);
+            a = pieceAt(at_.track, p.at, pi, ft);
+        }
+        if (a) { placed.push({ clip: a, kind: "audio", ti: at_.index }); }
+        if (!placed.length) { fail("Premiere didn't place anything (is the target track locked?)."); }
+        return placed;
+    }
+
+    function placeTracks(seq, p) {
+        if (!(p.src_out > p.src_in)) { fail("src_out must be after src_in."); }
+        var vt = p.video_track ? getTrack(seq, p.video_track) : null, at_ = p.audio_track ? getTrack(seq, p.audio_track) : null;
         if (vt && vt.kind !== "video") { fail("video_track must be a V track."); }
         if (at_ && at_.kind !== "audio") { fail("audio_track must be an A track."); }
         if (!vt && !at_) { fail("Pass video_track and/or audio_track."); }
-        var dur = outT - inT;
+        return { v: vt, a: at_ };
+    }
+
+    F.v2_place_clip = function (a) {
+        var seq = getSeq(a.sequence_id);
+        var pi = resolveItem(a.source);
+        var T = placeTracks(seq, a), dur = a.src_out - a.src_in;
         return edit(a, seq, "place clip", function () {
             if (a.mode === "insert") {
                 var ts = allTracks(seq), tr = unlocked(ts);
-                for (var i = 0; i < tr.length; i++) { razorTrack(seq, tr[i].kind, tr[i].index, at); }
-                shiftAfter(seq, tr, at, Math.round(dur / frameTicks(seq)) * frameTicks(seq));
+                for (var i = 0; i < tr.length; i++) { razorTrack(seq, tr[i].kind, tr[i].index, a.at); }
+                shiftAfter(seq, tr, a.at, Math.round(dur / frameTicks(seq)) * frameTicks(seq));
             }
-            var marks = itemMarks(pi);
-            var placed = [], removedSpill = 0, nV0 = seq.videoTracks.numTracks, nA0 = seq.audioTracks.numTracks, tracksInfo = null;
+            var marks = itemMarks(pi), H = holdFor(seq), placed, tracksInfo = null;
             try {
-                // Lock every track we must not touch, so a multi-channel camera clip can't spill onto them.
-                var ts2 = allTracks(seq), locks = [];
-                for (var k = 0; k < ts2.length; k++) {
-                    var keep = (vt && ts2[k].kind === "video" && ts2[k].index === vt.index) || (at_ && ts2[k].kind === "audio" && ts2[k].index === at_.index);
-                    if (!keep && !ts2[k].locked) { try { ts2[k].track.setLocked(1); locks.push(ts2[k].track); } catch (e) {} }
-                }
-                try {
-                    setItemRange(pi, inT, outT);
-                    var before = newClipIds(seq);
-                    var target = vt ? vt.track : at_.track;
-                    if (!target.overwriteClip(pi, tstr(at))) {
-                        var t2 = new Time(); t2.ticks = tstr(at);
-                        target.overwriteClip(pi, t2);
-                    }
-                    var fresh = clipsNotIn(seq, before);
-                    for (var n = 0; n < fresh.length; n++) {
-                        var fc = fresh[n];
-                        var wanted = (vt && fc.kind === "video" && fc.ti === vt.index) || (at_ && fc.kind === "audio" && fc.ti === at_.index);
-                        if (!wanted) { fc.clip.remove(false, false); removedSpill++; continue; }
-                        placed.push(fc);
-                    }
-                    // Audio requested on a different track than the video's partner: place audio separately.
-                    var haveAudio = false;
-                    for (n = 0; n < placed.length; n++) { if (placed[n].kind === "audio") { haveAudio = true; } }
-                    if (at_ && !haveAudio && vt) {
-                        var before2 = newClipIds(seq);
-                        at_.track.overwriteClip(pi, tstr(at));
-                        var fresh2 = clipsNotIn(seq, before2);
-                        for (n = 0; n < fresh2.length; n++) {
-                            if (fresh2[n].kind === "audio" && fresh2[n].ti === at_.index) { placed.push(fresh2[n]); }
-                            else if (fresh2[n].kind === "video" && vt && fresh2[n].ti === vt.index) { fresh2[n].clip.remove(false, false); }
-                            else { fresh2[n].clip.remove(false, false); removedSpill++; }
-                        }
-                    }
-                } finally {
-                    for (var u = 0; u < locks.length; u++) { try { locks[u].setLocked(0); } catch (e2) {} }
-                    restoreMarks(pi, marks);
-                }
+                try { placed = placeRange(seq, H, pi, a, T.v, T.a); }
+                finally { unlockAll(H); restoreMarks(pi, marks); }
             } finally {
-                tracksInfo = dropNewEmptyTracks(seq, nV0, nA0);
+                tracksInfo = dropNewEmptyTracks(seq, H.nV0, H.nA0);
             }
-            if (!placed.length) { fail("Premiere didn't place anything (is the target track locked?)."); }
             var out = [];
             for (var p = 0; p < placed.length; p++) {
-                var pc = placed[p];
-                if (pc.kind === "video" && !vt) { pc.clip.remove(false, false); continue; }
-                var fx = fixSource(seq, pc.clip, inT, outT - inT);
-                var rr = rec(pc.clip, pc.kind, pc.ti, 0, true);
+                var fx = fixSource(seq, placed[p].clip, a.src_in, dur), rr = rec(placed[p].clip, placed[p].kind, placed[p].ti, 0, true);
                 rr.fix = fx;
                 out.push(rr);
             }
-            if (removedSpill) { did("kept " + removedSpill + " extra channel clip(s) off other tracks"); }
-            var r = { placed: out, removedSpill: removedSpill };
-            if (tracksInfo && tracksInfo.left > 0) { r.note = "Premiere added " + tracksInfo.left + " track(s) for the clip's extra channels and they couldn't be removed (open the sequence first, or use Sequence > Delete Tracks > empty tracks)."; }
+            if (H.spill) { did("kept " + H.spill + " extra channel clip(s) off other tracks"); }
+            var r = { placed: out, removedSpill: H.spill };
+            if (tracksInfo && tracksInfo.left > 0) { r.note = TRACKS_LEFT(tracksInfo.left); }
+            return r;
+        });
+    };
+    function TRACKS_LEFT(n) { return "Premiere added " + n + " track(s) for the clip's extra channels and they couldn't be removed (open the sequence first, or use Sequence > Delete Tracks > empty tracks)."; }
+
+    // Many placements. check: every source, range and track is tried before the first change. Then place: does as many
+    // as fit in budget_ms and says how many, so Premiere is never held for long.
+    function numbered(n, what, fn) {
+        try { return fn(); } catch (e) { e.message = "Clip " + (n + 1) + (what ? " (" + what + ")" : "") + ": " + e.message; throw e; }
+    }
+    var STILL = /\.(png|jpe?g|tiff?|psd|ai|bmp|gif|heic|webp|eps|tga)$/i;
+    function r2(t) { return Math.round(t / TPS * 100) / 100; }
+    F.v2_place_check = function (a) {
+        var seq = getSeq(a.sequence_id), out = [], marks = {}, items = {}, ends = {}, id;
+        try {
+            for (var i = 0; i < a.items.length; i++) {
+                out.push(numbered(i, "", function () {
+                    var it = a.items[i], T = placeTracks(seq, it), tr = [T.v, T.a], pi = resolveItem(it.source);
+                    for (var k = 0; k < 2; k++) { if (tr[k] && tr[k].track.isLocked()) { fail(label(tr[k].kind, tr[k].index) + " is locked."); } }
+                    id = String(pi.nodeId);
+                    if (!marks[id]) {
+                        marks[id] = itemMarks(pi); items[id] = pi;
+                        try { pi.clearInPoint(); pi.clearOutPoint(); ends[id] = itemMarks(pi).outT; } catch (e) {}   // without marks, Out is the file's end
+                        if (!ends[id]) { setItemRange(pi, it.src_in, it.src_out); }
+                    }
+                    // Premiere takes a range past the end without a word and leaves an empty tail. A still picture has no end.
+                    if (ends[id] && it.src_out > ends[id] + TPS / 20 && !STILL.test(String(pi.getMediaPath()))) { fail("'" + pi.name + "' is only " + r2(ends[id]) + " s long, and this asks for " + r2(it.src_in) + " to " + r2(it.src_out) + " s. Nothing was placed."); }
+                    return { node_id: id, name: pi.name };
+                }));
+            }
+        } finally {
+            for (id in items) { if (has(items, id)) { restoreMarks(items[id], marks[id]); } }
+        }
+        return { items: out };
+    };
+    F.v2_place_clips = function (a) {
+        var seq = getSeq(a.sequence_id), began = new Date().getTime();
+        return edit(a, seq, "place " + a.items.length + " clips", function () {
+            var H = holdFor(seq), out = [], marks = {}, items = {}, id, tracksInfo = null;
+            try {
+                try {
+                    for (var i = 0; i < a.items.length; i++) {
+                        if (i && a.budget_ms && new Date().getTime() - began > a.budget_ms) { break; }
+                        numbered(num(a.first, 0) + i, a.items[i].name || "", function () {
+                            var it = a.items[i], T = placeTracks(seq, it);
+                            id = String(it.source.node_id);
+                            if (!items[id]) { items[id] = resolveItem(it.source); marks[id] = itemMarks(items[id]); }
+                            var got = placeRange(seq, H, items[id], it, T.v, T.a), one = [];
+                            for (var k = 0; k < got.length; k++) {
+                                fixSource(seq, got[k].clip, it.src_in, it.src_out - it.src_in);
+                                if (it.clip_name) { got[k].clip.name = it.clip_name; }
+                                one.push(rec(got[k].clip, got[k].kind, got[k].ti, 0, false));
+                            }
+                            out.push(one);
+                        });
+                    }
+                } finally {
+                    unlockAll(H);
+                    for (id in items) { if (has(items, id)) { restoreMarks(items[id], marks[id]); } }
+                }
+            } finally {
+                tracksInfo = dropNewEmptyTracks(seq, H.nV0, H.nA0);
+                if (out.length) { did("placed " + out.length + " clip(s)"); }
+            }
+            var r = { placed: out, removedSpill: H.spill };
+            if (tracksInfo.left > 0) { r.note = TRACKS_LEFT(tracksInfo.left); }
             return r;
         });
     };
@@ -2080,14 +2197,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
     // QE only reaches the active sequence. For a temp sequence, open it briefly, add the effect, and go back.
     function addEffectAnywhere(seq, f, name) {
-        var active = project().activeSequence ? String(project().activeSequence.sequenceID) : null;
-        var switched = false;
-        if (!active || active !== String(seq.sequenceID)) { project().openSequence(String(seq.sequenceID)); switched = true; }
-        try {
-            return addQEEffect(seq, f, name);
-        } finally {
-            if (switched) { putBack(active); }
-        }
+        return withFront(seq, function () { return addQEEffect(seq, f, name); });
     }
 
     F.v2_copy_effects = function (a) {
@@ -2111,12 +2221,15 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
     // Set one effect parameter by a friendly name; knows the common traps and checks the value really changed.
     F.v2_set_param = function (a) {
-        var seq = getSeq(a.sequence_id);
-        var f = findClip(seq, a.clip);
+        var seq = getSeq(a.sequence_id), f = findClip(seq, a.clip);
+        checkExpect(seq, a.expect);
+        return setParamOn(seq, f, a);
+    };
+    function setParamOn(seq, f, a) {
         var notes = [];
         var comp = findComp(f.clip, a.effect);
         if (!comp && a.effect_aliases) { for (var x = 0; x < a.effect_aliases.length && !comp; x++) { comp = findComp(f.clip, a.effect_aliases[x]); } }
-        if (!comp && a.add_if_missing) { comp = addQEEffect(seq, f, a.effect_add_name || a.effect); }
+        if (!comp && a.add_if_missing) { comp = (a.anywhere ? addEffectAnywhere : addQEEffect)(seq, f, a.effect_add_name || a.effect); }
         if (!comp) { fail("'" + f.clip.name + "' has no effect called '" + a.effect + "'. Its effects: " + compNames(f.clip).join(", ") + ". Pass add_if_missing: true to add it."); }
         var cname = lower(comp.displayName);
         var names = [a.param].concat(a.param_aliases || []);
@@ -2145,7 +2258,6 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         else { var p1 = findParam(comp, names); if (p1) { params.push(p1); } }
         if (!params.length) { fail(comp.displayName + " has no parameter '" + a.param + "'. Its parameters: " + paramNames(comp).join(", ") + "."); }
         var results = [];
-        checkExpect(seq, a.expect);
         return guarded(a, function () {
             for (var i = 0; i < params.length; i++) {
                 var pr = params[i];
@@ -2172,7 +2284,7 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             did("set " + comp.displayName + " on '" + f.clip.name + "'");
             return { effect: comp.displayName, results: results, notes: notes };
         });
-    };
+    }
 
     // ------------------------------------------------------------------ Lumetri
     // Lumetri lists about 130 properties, and several sliders share a name (Saturation is in Basic Correction, Creative
@@ -2274,7 +2386,10 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                 if (moving && !a.reset) { fail("'" + want[k][0] + "' on '" + list[i].clip.name + "' has keyframes. Set those with premiere_set_effect_param and clip_time. Nothing was changed."); }
             }
         }
-        return edit({ expect: a.expect, snapshot: a.snapshot === undefined ? list.length > 1 : a.snapshot }, seq, "Lumetri", function () {
+        var missing = false;
+        for (i = 0; i < list.length && (!a.reset || a.set); i++) { if (!findComp(list[i].clip, "Lumetri Color")) { missing = true; } }
+        return edit({ expect: a.expect, snapshot: a.snapshot === undefined ? list.length > 1 : a.snapshot }, seq, "Lumetri", function () { return missing ? withFront(seq, grade) : grade(); });
+        function grade() {
             var out = [];
             for (var i = 0; i < list.length; i++) {
                 var f = list[i], comp = findComp(f.clip, "Lumetri Color"), r = { clip: f.clip.name, track: label(f.kind, f.ti), start: tk(f.clip.start), changed: {} };
@@ -2302,7 +2417,246 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
                 out.push(r);
             }
             return { results: out };
+        }
+    };
+
+    // ------------------------------------------------------------------ many clips or items at once
+    // sel: clips (refs), or every clip that fits all of source (part of the clip's or file's name), tracks, kind and
+    // start/end. In time order.
+    function pickClips(seq, sel) {
+        var out = [], i, k;
+        if (sel.clips) { for (i = 0; i < sel.clips.length; i++) { out.push(findClip(seq, sel.clips[i])); } return out; }
+        var ts = pickTracks(seq, sel.tracks || "all"), want = lower(sel.source || "");
+        for (i = 0; i < ts.length; i++) {
+            if (sel.kind && ts[i].kind !== sel.kind) { continue; }
+            var cl = ts[i].track.clips;
+            for (k = 0; k < cl.numItems; k++) {
+                var c = cl[k], st = tk(c.start);
+                if ((has(sel, "end") && st >= sel.end) || (has(sel, "start") && tk(c.end) <= sel.start)) { continue; }
+                if (want && lower(c.name).indexOf(want) < 0) {
+                    var file = "";
+                    try { file = lower(c.projectItem.name) + "\n" + lower(String(c.projectItem.getMediaPath()).split(/[\\\/]/).pop()); } catch (e) {}
+                    if (file.indexOf(want) < 0) { continue; }
+                }
+                out.push({ clip: c, kind: ts[i].kind, ti: ts[i].index, ci: k, track: ts[i].track, st: st });
+            }
+        }
+        out.sort(function (x, y) { return x.st - y.st || x.ti - y.ti; });
+        return out;
+    }
+    function newName(pattern, old, n) { return String(pattern).split("{name}").join(old).split("{nn}").join(n < 10 ? "0" + n : String(n)).split("{n}").join(String(n)); }
+
+    // Which clips each change is for, and whether all of it can work; nothing is changed here.
+    F.v2_change_check = function (a) {
+        var seq = getSeq(a.sequence_id), work = [];
+        for (var i = 0; i < a.changes.length; i++) {
+            var ch = a.changes[i], list = pickClips(seq, ch);
+            if (!list.length) { fail("Change " + (i + 1) + ": no clip in '" + seq.name + "' fits. Nothing was changed."); }
+            for (var k = 0; k < list.length; k++) {
+                var f = list[k], nm = String(f.clip.name), where = "'" + nm + "' on " + label(f.kind, f.ti) + " at " + secs(tk(f.clip.start)) + " s";
+                for (var j = 0; ch.set && j < ch.set.length; j++) {
+                    var S = ch.set[j], comp = findComp(f.clip, S.effect), x, p;
+                    for (x = 0; S.effect_aliases && x < S.effect_aliases.length && !comp; x++) { comp = findComp(f.clip, S.effect_aliases[x]); }
+                    if (!comp) {
+                        if (S.add_if_missing) { continue; }
+                        fail(where + " has no effect called '" + S.effect + "' (it has " + compNames(f.clip).join(", ") + "). Pass add_if_missing: true to add it. Nothing was changed.");
+                    }
+                    p = findParam(comp, [S.param].concat(S.param_aliases || []));
+                    if (!p) { fail(where + ": " + comp.displayName + " has no '" + S.param + "'. It has: " + paramNames(comp).join(", ") + ". Nothing was changed."); }
+                    x = false;
+                    try { x = !!p.isTimeVarying(); } catch (e) {}
+                    if (x && !has(S, "clip_time")) { fail(where + ": " + comp.displayName + " > " + p.displayName + " has keyframes. Pass clip_time to set one, or leave this clip out. Nothing was changed."); }
+                }
+                work.push({ id: String(f.clip.nodeId), change: i, track: label(f.kind, f.ti), start: tk(f.clip.start), old: nm, name: has(ch, "name") ? newName(ch.name, nm, k + 1) : null });
+            }
+        }
+        return { work: work };
+    };
+    F.v2_change_clips = function (a) {
+        var seq = getSeq(a.sequence_id), began = new Date().getTime();
+        return edit(a, seq, "change clips", function () {
+            var byId = {}, ts = allTracks(seq), done = 0, notes = [], i, k, seen = {};
+            for (i = 0; i < ts.length; i++) {
+                for (k = 0; k < ts[i].track.clips.numItems; k++) { byId[String(ts[i].track.clips[k].nodeId)] = { clip: ts[i].track.clips[k], kind: ts[i].kind, ti: ts[i].index, ci: k, track: ts[i].track }; }
+            }
+            function go() {
+                for (i = 0; i < a.work.length; i++) {
+                    if (i && a.budget_ms && new Date().getTime() - began > a.budget_ms) { break; }
+                    var W = a.work[i], f = byId[W.id], ch = a.changes[W.change];
+                    if (!f) { fail("'" + W.old + "' isn't there any more; read the timeline again."); }
+                    if (W.name !== null && String(f.clip.name) !== W.name) {
+                        f.clip.name = W.name;
+                        if (String(f.clip.name) !== W.name) { fail("Premiere didn't take the name '" + W.name + "' for '" + W.old + "'."); }
+                    }
+                    if (has(ch, "enabled") && !!f.clip.disabled === !!ch.enabled) {
+                        f.clip.disabled = !ch.enabled;
+                        if (!!f.clip.disabled === !!ch.enabled) { fail("Premiere didn't switch '" + W.old + "' " + (ch.enabled ? "on." : "off.")); }
+                    }
+                    for (k = 0; ch.set && k < ch.set.length; k++) {
+                        var r = setParamOn(seq, f, ch.set[k]);
+                        for (var n = 0; n < r.notes.length; n++) { if (!seen[r.notes[n]]) { seen[r.notes[n]] = true; notes.push(r.notes[n]); } }
+                    }
+                    done++;
+                }
+            }
+            function adds() {   // is there an effect to add? Only that needs the sequence in front
+                for (var x = 0; x < a.work.length; x++) {
+                    var set = a.changes[a.work[x].change].set || [], at = byId[a.work[x].id];
+                    for (var y = 0; at && y < set.length; y++) { if (set[y].add_if_missing && !findComp(at.clip, set[y].effect)) { return true; } }
+                }
+                return false;
+            }
+            try {
+                if (adds()) { withFront(seq, go); } else { go(); }
+            } finally {
+                if (done) { journal = []; did("changed " + done + " clip(s)"); }   // one line instead of one per clip
+            }
+            return { changed: done, notes: notes };
         });
+    };
+
+    // Project panel items: names, colour labels, bins ("Footage/A cam", made when missing). All found first, then changed.
+    function binAt(path, create) {
+        var at = project().rootItem, parts = String(path).split("/"), i, k;
+        for (i = 0; i < parts.length; i++) {
+            if (!parts[i]) { continue; }
+            var next = null;
+            for (k = 0; k < at.children.numItems; k++) { if (at.children[k].type === 2 && at.children[k].name === parts[i]) { next = at.children[k]; break; } }
+            if (!next && !create) { return null; }
+            if (!next) { next = at.createBin(parts[i]) || binAt(parts.slice(0, i + 1).join("/"), false); }
+            if (!next) { fail("Premiere didn't make the bin '" + parts[i] + "'."); }
+            at = next;
+        }
+        return at;
+    }
+    F.v2_change_items = function (a) {
+        var all = [], plan = [], i, k, j;
+        (function walk(b, path) {
+            for (var n = 0; n < b.children.numItems; n++) {
+                var c = b.children[n];
+                if (c.type === 2) { walk(c, path + c.name + "/"); continue; }
+                var mp = "";
+                try { mp = normPath(c.getMediaPath()); } catch (e) {}
+                all.push({ item: c, bin: path.replace(/\/$/, ""), id: String(c.nodeId), name: String(c.name), path: mp });
+            }
+        })(project().rootItem, "");
+        for (i = 0; i < a.changes.length; i++) {
+            var ch = a.changes[i], hits = [], refs = ch.items || [null];
+            for (k = 0; k < refs.length; k++) {
+                var R = refs[k], found = [];
+                for (j = 0; j < all.length; j++) {
+                    var X = all[j];
+                    if (R ? (has(R, "node_id") ? X.id === String(R.node_id) : has(R, "path") ? X.path && X.path === normPath(R.path) : X.name === R.name)
+                        : (!has(ch, "source") || lower(X.name).indexOf(lower(ch.source)) >= 0) && (!has(ch, "in_bin") || X.bin === ch.in_bin || X.bin.indexOf(ch.in_bin + "/") === 0)) { found.push(X); }
+                }
+                var what = R ? (R.node_id || R.path || R.name) : "";
+                if (R && !found.length) { fail("Change " + (i + 1) + ": nothing in the project is '" + what + "'. Nothing was changed."); }
+                if (R && found.length > 1) { fail("Change " + (i + 1) + ": " + found.length + " items are '" + what + "'. Pass node_id. Nothing was changed."); }
+                hits = hits.concat(found);
+            }
+            if (!hits.length) { fail("Change " + (i + 1) + ": no item fits. Nothing was changed."); }
+            for (k = 0; k < hits.length; k++) { plan.push({ x: hits[k], ch: ch, n: k + 1 }); }
+        }
+        return guarded(a, function () {
+            var out = [], bins = {}, n = 0;
+            try {
+                for (i = 0; i < plan.length; i++) {
+                    var P = plan[i], it = P.x.item, C = P.ch, o = { node_id: P.x.id, name: String(it.name) };
+                    if (has(C, "name")) {
+                        var nm = newName(C.name, o.name, P.n);
+                        if (nm !== o.name) { it.name = nm; if (String(it.name) !== nm) { fail("Premiere didn't take the name '" + nm + "' for '" + o.name + "'."); } o.was = o.name; o.name = nm; }
+                    }
+                    if (has(C, "label")) {
+                        o.label_was = it.getColorLabel();
+                        if (o.label_was !== C.label) { it.setColorLabel(C.label); if (it.getColorLabel() !== C.label) { fail("Premiere didn't take the label for '" + o.name + "'."); } }
+                    }
+                    if (has(C, "bin")) {
+                        o.bin_was = P.x.bin;
+                        if (P.x.bin !== C.bin) { bins[C.bin] = bins[C.bin] || binAt(C.bin, true); it.moveBin(bins[C.bin]); P.x.bin = C.bin; }
+                    }
+                    out.push(o); n++;
+                }
+            } finally { if (n) { did("changed " + n + " project item(s)"); } }
+            for (var b in bins) {   // Premiere says nothing when a move didn't happen, so count
+                if (!has(bins, b)) { continue; }
+                var inside = {}, B2 = binAt(b, false);
+                for (k = 0; k < B2.children.numItems; k++) { inside[String(B2.children[k].nodeId)] = true; }
+                for (i = 0; i < plan.length; i++) { if (plan[i].x.bin === b && !inside[plan[i].x.id]) { fail("'" + plan[i].x.item.name + "' didn't move to the bin '" + b + "'."); } }
+            }
+            return { items: out };
+        });
+    };
+
+    // ------------------------------------------------------------------ a quick look
+    // What an editor sees in Effect Controls and would mention: changed Motion/Opacity/Volume, Lumetri sliders that
+    // aren't neutral, every other effect with its values, and keyframes as first -> last value.
+    var AT_REST = { "Position": 0.5, "Anchor Point": 0.5, "Scale": 100, "Scale Width": 100, "Uniform Scale": true, "Rotation": 0, "Opacity": 100, "Level": Math.pow(10, -15 / 20) };
+    function shortValue(v) {
+        if (typeof v === "number") { return Math.round(v * 1000) / 1000; }
+        if (v instanceof Array) { var o = []; for (var i = 0; i < v.length; i++) { o.push(shortValue(v[i])); } return o; }
+        return typeof v === "boolean" ? v : null;
+    }
+    function fxShort(c) {
+        var out = [], i, p, j;
+        for (i = 0; i < c.components.numItems; i++) {
+            var comp = c.components[i], own = isIntrinsic(comp, i), lum = comp.displayName === "Lumetri Color", vals = {}, n = 0, list = [], off = false;
+            if (lum) { var m = lumetriMap(comp).map; for (j = 0; j < LUM.length; j++) { if (m[LUM[j][0]]) { list.push([LUM[j][0], m[LUM[j][0]], LUM[j][3]]); } } }
+            else { for (p = 0; p < comp.properties.numItems; p++) { var q = comp.properties[p]; if (!hiddenParam(q.displayName)) { list.push([q.displayName, q, own ? AT_REST[q.displayName] : undefined]); } } }
+            for (j = 0; j < list.length && n < 12; j++) {
+                var nm = list[j][0], pr = list[j][1], rest = list[j][2], keys = null, v = null;
+                try { if (pr.isTimeVarying()) { keys = pr.getKeys(); } } catch (e) {}
+                try {
+                    if (keys && keys.length) { vals[nm] = { from: shortValue(pr.getValueAtKey(keys[0])), to: shortValue(pr.getValueAtKey(keys[keys.length - 1])), keys: keys.length }; n++; continue; }
+                    v = pr.getValue();
+                } catch (e2) { continue; }
+                if (nm === "Bypass") { off = v === true; continue; }
+                if (own && rest === undefined) { continue; }
+                if (rest !== undefined && (sameValue(v, rest) || (v instanceof Array && v.length === 2 && absf(v[0] - rest) < 0.0005 && absf(v[1] - rest) < 0.0005))) { continue; }
+                v = shortValue(v);
+                if (v !== null) { vals[nm] = v; n++; }
+            }
+            if (own && !n && !off) { continue; }
+            var r = { effect: comp.displayName };
+            if (n) { r.values = vals; }
+            if (off) { r.bypassed = true; }
+            out.push(r);
+        }
+        return out;
+    }
+    F.v2_look = function (a) {
+        var seq = getSeq(a.sequence_id), ts = pickTracks(seq, a.tracks || "all"), rows = [], total = 0, state = [], i, k, began = new Date().getTime(), noFx = 0;
+        for (i = 0; i < ts.length; i++) {
+            var cl = ts[i].track.clips, t = { track: ts[i].label, clips: cl.numItems };
+            if (ts[i].muted) { t.muted = true; }
+            if (ts[i].locked) { t.locked = true; }
+            state.push(t);
+            for (k = 0; k < cl.numItems; k++) {
+                if (tk(cl[k].start) >= a.end || tk(cl[k].end) <= a.start) { continue; }
+                total++;
+                if (rows.length >= a.max_clips) { continue; }
+                var r = rec(cl[k], ts[i].kind, ts[i].index, k, true);
+                if (a.effects) {
+                    if (new Date().getTime() - began > a.budget_ms) { noFx++; }
+                    else { r.fx = fxShort(cl[k]); }
+                }
+                rows.push(r);
+            }
+        }
+        return { tracks: state, clips: rows, total: total, without_effects: noFx, playhead: tk(seq.getPlayerPosition()) };
+    };
+    // Program monitor stills at the given times. The playhead stays where it is; a sequence that isn't in front comes to
+    // the front for it, and the one that was there goes back.
+    F.v2_grab = function (a) {
+        var seq = getSeq(a.sequence_id), n = 0, began = new Date().getTime(), set = seq.getSettings();
+        withFront(seq, function () {
+            var q = qeSeqFor(seq);
+            for (n = 0; n < a.times.length; n++) {
+                if (n && new Date().getTime() - began > a.budget_ms) { break; }
+                // counted from zero, also on a timeline that starts at one hour; past the end it gives the playhead's frame
+                q.exportFramePNG(mkTime(a.times[n]).getFormatted(set.videoFrameRate, seq.videoDisplayFormat), a.files[n]);
+            }
+        });
+        return { grabbed: n };
     };
 
     // ------------------------------------------------------------------ transitions

@@ -57,10 +57,12 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
   media already in the project, so the new sequence can be playing from the old bin (one lost its sound and labels).
 - **No gaps in any sequence.** Scrubs and rough cuts run clip to clip; labels and markers show where a line starts. An older
   one with gaps: `premiere_ripple_delete_ranges`. A long label (CAM B) comes off first and goes back after, or it gets cut.
-- **Looking goes through the bridge too:** `premiere_read_timeline`, `premiere_read_graphics`, `premiere_render_frames` or the
+- **Many things in one call:** look with `premiere_look`, place a list with `premiere_place_clips`, and name, switch, colour or sort
+  with `premiere_change_clips` and `premiere_change_items`. Never one clip per call in a loop, and no script for what these do.
+- **Looking goes through the bridge too:** `premiere_look`, `premiere_read_timeline`, `premiere_read_graphics`, `premiere_render_frames` or the
   saved project. No screenshots of the editor's screen to check something the bridge can read.
-- **New files go into the agent's bin first:** `premiere_import` into it, then `premiere_place_clip` with the `node_id`. Given a
-  file path, `premiere_place_clip` imports to the top of the project, outside the editor's assigned bin.
+- **New files go into the agent's bin first:** `premiere_import` into it, then `premiere_place_clips` with the `node_id`s. Given a
+  file path without `bin`, it imports to the top of the project, outside the editor's assigned bin.
 - **No hand-over without the hand-over check.** `handover_check.py` passes, its list goes in the chat, then the hand-over.
 - **Open it for the editor.** At every hand-over the agent opens the sequence itself; the editor may not know where it is.
   Tell them first if they are working in another sequence. Pick the project by its .prproj path in `app.projects`, then

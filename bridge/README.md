@@ -20,7 +20,7 @@ Claude ──(MCP, on your Mac)──> server.mjs ──(http://127.0.0.1, secre
 - **Everything stays on your Mac.** The bridge itself needs no internet. Claude does: it is the one deciding which tools to call.
 - **ffmpeg** (`setup.sh` gets it) cuts stills and WAVs out of renders and draws title cards.
 
-Version 2 adds 34 tools. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
+Version 2 adds the tools below. Every version 1 tool keeps its name, arguments and behaviour; `test/v1-compat.mjs` checks this.
 
 ## Install, upgrade, roll back
 
@@ -128,6 +128,42 @@ The v1 tools work as before:
 `premiere_run_jsx` now runs each script in its own scope (a script may use any variable name) and reports errors with the line.
 
 The v2 tools are below. Every example is only an example: the paths, names and times are made up. `sequence_id` is optional everywhere and defaults to the active sequence. So is `project`, the .prproj path to work in when two projects are open (see Safety). A **clip** is `{ "track": "V1", "at": 12.5 }` (the clip under that time), `{ "track": "A2", "index": 0 }` or `{ "node_id": "000f4245" }`.
+
+### Many things in one call
+
+Use these first. One call does what used to take dozens, and Claude doesn't stop to think between them.
+
+#### premiere_look
+A quick look at a sequence or part of it: one line per clip (time, name, source range, speed, on/off, changed Motion/Opacity/Volume, Lumetri and other effects, keyframes, node_id) and small pictures side by side. One to two seconds.
+- **Pictures:** 6 by default, the middle of each shot; `times` for exact ones, `frames: 0` for none. They are the exact frames, in Program monitor quality: fine for framing, content and rough colour. For focus, grain or a final grade: `premiere_render_frames`.
+- **Leaves things alone:** the playhead doesn't move. A sequence that isn't in front comes to the front for the pictures and the editor's own goes back.
+```json
+{ "sequence_id": "...", "start": "00:01:10:00", "end": "00:01:40:00", "frames": 8 }
+```
+
+#### premiere_place_clips
+Places up to 500 clips. Without `at`, a clip goes right after the one before it on its track.
+- **Checked first:** every source, range and track. A range past the end of its file, or a clip that would cover another in the list, is refused by number with nothing placed.
+- **Safe:** exact and spill-free like `premiere_place_clip`, a copy of the sequence first, and never more than about 8 seconds of Premiere at a time.
+```json
+{ "sequence_id": "...", "video_track": "V1", "audio_track": "A1", "clips": [
+  { "path": "/Footage/A001.mov", "src_in": 2.5, "src_out": 6.5, "at": 0 },
+  { "path": "/Footage/A002.mov", "src_in": 10, "src_out": 12, "name": "take 3" } ] }
+```
+
+#### premiere_change_clips
+Names, on/off and effect values on many timeline clips, each change with its own clips: `clips`, or `source`, `tracks`, `kind`, `start` and `end` together. Everything is checked before the first change; `dry_run` only lists.
+```json
+{ "sequence_id": "...", "changes": [
+  { "source": "A001", "tracks": ["V1"], "name": "Wide {nn}", "set": [{ "effect": "Motion", "param": "scale", "value": 105 }] },
+  { "tracks": ["A2"], "enabled": false } ] }
+```
+
+#### premiere_change_items
+Names, colour labels and bins of many Project panel items. Bins such as `Footage/A cam` are made when missing. It says what each item was before.
+```json
+{ "changes": [{ "source": "A001", "label": "Cerulean", "bin": "Footage/A cam" }] }
+```
 
 ### Reading
 
@@ -253,6 +289,7 @@ Moves a range to another point and closes the hole, with sync kept. `to` is a ti
 #### premiere_place_clip
 Puts an exact source range at an exact time.
 - **Exact source in:** Premiere snaps source marks to whole frames. The tool checks the result and slips it back to the exact source in.
+- **Many clips:** use `premiere_place_clips`.
 - **No spill:** every other track is locked while it places the clip, so a camera clip with four audio channels can't overwrite other audio tracks.
 - **Clean up:** extra channel clips are removed, and so are any empty tracks Premiere added for them.
 - **Insert mode:** `mode: "insert"` makes room first.
@@ -480,6 +517,7 @@ Changes existing captions: words, text colour (the whole caption or single words
 
 | Can't | Workaround |
 |---|---|
+| Colour a clip that is already on the timeline | Colour its project item before placing it (`premiere_change_items`), or by hand |
 | Enhance Speech / Enhance Audio | Select the dialogue clips and click Enhance in the Essential Sound panel |
 | Read or change graphic text (Type tool, Essential Graphics) | `premiere_read_graphics` reads the saved project file; `premiere_edit_graphics` and `premiere_add_text_graphics` place one-off templates with the text already in them, live (keyframed ones too) |
 | Style captions while building them | Save a Track Style once in the Properties panel and apply it to each new caption track; afterwards `premiere_edit_captions` changes font, size, outline and colours on the saved project |
@@ -509,6 +547,9 @@ Each one was found or confirmed on Premiere Pro 27 with the scratch test below.
 - **Moving clips past others:** after the DOM `trackItem.move()` takes a clip past another, the track's internal clip list is out of time order, and QE razor then fails on clips in the wrong place. The QE item's `move("<signed duration timecode>", false, false, false, false, false, false)` shifts the clip by that much and keeps the list in order. It moves only that clip (not its linked partners) and overwrites whatever is at the destination. The bridge uses it only when a clip must pass another (`premiere_move_range`), and the DOM move otherwise, because the DOM move keeps the transitions as objects it can move after the clip. `premiere_read_timeline` still flags tracks that were jumbled earlier, for example by another script.
 - **Effect stack:** a new effect is added at the top of the stack, just under Motion and Opacity.
 - **Duplicate effect names:** some effects share a name ("Transform" twice). The legacy ones are named "… (Legacy)" ("Directional Blur (Legacy)").
+- **Two projects open:** `getInsertionBin()` can still give the other project's bin after this one came to the front, so an import or a new sequence landed in the wrong project. The bridge only uses it when it belongs to the right one. The active sequence can also still be the other project's.
+- **Frame grabs:** `exportFramePNG` takes the time counted from zero, also when the timeline starts at one hour, and doesn't need the playhead there. Past the end it gives the playhead's frame.
+- **Source ranges:** Premiere places a range that runs past the end of the file without a word and leaves an empty tail.
 - **Extra channels:** placing a multi-channel clip while other tracks are locked makes Premiere add empty audio tracks. `premiere_place_clip` removes them.
 - **Undo:** script changes don't all reach the undo stack, and `undo()` can step back more than one action.
 - **Audio-only files:** a .wav clip's Out point reads one frame short of its length on the timeline.
@@ -539,6 +580,8 @@ node --test test/*.test.mjs
 
 No Premiere needed.
 - **unit.test.mjs:** timecode, transcripts, caption cues and bleep ranges.
+- **setup.test.mjs:** `setup.sh` in throwaway home folders: new Mac, no git, old copy, own changes.
+- **many.test.mjs** and **scratch-many.mjs:** the tools that do many things in one call, offline and live on the scratch project.
 - **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept), the keyframe fades (key times and levels), speed changes (graphics and still pictures refused with nothing changed, normal clips as before, no unused snapshot left by a failed call), placing text graphics (one template for all, or each its own), live graphic edits (the copy takes the old clip's exact place, name and on/off state; keyframes kept, a transition at an edge added back, a locked track locked again; refusals for a speed of its own, a transition a script can't add, or a moved clip; a copy that doesn't match, or whose keyframes would land elsewhere, taken back with Undo), and that saving and closing for an edit reach only the project being edited.
 - **quiet.test.mjs:** quiet mode: off changes nothing; on, only the named sequence, waiting while the editor works or plays, the flip to the agent's sequence and back inside one script (also when it fails), Stop in the panel, and never starting without the editor's answer. Also the look of captions turned into graphics.
 - **graphic-text.test.mjs:** reading and editing text graphics on a made-up project: words, line breaks, colours, outline, position, shared records, find/replace, refusals, new graphics from a template, and the checks that catch a lost or moved graphic. Also the one-off templates on a made-up `.mogrt`: words, coloured words, position, length and frame size built in, text control left out, templates whose text is in Premiere's older form, and the zip writer. And the whole-graphic copies for live edits: every layer, value and binary value copied with the edit in it, the template link kept, nothing left pointing at a missing object, keyframes copied and the copy starting at the same point of its media, and shared graphics refused; `highlight` leaving other words' colours alone.

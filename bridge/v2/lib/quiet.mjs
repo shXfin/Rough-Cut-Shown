@@ -25,12 +25,15 @@ const AWAY = 120;
 const READS = new Set(["adobe_status", "premiere_get_project", "premiere_get_sequence", "premiere_read_timeline", "premiere_read_captions", "premiere_read_graphics",
   "premiere_find_words", "premiere_list_effects", "premiere_job_status", "premiere_job_cancel", "premiere_timecode", "premiere_versioned_path", "premiere_quiet"]);
 const NEW = new Set(["premiere_import", "premiere_build_sequence", "premiere_save"]);   // add to the project, touch no sequence
-const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_render_frames", "premiere_render_source", "premiere_bleep"]);
+const RENDERS = new Set(["premiere_export", "premiere_export_frame", "premiere_look", "premiere_render_frames", "premiere_render_source", "premiere_bleep"]);
 const SCREEN = new Set(["premiere_open_sequence", "premiere_open_project"]);
 // May have to bring the sequence to the front (or freeze Premiere a little longer): these wait for a longer pause.
 const FRONT = new Set(["premiere_save", "premiere_import", "premiere_build_sequence", "premiere_lumetri", "premiere_set_effect_param", "premiere_copy_effects", "premiere_transition",
-  "premiere_audio_fade", "premiere_place_clip", "premiere_ripple_delete", "premiere_ripple_delete_ranges", "premiere_insert_gap", "premiere_move_range", "premiere_set_speed",
+  "premiere_audio_fade", "premiere_place_clip", "premiere_place_clips", "premiere_change_clips", "premiere_look", "premiere_ripple_delete", "premiere_ripple_delete_ranges", "premiere_insert_gap", "premiere_move_range", "premiere_set_speed",
   "premiere_edit_graphics", "premiere_add_text_graphics", "premiere_captions_to_graphics", "premiere_captions_from_transcripts", "premiere_bleep", "premiere_render_source", "premiere_title_card"]);
+
+// A look without pictures only reads; with them its sequence has to come to the front.
+const reads = (name, args) => READS.has(name) || (name === "premiere_look" && args.frames === 0 && !args.times);
 
 export const ASK = 'Ask the editor first, every time, in plain words: which sequence, what you\'ll do, and that they can keep working in another one. Wait for their yes.';
 
@@ -77,7 +80,7 @@ const names = (s) => s.jobs.map((j) => `"${j.name}"`).join(" and ");
 
 /** Checks a tool call against quiet mode. -> the arguments to use (the sequence filled in). Throws when it isn't allowed. */
 export function check(name, args, s) {
-  if (!s || !name.startsWith("premiere_") || READS.has(name)) return args;
+  if (!s || !name.startsWith("premiere_") || reads(name, args)) return args;
   if (s.stopped && !s.jobs.length) {
     throw stop(`The editor pressed Stop in the Premiere Bridge panel, so nothing was changed (it stopped ${(s.stopped.names || []).join(", ") || "the quiet work"}). Tell them where you are and ask how to go on. Then premiere_quiet start (with their yes) or premiere_quiet stop (quiet mode off).`);
   }
@@ -107,8 +110,8 @@ export async function tool(name, args, handler) {
   if (!s) return handler(args);
   const a = check(name, args ?? {}, s);
   const mine = s.jobs.filter((j) => a.sequence_id === undefined || a.sequence_id === j.sequence_id), where = new Set(mine.map((j) => j.project));
-  const own = !READS.has(name) && where.size === 1 ? mine[0].project || null : null;
-  const c = { name, own, edits: !READS.has(name), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };
+  const own = !reads(name, a) && where.size === 1 ? mine[0].project || null : null;
+  const c = { name, own, edits: !reads(name, a), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };
   const r = await ctx.run(c, () => handler(a));
   if (c.calls && r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `quiet: waited ${(c.waited / 1000).toFixed(1)} s for a free moment; Premiere was held at most ${(c.longest / 1000).toFixed(1)} s at a time` }] };
   return r;

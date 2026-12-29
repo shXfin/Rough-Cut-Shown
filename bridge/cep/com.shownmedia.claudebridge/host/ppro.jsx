@@ -128,8 +128,16 @@
         throw new Error("Could not create bin: " + name);
     }
 
+    // Premiere's insertion bin follows the Project panel, which can still show the other open project after this one came to
+    // the front: an import or a new sequence then lands in the wrong project (seen 30 Dec 2026). Only a bin of this one counts.
+    function insertionBin() {
+        var p = project(), root = p.rootItem, b = null;
+        try { b = p.getInsertionBin(); if (b && (b.treePath === root.treePath || b.treePath.indexOf(root.treePath + "\\") === 0)) { return b; } } catch (e) {}
+        return root;
+    }
+
     function importPaths(paths, bin) {
-        var target = bin || project().getInsertionBin();
+        var target = bin || insertionBin();
         var need = [];
         for (var i = 0; i < paths.length; i++) { if (!findByPath(paths[i])) { need.push(paths[i]); } }
         if (need.length) { project().importFiles(need, true, target, false); }
@@ -368,7 +376,7 @@
         var sources = [];
         for (var i = 0; i < a.segments.length; i++) { sources.push(resolveSource(a.segments[i], bin)); }
 
-        var seq = project().createNewSequenceFromClips(a.name, [sources[0]], bin || project().getInsertionBin());
+        var seq = project().createNewSequenceFromClips(a.name, [sources[0]], bin || insertionBin());
         if (!seq) { throw new Error("Premiere did not create the sequence."); }
         try { seq.projectItem.setColorLabel(11); } catch (eL) {} // Magenta: marks a sequence Claude made
         clearSequence(seq);

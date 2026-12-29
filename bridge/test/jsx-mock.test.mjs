@@ -1065,3 +1065,79 @@ test("Lumetri: refuses before changing anything (keyframes, no match, missing ef
   v1._clips[1]._fx = [lumetri({ stuck: ["Exposure"] })];
   assert.match(call({ source: "take2", set: { exposure: 1 } }).error, /asked for 1, Premiere reads 0/);
 });
+
+// ------------------------------------------------------------------ placing
+
+// A project item, and tracks that take it the way Premiere does: what it covers is cut away, the rest of a longer clip
+// becomes a new clip, and sound lands on every unlocked audio track (a new one when they're all locked).
+function placeWorld(channels = 2, early = 0) {
+  const item = { type: 1, name: "new.mov", nodeId: "pi-/m/new.mov", _i: null, _o: null, getMediaPath: () => "/m/new.mov",
+    setInPoint: (t) => { item._i = Number(t.ticks ?? t); }, setOutPoint: (t) => { item._o = Number(t.ticks ?? t); }, getInPoint: () => T(item._i ?? 0), getOutPoint: () => T(item._o ?? F(480)),
+    clearInPoint: () => { item._i = null; }, clearOutPoint: () => { item._o = null; } };
+  const W = cutWorld({ items: [item] }), { w } = W;
+  const put = (t, at, len) => {
+    for (const c of t._clips.slice()) {
+      if (c._e <= at || c._s >= at + len) continue;
+      if (c._e > at + len) w.clip(w.seq, t, c.name, at + len, c._e, c._in + (at + len - c._s), c._media, null, c.mediaType);
+      if (c._s < at) c._e = at; else c.remove();
+    }
+    w.clip(w.seq, t, item.name, at, at + len, item._i - F(early), "/m/new.mov", null, t.kind === "video" ? "Video" : "Audio");
+  };
+  const arm = (t) => { t.overwriteClip = (pi, ticks) => {
+    const at = Number(ticks), len = item._o - item._i;
+    for (const kind of ["video", "audio"]) {
+      const all = kind === "video" ? w.seq._v : w.seq._a, open = t.kind === kind ? [t] : all.filter((x) => !x._locked);
+      if (!open.length) open.push(arm(w.track(w.seq, kind)));
+      for (const x of open.slice(0, kind === "video" ? 1 : channels)) put(x, at, len);
+    }
+    return true;
+  }; return t; };
+  [...w.seq._v, ...w.seq._a].forEach(arm);
+  const remove = (list) => (i) => list.splice(i, 1);
+  const act = w.ctx.qe.project.getActiveSequence();
+  Object.assign(act, { removeAudioTrack: remove(w.seq._a), removeVideoTrack: remove(w.seq._v) });
+  return { ...W, item };
+}
+
+test("placing into the middle of a longer clip leaves the rest of it as it was, and reports only the new clip", () => {
+  const { w, v1, a1, a2 } = placeWorld();
+  const r = w.call("v2_place_clip", { sequence_id: w.seq.sequenceID, snapshot: false, source: { path: "/m/new.mov" }, src_in: F(24), src_out: F(48), at: F(100), video_track: "V1", audio_track: "A1" });
+  assert.ok(r.ok, r.error);
+  for (const t of [v1, a1]) assert.deepEqual(layout(t).slice(0, 4), [[0, 100, 1000], [100, 124, 24], [124, 240, 1124], [240, 480, 5000]], t.name);
+  assert.deepEqual(layout(a2)[0], [0, 240, 1000]);
+  assert.deepEqual([...r.result.placed].map((c) => c.name + c.kind), ["new.movvideo", "new.movaudio"]);
+  assert.deepEqual([w.seq._v.length, w.seq._a.length], [1, 3]);
+  assert.ok([...w.seq._v, ...w.seq._a].every((t) => !t._locked));
+});
+
+test("placing many: all in place, tracks unlocked, and a source that ends too soon is refused before the first one", () => {
+  const { w, v1, a1, item } = placeWorld();
+  const it = (n, at) => ({ source: { path: "/m/new.mov" }, src_in: F(n), src_out: F(n + 24), at: F(at), video_track: "V1", audio_track: "A1" });
+  const items = [it(0, 720), it(50, 744), it(100, 300)], before = JSON.stringify(layout(v1));
+  const bad = w.call("v2_place_check", { sequence_id: w.seq.sequenceID, items: [items[0], { ...it(470, 800) }] });
+  assert.match(bad.error, /^Clip 2: 'new\.mov' is only 20\.02 s long.*Nothing was placed/);
+  assert.equal(JSON.stringify(layout(v1)), before);
+  assert.deepEqual([item._i, item._o].map((x) => x ?? null), [null, null]);   // its marks are back as they were
+  const c = w.call("v2_place_check", { sequence_id: w.seq.sequenceID, items });
+  assert.ok(c.ok, c.error);
+  const r = w.call("v2_place_clips", { sequence_id: w.seq.sequenceID, snapshot: false, items: items.map((x, i) => ({ ...x, source: { node_id: c.result.items[i].node_id }, clip_name: i ? undefined : "first" })) });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.result.placed.length, 3);
+  for (const t of [v1, a1]) { const l = layout(t); assert.deepEqual(l.filter((x) => x[0] >= 720 || x[0] === 300), [[300, 324, 100], [720, 744, 0], [744, 768, 50]]); }
+  assert.ok([...w.seq._v, ...w.seq._a].every((t) => !t._locked));
+});
+
+test("an import goes into its own project, also while Premiere's insertion bin is still the other project's", () => {
+  const { w } = cutWorld();
+  let into = null;
+  const p = w.ctx.app.project, theirs = { treePath: "\\other.prproj", name: "other.prproj" };
+  p.rootItem.treePath = "\\mock.prproj";
+  p.importFiles = (_, __, bin) => { into = bin; };
+  p.getInsertionBin = () => theirs;
+  w.call("v2_place_check", { sequence_id: w.seq.sequenceID, items: [{ source: { path: "/m/x.mov" }, src_in: 0, src_out: F(24), at: 0, video_track: "V1" }] });
+  assert.equal(into, p.rootItem);
+  const mine = { treePath: "\\mock.prproj\\Footage" };
+  p.getInsertionBin = () => mine;
+  w.call("v2_place_check", { sequence_id: w.seq.sequenceID, items: [{ source: { path: "/m/x.mov" }, src_in: 0, src_out: F(24), at: 0, video_track: "V1" }] });
+  assert.equal(into, mine);
+});

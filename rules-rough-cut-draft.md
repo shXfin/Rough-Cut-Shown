@@ -862,6 +862,10 @@ A previz is a quick 3D render (example: headless Blender, EEVEE) used as the mot
   follows the framing. "Covered for a moment, then the same picture" was right 2 times in 20. Somebody has to look:
   1 frame a second on B-roll before it's used, and Astra's pass in `picture_check.py --sequence`.
 
+- **Do many things in one call.** Over 37 past jobs, waiting on Premiere took about 5.5 hours: clips placed one at a time,
+  frames rendered just to look, and small scripts to read, name and switch things. `premiere_look`, `premiere_place_clips`,
+  `premiere_change_clips` and `premiere_change_items` do these as one step.
+
 ## How to write these rules (hard rule)
 - Every rule must make sense on any project. Write the general principle; a project's specifics (a character's name, "the phone", one camera's numbers) can only appear as a labelled example.
 - The repo is public. Project names are fine (as labelled examples). Never people's names (founders, crew, editors,

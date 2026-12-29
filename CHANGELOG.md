@@ -7,9 +7,15 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 ### Added
 - One line installs or updates everything, the same on a new Mac and on one with an old version (the editor: it "needs to be more simple", people didn't update because it was a long process). `setup.sh` gets the latest version, Node.js and ffmpeg if there are none, the bridge, both panels, and adds the bridge to Claude. No Homebrew, git, GitHub account or password. It ends with the one or two things left to do
 - Updates without a terminal: `adobe_status` and `tools/check_bridge.sh` look on GitHub, Claude says there is a new version, and runs the update itself after a yes
+- `premiere_place_clips`: up to 500 clips in one call, all checked before the first. In a test on a 160-clip timeline about 3 times faster than one at a time, before counting Claude's own time between calls
+- `premiere_look`: what's on a timeline, clip by clip with effects and keyframes, plus small exact pictures, in 1 to 2 seconds
+- `premiere_change_clips` and `premiere_change_items`: names, on/off, effect values, colour labels and bins for many at once, all checked before the first change
 
 ### Fixed
 - The installer ended with a `claude mcp add` command that doesn't exist on a Mac with only the Claude app, so the bridge never reached Claude there. The entry is written directly now, for every folder
+- With two projects open, an import or a new sequence could land in the other project: Premiere hands out the wrong bin for a while after switching. Panel 2.4.1
+- `premiere_place_clip` into the middle of a longer clip cut the rest of that clip short and changed what it showed. The rest stays as it was now
+- Adding effects or Lumetri to clips in a project that isn't in front puts the editor's project back afterwards, and switches once instead of once per clip
 
 ### Changed
 - README, runbook and rules: install and update are that one line, and Claude never sends an editor to a terminal
