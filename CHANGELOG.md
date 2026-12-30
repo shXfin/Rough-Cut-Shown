@@ -26,6 +26,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Swap a take in one click: Take Finder (v26) has a **Use** button next to every take. It lands in your cut at the same place and length, picture and sound. From the same file about a second, with effects, framing and mic untouched; from another file a few seconds. On a real 10-minute cut 12 of 14 swaps went in, all in sync, and going back gave every clip its exact frame; the other two were refused because that camera didn't film the take. For Claude: `premiere_use_take`
 - Your main cut, picked once: a star in Take Finder, **Open** to get back to it, a red note when you're in a safety copy, and Claude knows it too (`premiere_main_sequence`; the editor: "I need my main sequences ... I know what the main sequence is later on")
 - Take Finder has a **Text** tab (v25): type, drag the words where you want them on a small frame, pick a style and white or black, press Add at playhead. About a second, no Claude needed (the editor: "I would like to see the middle, bottom or whatnot visually too")
+- Fonts and colors in Take Finder's Text tab (v27): every font Premiere offers (its own list, Adobe Fonts included) shown in its own look, a color wheel, and a size (the editor: "I need a button or just like anything ... to change the fonts", "give me a color wheel")
+- Change all your subtitles at once: font, color or size on every text in the sequence, or only the selected ones, and one button to put the old look back. 60 captions in about 13 seconds, was 30 by the old way. They stay in place and keep their animation; Claude has it too (`premiere_restyle_text`; the editor: "that's not possible like me doing it manually")
 - Hands-on cutting: 11 tools for what Claude had to leave to the editor or script by hand. All checked before anything changes, tested live in Premiere and in quiet mode
   - `premiere_trim`: ripple, roll, slip, slide and single edges, with J and L cuts. It knows how much of the file is left
   - `premiere_split`, `premiere_remove_clips`, `premiere_nest`, `premiere_link`, `premiere_tracks` (mute, lock, rename)
@@ -40,6 +42,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Voice clean-up and other effects on a whole track: about a third less time
 
 ### Fixed
+- Font checks go by Premiere's own font list: for a font it doesn't offer, Premiere shows another one without saying so (seen with Inter Black). Some fonts from its own list turn into Myriad too, so `bridge/test/scratch-fonts.mjs` can render every font on a Mac once and the font list leaves those out
+- Texts placed right after each other no longer refuse to go in because of a one-frame overlap
 - `premiere_change_items` couldn't find an item by its id: Premiere's script engine reads a ? b : c ? d : e the wrong way round. The script check now catches that, and checks the bridge's scripts when no file is named
 - Captions from transcripts lost words where a second voice came in or two cuts overlapped by a few frames, and found nothing inside nested sequences, Premiere's own "(Enhanced)" voice clips included
 - The fade-out of soft words ended up to half a frame late on timelines that aren't 23.976

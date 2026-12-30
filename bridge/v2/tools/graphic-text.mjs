@@ -260,7 +260,7 @@ export function register(def, ctx) {
         frame: seq.frame ? `${seq.frame[0]}x${seq.frame[1]}` : null,
         total: seq.graphics.length,
         graphics: out,
-        ...(missing.length ? { font_warning: `This Mac doesn't have ${missing.join(", ")} (by PostScript name); Premiere shows a substitute until it's installed or activated in Adobe Fonts.` } : {}),
+        ...(missing.length ? { font_warning: `Premiere doesn't have ${missing.join(", ")} (by PostScript name); Premiere shows a substitute until it's installed or activated in Adobe Fonts.` } : {}),
         ...(out.length >= limit ? { truncated: `showing the first ${limit}; narrow with track/start/end/contains or raise limit` } : {}),
         timecode_note: live ? "Timecodes as Premiere shows them." : "Timecodes count from 00:00:00:00 at the sequence start (Premiere isn't showing this project, so its start offset isn't known)."
       };
@@ -299,7 +299,7 @@ export function register(def, ctx) {
       const describe = (changes) => changes.map((c) => `${c.g.n} ${c.g.track} ${clock.tc(c.g.start)}${c.g.layers.length > 1 ? ` layer ${c.L.layer}` : ""} "${c.before.replace(/\n/g, " / ")}": ${c.summary}`);
       const fontNote = async (changes) => {
         const missing = await missingFonts([...new Set(changes.map((c) => c.spec.font).filter(Boolean))]);
-        return missing.length ? { font_warning: `This Mac doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
+        return missing.length ? { font_warning: `Premiere doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
       };
       const changes0 = G.planGraphicEdits(seq0, edits);
       G.buildGraphicSplices(first.buf, changes0); // builds and checks every new record, so refusals show in dry runs too
@@ -410,7 +410,7 @@ export function register(def, ctx) {
       await P.inProject(file, () => P.call("v2_add_graphics", { sequence_id: si.id, check_only: true, items: items.map((x) => ({ track: x.track, start: x.start, end: x.end, natural: x.end - x.start })) }));
       const fonts = new Set(items.flatMap((x) => JSON.parse(x.built.change.expect).fonts));
       const missing = await missingFonts([...fonts]);
-      const fontNote = missing.length ? { font_warning: `This Mac doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
+      const fontNote = missing.length ? { font_warning: `Premiere doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
       const listing = items.map((x) => `${x.track} ${clock.tc(x.start)} - ${clock.tc(x.end)} "${x.after.replace(/\n/g, " / ")}"${x.like ? ` like graphic ${x.like.g.n}` : ""}`);
       if (a.dry_run) return { sequence: si.name, template: info.name, would_add: items.length, graphics: listing, ...fontNote, note: "Nothing placed. Without dry_run they are placed live (nothing is saved, closed or reopened)." };
 

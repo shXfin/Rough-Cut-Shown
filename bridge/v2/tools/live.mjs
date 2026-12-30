@@ -286,7 +286,7 @@ export function register(def, ctx) {
       if (a.stop_at) given.stop = a.stop_at;
       if (a.speed !== undefined) given.rate = a.speed;
       const saved = async (r) => { const d = await recipes(info), { tpl: _, ...keep } = r; await fsp.mkdir(d, { recursive: true }); await fsp.writeFile(path.join(d, `${r.id}.json`), JSON.stringify(keep, null, 1)); };
-      const fontNote = async (r) => ((await missingFonts([r.font])).length ? { font_warning: `This Mac doesn't have ${r.font}; Premiere shows a substitute until it's installed or activated in Adobe Fonts.` } : {});
+      const fontNote = async (r) => ((await missingFonts([r.font])).length ? { font_warning: `Premiere doesn't have ${r.font}; Premiere shows a substitute until it's installed or activated in Adobe Fonts.` } : {});
       const named = (r) => `Clock ${r.shows} [${r.id}]`;
 
       if (a.change) {

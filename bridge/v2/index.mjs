@@ -20,6 +20,7 @@ import * as captionText from "./tools/caption-text.mjs";
 import * as graphicText from "./tools/graphic-text.mjs";
 import * as captionGraphics from "./tools/caption-graphics.mjs";
 import * as animatedText from "./tools/animated-text.mjs";
+import * as restyleText from "./tools/restyle-text.mjs";
 import * as quietTool from "./tools/quiet.mjs";
 import * as many from "./tools/many.mjs";
 import * as live from "./tools/live.mjs";
@@ -66,7 +67,7 @@ export function register(ctx) {
   const S = schemas(ctx.z);
   const def = (name, description, shape, handler) => ctx.tool(name, description, shape, wrap(ctx, handler));
   const c = { ...ctx, S };
-  for (const mod of [timeline, render, jobs, edit, cut, effects, audio, media, captions, captionText, graphicText, animatedText, captionGraphics, many, live, quietTool]) mod.register(def, c);
+  for (const mod of [timeline, render, jobs, edit, cut, effects, audio, media, captions, captionText, graphicText, animatedText, restyleText, captionGraphics, many, live, quietTool]) mod.register(def, c);
 }
 
 /** Extra fields for adobe_status. */

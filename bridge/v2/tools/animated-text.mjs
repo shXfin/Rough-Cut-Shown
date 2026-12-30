@@ -125,6 +125,8 @@ export function register(def, ctx) {
           j.text ??= j.words.map((w) => w.text).join(" ");
           if (!(j.end - j.start >= 2 * F)) throw new Error(`Text ${i + 1} ("${j.text.slice(0, 40)}") is shorter than two frames.`);
         }
+        // texts that follow each other: start and length are each rounded to a frame, which can overlap by one
+        [...jobs].sort((x, y) => x.start - y.start).forEach((j, i, all) => { const next = all[i + 1]; if (next && j.end > next.start && j.end - next.start < 1.5 * F && next.start - j.start >= 2 * F) j.end = next.start; });
         const mogrt = basicTitle();
         if (!mogrt) throw new Error("Couldn't find Premiere's Basic Title template, which the graphics are built from.");
         const tpl = templateParts(await fsp.readFile(mogrt), path.basename(mogrt)), own = templateText(tpl, 1);
@@ -142,7 +144,7 @@ export function register(def, ctx) {
         const shown = jobs.map((j) => `${clock.tc(j.start)} - ${clock.tc(j.end)}  ${j.built.lines.join(" / ")}`);
         const dark = jobs.filter((j) => j.spot?.fill === DARK).length;
         if (dark && placing) placing += ` ${dark} of ${jobs.length} are near-black, where the picture is bright.`;
-        const head = { sequence: info.name, style: picked.name, on_track: track || "a new video track on top", size: jobs[0].built.size, ...(listened ? { words: listened } : {}), ...(placing ? { placing } : {}), ...(fixed ? { names_corrected: fixed } : {}), ...(left ? { left_out: `Someone else talks over these short lines: ${left.join(", ")}` } : {}), ...(skipped ? { clips_skipped: skipped.slice(0, 10) } : {}), ...(missing.length ? { font_warning: `This Mac doesn't have ${s.font}; Premiere shows a substitute until it's installed.` } : {}) };
+        const head = { sequence: info.name, style: picked.name, on_track: track || "a new video track on top", size: jobs[0].built.size, ...(listened ? { words: listened } : {}), ...(placing ? { placing } : {}), ...(fixed ? { names_corrected: fixed } : {}), ...(left ? { left_out: `Someone else talks over these short lines: ${left.join(", ")}` } : {}), ...(skipped ? { clips_skipped: skipped.slice(0, 10) } : {}), ...(missing.length ? { font_warning: `Premiere doesn't have ${s.font}; Premiere shows a substitute until it's installed.` } : {}) };
         if (a.save_style) {
           const keep = { ...s, says: `saved on this Mac, from "${picked.name}"` };
           await fsp.mkdir(path.dirname(MINE), { recursive: true });

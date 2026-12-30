@@ -128,7 +128,7 @@ export function register(def, ctx) {
         const head = { sequence: info.name, captions: `${tracks[0].label}, ${items.length} of ${tracks[0].captions.length}`, from_file_saved: savedAt(mtime), position: spots.length === 1 ? at(caps[0]) : `${spots.length} places, as the captions`,
           ...(guessed.length ? { position_guessed: `${guessed.length} of these aren't bottom-centre captions, so their place is a guess (centred, 88% down): compare one and pass position.` } : {}),
           ...(unreadable.length ? { left_out: `captions ${unreadable.map((c) => c.n).join(", ")} couldn't be read` } : {}),
-          ...(missing.length ? { font_warning: `This Mac doesn't have ${missing.join(", ")} (by PostScript name); Premiere shows a substitute until it's installed or activated in Adobe Fonts.` } : {}) };
+          ...(missing.length ? { font_warning: `Premiere doesn't have ${missing.join(", ")} (by PostScript name); Premiere shows a substitute until it's installed or activated in Adobe Fonts.` } : {}) };
         if (a.dry_run) return { ...head, to_track: track || "a new video track on top", first: items.slice(0, 5).map((x) => `${clock.tc(x.start)} - ${clock.tc(x.end)} "${x.built.change.after.replace(/\n/g, " / ")}"`), note: "Nothing placed." };
 
         return withActivity("turning captions into text graphics", async () => {

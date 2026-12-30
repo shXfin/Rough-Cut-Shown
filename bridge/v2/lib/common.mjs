@@ -139,10 +139,10 @@ export function durationTicks(clock, v, what) {
 export const holdMs = () => { const q = quietState(); return q && q.jobs.length ? 1500 : 8000; };
 
 /** Runs `fn` (a script that stops after budget_ms and returns what it did in r[key]) until every item is done. */
-async function inPieces(fn, key, sequence_id, items, label, sameItem, done) {
+async function inPieces(fn, key, sequence_id, items, label, sameItem, done, more = {}) {
   let left = items.map((_, n) => n);
   while (left.length) {
-    const r = await P.call(fn, { sequence_id, items: left.map((n) => items[n]), budget_ms: holdMs() }, { timeoutMs: 120000, label });
+    const r = await P.call(fn, { sequence_id, items: left.map((n) => items[n]), budget_ms: holdMs(), ...more }, { timeoutMs: 120000, label });
     const got = (r[key] || []).map((x, k) => ({ x, n: left[sameItem(x, k)] }));
     if (!got.length) throw new Error(`Premiere did nothing more; ${left.length} of ${items.length} are left.`);
     done.push(...got);
@@ -173,4 +173,11 @@ export async function swapGraphics(sequence_id, items, label = "changing the gra
     throw new Error(`${e.message}${done.length ? ` Changed live before that: graphic ${done.map((g) => g.x.n).join(", ")}.` : ""}`);
   }
   return done.map((g) => g.x);
+}
+
+/** The same for many at once (v2_swap_many). */
+export async function swapMany(sequence_id, items, { selected, label = "changing the text" } = {}) {
+  const done = [];
+  try { await inPieces("v2_swap_many", "swapped", sequence_id, items.map((x) => ({ ...x })), label, (_, k) => k, done, { selected }); } catch (e) { e.done = done.length; throw e; }
+  return done.length;
 }

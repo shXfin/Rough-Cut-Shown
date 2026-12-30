@@ -1,6 +1,8 @@
 // Shared by the tools that change a saved .prproj directly (caption text, graphic text): which project, whether
 // Premiere has it open, waiting for Premiere's save to finish, font checks and readable file times.
+import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import * as P from "./premiere.mjs";
@@ -48,12 +50,40 @@ export async function settled(file, ms = 600, tries = 40) {
   }
 }
 
-/** PostScript font names this Mac doesn't have (Adobe Fonts activated in Creative Cloud count as installed). */
-export async function missingFonts(names) {
+/**
+ * The fonts Premiere itself offers: { names: Set of PostScript names, at: when it wrote the list }, or null. It keeps
+ * them in a text file; the Mac knows more (some weights inside a variable font file), and for
+ * those Premiere shows another font without a word.
+ */
+export function premiereFonts(dir = path.join(os.homedir(), "Library", "Caches", "Adobe"), checked = path.join(BRIDGE_HOME, "fonts-checked.json")) {
+  let best = null;
+  const inside = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch { return []; } };
+  for (const f of inside(dir).filter((d) => /Premiere Pro/.test(path.basename(d))).flatMap(inside).map((v) => path.join(v, "Typesupport", "AdobeFnt_OSFonts.lst"))) {
+    try { const at = fs.statSync(f).mtimeMs; if (!best || at > best.at) best = { f, at }; } catch {}
+  }
+  if (!best) return null;
+  // The weights inside a variable font share one FontName; the name of each ends its file line. Rendered to check: a real
+  // name there (JostRoman-Black) works, one macOS made up (Skia-Regular_Black) turns into Myriad, and FontName always works.
+  const names = new Set(fs.readFileSync(best.f, "utf8").split("%BeginFont").slice(1).map((r) => {
+    const own = (r.match(/^FontName:(\S+)/m) || [])[1], each = (r.match(/#postscript-name=(\S+)/) || [])[1];
+    return each && !each.startsWith(`${own}_`) ? each : own;
+  }).filter(Boolean));
+  // what rendering every font once showed on this Mac (test/scratch-fonts.mjs), when that was done
+  let not = [];
+  try { const c = JSON.parse(fs.readFileSync(checked, "utf8")); not = c.not_shown; not.forEach((n) => names.delete(n)); c.also_shown.forEach((m) => names.add(m[1])); } catch {}
+  return names.size ? { names, at: best.at, not: new Set(not) } : null;
+}
+
+/** Which of these PostScript names Premiere can't show: not on this Mac, or not in Premiere's own list (unless installed since). */
+export async function missingFonts(names, offered = premiereFonts()) {
   if (process.platform !== "darwin" || !names.length) return [];
-  const js = `ObjC.import("AppKit"); JSON.stringify(${JSON.stringify(names)}.filter(function (n) { return $.NSFont.fontWithNameSize(n, 12).isNil(); }))`;
+  if (offered && names.every((n) => offered.names.has(n))) return [];
+  const js = `ObjC.import("AppKit"); JSON.stringify(${JSON.stringify(names)}.map(function (n) { var f = $.NSFont.fontWithNameSize(n, 12); if (f.isNil()) return null; var u = f.fontDescriptor.objectForKey("NSCTFontFileURLAttribute"); return u.isNil() ? "" : ObjC.unwrap(u.path); }))`;
   return new Promise((res) => execFile("osascript", ["-l", "JavaScript", "-e", js], { timeout: 15000 }, (err, out) => {
-    try { res(err ? [] : JSON.parse(String(out).trim())); } catch { res([]); }
+    try {
+      const files = JSON.parse(String(out).trim()), since = (f) => { try { return fs.statSync(f).ctimeMs > offered.at; } catch { return false; } };
+      res(err ? [] : names.filter((n, i) => files[i] === null || (offered && !offered.names.has(n) && (offered.not?.has(n) || !since(files[i])))));
+    } catch { res([]); }
   }));
 }
 

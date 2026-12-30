@@ -4338,6 +4338,12 @@ quickCloseAll(seq, tr, R);
         return { t: t, clip: hit, makeup: mk, locked: locked, speed: sp, reversed: rev, trans: trs };
     }
 
+    function keyTimes(list) {
+        var o = [], parts = String(list).split(" ");
+        for (var i = 0; i < parts.length; i++) { o.push(parts[i].split("=")[0]); }
+        return o.join(" ");
+    }
+
     // Why a placed copy can't stay, or null.
     function swapProblem(t, it, got, others, oldId, f) {
         var was = f.makeup;
@@ -4360,6 +4366,8 @@ quickCloseAll(seq, tr, R);
         }
         if (mk.keyframed.join("|") !== was.keyframed.join("|")) { return "the copy has keyframes on " + (mk.keyframed.join(", ") || "nothing") + ", the original on " + (was.keyframed.join(", ") || "nothing"); }
         for (key in was.keys) {
+            // words that move along with a new font: their position's keys must still be at the same times
+            if (it.moved && key.indexOf("> Position") > 0 && keyTimes(mk.keys[key]) === keyTimes(was.keys[key])) { continue; }
             if (was.keys.hasOwnProperty(key) && mk.keys[key] !== was.keys[key]) { return "the copy's keyframes on " + key + " are at " + mk.keys[key] + " (ms from its In point = value), the original's at " + was.keys[key]; }
         }
         var sp = 1, rev = false;
@@ -4367,6 +4375,97 @@ quickCloseAll(seq, tr, R);
         if (absf(sp - f.speed) > 0.0005 || rev !== f.reversed) { return "the copy's speed is " + Math.round(sp * 1000) / 10 + "%" + (rev ? " reversed" : "") + ", the original's " + Math.round(f.speed * 1000) / 10 + "%" + (f.reversed ? " reversed" : ""); }
         return null;
     }
+
+    // Take back what placing a copy did (one step in Premiere's undo history; a transition added back is one or two
+    // more), stopping as soon as the old clip is back, so nothing the editor did before is undone. Undo works on the
+    // project in front, so this one has to be there: never undo in the editor's other project.
+    function takeBack(t, oldId, it, steps) {
+        var back = false;
+        if (V.proj && !sameProject(V.proj, app.project)) { try { frontProject(V.proj.path); } catch (e7) {} }
+        var mine = !V.proj || sameProject(V.proj, app.project);
+        try { app.enableQE(); } catch (e6) {}
+        for (var k = 0; mine && k < steps && !back; k++) {
+            try { qe.project.undo(); } catch (e5) {}
+            back = !!clipById(t, oldId, it.start, it.end);
+        }
+        return back;
+    }
+
+    function compNames(clip) {
+        var o = [], cs = null;
+        try { cs = clip.components; } catch (e) {}
+        for (var i = 0; cs && i < cs.numItems; i++) { o.push(String(cs[i].matchName)); }
+        return o.join("|");
+    }
+
+    // Many text graphics at once (a new font or colour on every caption). As v2_swap_graphics, but each one only looks
+    // at its own clip and its two neighbours instead of the whole timeline, and the first of every round gets the full
+    // comparison (they are all built the same way). A graphic with a transition at an edge takes the long way.
+    // check_only: where each one stands: { n, why } when it can't be changed, { n, locked }, { n, selected }.
+    F.v2_swap_many = function (a) {
+        var seq = getSeq(a.sequence_id), items = a.items || [], tracks = {}, out = [], i, k;
+        function on(name) {
+            if (!tracks[name]) {
+                var t = getTrack(seq, name), locked = false, n = 0;
+                try { locked = !!t.track.isLocked(); } catch (e) {}
+                try { n = t.track.transitions.numItems; } catch (e1) {}
+                tracks[name] = { t: t, locked: locked, trans: n };
+            }
+            return tracks[name];
+        }
+        function find(T, it) {
+            var cl = T.t.track.clips, c = clipFrom(cl, it.start - 1);
+            if (c < cl.numItems && tk(cl[c].start) === it.start && tk(cl[c].end) === it.end) { return c; }
+            if (!trackInOrder(T.t.track)) { for (c = 0; c < cl.numItems; c++) { if (tk(cl[c].start) === it.start && tk(cl[c].end) === it.end) { return c; } } }
+            return -1;
+        }
+        if (a.check_only) {
+            for (i = 0; i < items.length; i++) {
+                var T0 = on(items[i].track), r = { n: items[i].n }, c0 = find(T0, items[i]);
+                if (c0 < 0) { r.why = "moved or trimmed since the last save"; } else {
+                    if (T0.locked) { r.locked = true; }
+                    if (a.selected) { try { r.selected = !!T0.t.track.clips[c0].isSelected(); } catch (e2) { r.selected = false; } }
+                }
+                out.push(r);
+            }
+            return { items: out };
+        }
+        var done = [], began = new Date().getTime();
+        for (i = 0; i < items.length; i++) {
+            if (i && a.budget_ms && new Date().getTime() - began > a.budget_ms) { break; }
+            var it = items[i], T = on(it.track), t = T.t, cl = t.track.clips, c = find(T, it);
+            if (c < 0) { fail("Graphic " + it.n + " isn't where it was any more."); }
+            if (T.trans && edgeTransitions(seq, t, it).length) { done.push(F.v2_swap_graphics({ sequence_id: a.sequence_id, items: [it] }).swapped[0]); continue; }
+            var old = cl[c], oldId = String(old.nodeId), oldName = String(old.name), oldOff = false, many = cl.numItems, speed = 1;
+            try { oldOff = !!old.disabled; } catch (e3) {}
+            try { speed = Number(old.getSpeed()); } catch (e4) {}
+            if (speed > 0 && absf(speed - 1) > 0.0005) { fail("Graphic " + it.n + ": its speed is changed and Premiere's scripting can't set a graphic's speed."); }
+            var before = c ? tk(cl[c - 1].end) : -1, after = c + 1 < many ? tk(cl[c + 1].start) : -1, full = !done.length ? clipMakeup(old) : null, comps = full ? "" : compNames(old);
+            var got = null, tries = 0, why = null;
+            // Premiere now and then ignores one when many come in a row, so a missing one is asked for again
+            while (!got && tries < 3) {
+                if (tries) { try { $.sleep(150); } catch (e5) {} }
+                seq.importMGT(it.mogrt, tstr(it.start), t.index, 0);
+                cl = t.track.clips; c = find(T, it); tries++;
+                if (c >= 0 && String(cl[c].nodeId) !== oldId) { got = cl[c]; }
+                else if (c < 0) { break; }
+            }
+            if (!got) { why = "Premiere didn't place the copy at its spot"; }
+            else if (cl.numItems !== many || (c ? tk(cl[c - 1].end) : -1) !== before || (c + 1 < many ? tk(cl[c + 1].start) : -1) !== after) { why = "placing it changed a clip beside it"; }
+            else if (full) { why = swapProblem(t, it, got, [], oldId, { makeup: full, speed: 1, reversed: false }); }
+            else if (compNames(got) !== comps) { why = "the copy isn't made of the same parts"; }
+            if (why) {
+                var back = !!clipById(t, oldId, it.start, it.end) || takeBack(t, oldId, it, 1);
+                fail("Graphic " + it.n + ": " + why + ". " + (back ? "Its old clip is as it was." : "Premiere couldn't put its old clip back by itself: press Edit > Undo in Premiere until it is back.") + (done.length ? " " + done.length + " before it were changed." : ""));
+            }
+            try { if (String(got.name) !== oldName) { got.name = oldName; } } catch (e6) {}
+            try { if (oldOff) { got.disabled = true; } } catch (e7) {}
+            if (a.selected) { try { got.setSelected(1, i === items.length - 1); } catch (e8) {} }
+            done.push({ n: it.n });
+        }
+        did("changed the look of " + done.length + " text graphic(s) in '" + seq.name + "'");
+        return { swapped: done };
+    };
 
     F.v2_swap_graphics = function (a) {
         var seq = getSeq(a.sequence_id), items = a.items || [], found = [], problems = [], i, k;
@@ -4408,19 +4507,7 @@ quickCloseAll(seq, tr, R);
                 }
                 if (why) {
                     var changed = !!got || fresh.length > 0 || !clipById(t, oldId, it.start, it.end), back = !changed;
-                    if (changed) {
-                        // Take back what this graphic did (placing the copy is one step in Premiere's undo history; a
-                        // transition added back is one or two more), stopping as soon as the old clip is back, so
-                        // nothing the editor did before is undone.
-                        // Undo works on the project in front, so this one has to be there: never undo in the editor's other project.
-                        if (V.proj && !sameProject(V.proj, app.project)) { try { frontProject(V.proj.path); } catch (e7) {} }
-                        var mine = !V.proj || sameProject(V.proj, app.project);
-                        try { app.enableQE(); } catch (e6) {}
-                        for (k = 0; mine && k < steps && !back; k++) {
-                            try { qe.project.undo(); } catch (e5) {}
-                            back = !!clipById(t, oldId, it.start, it.end);
-                        }
-                    }
+                    if (changed) { back = takeBack(t, oldId, it, steps); }
                     var doneNums = [];
                     for (k = 0; k < done.length; k++) { doneNums.push(done[k].n); }
                     fail("Graphic " + it.n + ": " + why + ". " +

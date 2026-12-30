@@ -175,7 +175,7 @@ export function register(def, ctx) {
           const shown = list.length > 40 ? [...list.slice(0, 40), `...and ${list.length - 40} more`] : list;
           const fonts = [...new Set(changes.map((c) => c.spec.font).filter(Boolean))];
           const missing = await missingFonts(fonts);
-          const fontNote = missing.length ? { font_warning: `This Mac doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
+          const fontNote = missing.length ? { font_warning: `Premiere doesn't have ${missing.join(", ")} (by PostScript name). Premiere will show a substitute font until it's installed or activated in Adobe Fonts.` } : {};
           if (!changes.length) {
             const r = await reopen();
             return { sequence: seq.name, changed: 0, note: "Every caption already looks like that; nothing was written.", ...(r ? { reopened: true } : {}) };

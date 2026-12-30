@@ -88,6 +88,56 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 #opts{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--ink2);font-size:12px}
 .ink{width:24px;height:24px;border-radius:50%;border:1px solid #666;cursor:pointer}
 .ink.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--blue)}
+.row{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--ink2);font-size:12px}
+.row>label{flex:none;width:36px}
+#fpick{flex:1;min-width:0;height:30px;padding:0 10px;display:flex;align-items:center;gap:8px;background:#141414;border:1px solid #444;border-radius:6px;cursor:pointer;color:#f2f2f2}
+#fpick:hover,#fpick.on{border-color:#888}
+#fpick b{flex:1;font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fpick:after{content:"";width:7px;height:7px;border:solid #999;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}
+#fstyle{flex:none;width:92px;height:30px;padding:0 6px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:6px;font:inherit;font-size:12px}
+#fonts{display:none;margin-top:6px;border:1px solid #444;border-radius:6px;background:#1a1a1a;overflow:hidden}
+#fonts input{width:100%;height:32px;padding:0 10px;background:#141414;color:#f2f2f2;border:0;border-bottom:1px solid #333;font:inherit;font-size:13px;user-select:text}
+#fonts input:focus{outline:none}
+#flist{height:216px;overflow-y:auto}
+.fo{height:34px;padding:0 10px;display:flex;align-items:center;gap:10px;cursor:pointer;content-visibility:auto;contain-intrinsic-size:34px}
+.fo:hover{background:#2a2a2a}.fo.on{background:#24384f}
+.fo span{flex:none;width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:12px}
+.fo i{flex:1;font-style:normal;font-size:16px;line-height:34px;color:#fff;overflow:hidden;white-space:nowrap}
+.fh{padding:7px 10px 3px;color:var(--ink3);font-size:11px}
+#inks{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#wheelb{width:24px;height:24px;border-radius:50%;border:1px solid #666;cursor:pointer;background:conic-gradient(red,#ff0,lime,aqua,blue,#f0f,red)}
+#wheelb.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #999}
+#wheel{display:none;margin-top:8px;padding:12px;gap:14px;align-items:center;border:1px solid #444;border-radius:6px;background:#1a1a1a}
+#disc{position:relative;flex:none;width:132px;height:132px;border-radius:50%;cursor:crosshair;touch-action:none;background:radial-gradient(closest-side,#fff,transparent),conic-gradient(from 90deg,red,#f0f,blue,aqua,lime,#ff0,red)}
+#dshade{position:absolute;left:0;top:0;right:0;bottom:0;border-radius:50%;background:#000;opacity:0;pointer-events:none}
+#dpin{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #000;pointer-events:none}
+#wside{flex:1;min-width:0}
+#wside span{display:block;margin-bottom:4px;color:var(--ink3);font-size:11px}
+#light{display:block;width:100%;margin:0 0 12px;accent-color:#ddd}
+#hex{width:100%;height:28px;padding:0 8px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:5px;font:inherit;font-size:12.5px;text-transform:uppercase;user-select:text}
+#hex:focus{outline:none;border-color:var(--blue)}
+.step{display:flex;align-items:center;height:26px;border:1px solid #444;border-radius:5px;overflow:hidden;color:#f2f2f2}
+.step span{width:26px;text-align:center;cursor:pointer;line-height:26px;font-size:15px}
+.step span:hover{background:#3a3a3a}
+.step b{min-width:44px;text-align:center;font-weight:500;font-size:12px;font-variant-numeric:tabular-nums}
+#toold{color:#7db8f0;cursor:pointer}
+#toold:hover{text-decoration:underline}
+#old{margin-top:14px;padding:11px 12px 12px;border:1px solid #3b3b3b;border-radius:8px;background:#202020}
+#old h2{margin:0 0 9px;font-size:12.5px;font-weight:600;color:#f2f2f2}
+#which{display:flex;gap:2px;padding:2px;background:#141414;border-radius:6px}
+#which span{flex:1;padding:5px 0;text-align:center;font-size:12px;color:var(--ink2);border-radius:4px;cursor:pointer}
+#which span.on{background:#3a3a3a;color:#fff}
+#what{display:flex;flex-wrap:wrap;gap:7px 14px;margin:10px 0;align-items:center;color:var(--ink2);font-size:12px}
+#what label{display:flex;align-items:center;gap:6px;cursor:pointer;max-width:100%}
+#what input{margin:0;accent-color:var(--blue)}
+#what em{font-style:normal;color:#f2f2f2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cdot{width:13px;height:13px;border-radius:50%;border:1px solid #777}
+#change{display:block;width:100%;height:34px;border-radius:6px}
+#change:disabled,#undo:disabled{opacity:.5}
+#undo{display:none;margin-top:8px;width:100%;height:28px}
+#ostat{margin-top:8px;color:var(--ink2);line-height:1.4;white-space:pre-wrap;user-select:text}
+#ostat:empty{display:none}
+#ostat.bad{color:#f0c4be}
 #secs{width:44px;height:26px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:5px;font:inherit;text-align:center}
 #add{display:block;width:100%;height:38px;border-radius:7px;font-size:13.5px}
 #add:disabled{opacity:.6}
@@ -106,7 +156,7 @@ body.text #copy{margin-top:8px}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v26</span></h1>
+  <h1>Take Finder<span class="v">v27</span></h1>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
@@ -134,15 +184,32 @@ body.text #copy{margin-top:8px}
     <div id="frame"><div class="line v"></div><div class="line h"></div><div id="dots"></div><div id="say"></div></div>
     <div id="wname"></div>
     <div id="styles"></div>
+    <div class="row"><label>Font</label><div id="fpick"><b></b></div><select id="fstyle" title="Weight"></select></div>
+    <div id="fonts"><input id="fsearch" placeholder="Search fonts"><div id="flist"></div></div>
+    <div class="row"><label>Color</label><div id="inks"></div></div>
+    <div id="wheel"><div id="disc"><div id="dshade"></div><div id="dpin"></div></div><div id="wside"><span>Brightness</span><input id="light" type="range" min="0" max="100"><span>Color code</span><input id="hex" maxlength="7" spellcheck="false"></div></div>
+    <div class="row"><label>Size</label><div class="step" id="nsize"><span data-d="-5">&minus;</span><b></b><span data-d="5">+</span></div></div>
+    <div id="old">
+      <h2>Change text already in the timeline</h2>
+      <div id="which"><span data-w="all">All in this sequence</span><span data-w="selected">Only selected</span></div>
+      <div id="what">
+        <label><input type="checkbox" id="cfont">Font <em id="cfname"></em></label>
+        <label><input type="checkbox" id="ccolor">Color <span id="cdot"></span></label>
+        <label><input type="checkbox" id="csize">Size</label><div class="step" id="osize"><span data-d="-5">&minus;</span><b></b><span data-d="5">+</span></div>
+      </div>
+      <button id="change" class="main">Change</button>
+      <button id="undo">Put the old look back</button>
+      <div id="ostat"></div>
+    </div>
   </div>
   <div id="tfoot">
-    <div id="opts"><span class="ink" data-c="#FFFFFF" style="background:#fff" title="White"></span><span class="ink" data-c="#141414" style="background:#141414" title="Black"></span><span style="flex:1"></span><span>Stays for</span><input id="secs" value="3" title="Seconds on screen"><span>seconds</span></div>
+    <div id="opts"><span id="toold">Change existing text</span><span style="flex:1"></span><span>Stays for</span><input id="secs" value="3" title="Seconds on screen"><span>seconds</span></div>
     <button id="add" class="main">Add at playhead</button>
     <div id="tstat"></div>
   </div>
 </div>
 <script>
-// Take Finder v26. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v27. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -447,7 +514,7 @@ function drawFrame(replay = true){
   f.style.width = W + "px"; f.style.height = H + "px";
   $("dots").innerHTML = Object.keys(S).filter(k => !(seq.w < seq.h && k === "right")).map(k => `<div class="dot ${k === w ? "on" : ""}" data-p="${k}" title="${S[k][4]}" style="left:${(S[k][2] ? S[k][0] : S[k][0] + (k === "right" ? .16 : .12)) * W}px;top:${S[k][1] * H}px"></div>`).join("");
   const text = $("words").value.trim() || "Your words", html = preview(now.kind, text);
-  say.className = now.kind + (replay ? "" : " still"); say.style.fontSize = Math.max(7, now.size * Math.min(W, H)) + "px"; say.style.fontFamily = now.font ? `"${now.font.split("-")[0].replace(/([a-z])([A-Z])/g, "$1 $2")}","Helvetica Neue",sans-serif` : "";
+  say.className = now.kind + (replay ? "" : " still"); say.style.fontSize = Math.max(7, now.size * grow / 100 * Math.min(W, H)) + "px"; say.style.fontFamily = face(font || now.font || "HelveticaNeue-Medium"); say.style.fontWeight = "normal";
   say.style.color = own ? now.fill : ink;
   if (replay || say.dataset.h !== html) { say.innerHTML = html; say.dataset.h = html; }
   const spot = Array.isArray(w) ? [w[0], w[1], 1, .84] : S[w];
@@ -455,8 +522,119 @@ function drawFrame(replay = true){
   const bw = say.offsetWidth, bh = say.offsetHeight, x = spot[0] * W - (spot[2] ? bw / 2 : 5), y = spot[1] * H - bh / 2;
   say.style.left = Math.max(0, Math.min(W - bw, x)) + "px"; say.style.top = Math.max(0, Math.min(H - bh, y)) + "px";
   $("wname").textContent = Array.isArray(w) ? "Your own spot" : S[w][4];
-  document.querySelectorAll(".ink").forEach(el => { el.classList.toggle("on", el.dataset.c === ink && !own); });
+  drawLook(own ? now.fill : ink);
 }
+// ---------- font, colour and size: for new text, and for text that is already there ----------
+let font = store("font") || "", grow = Number(store("grow")) || 100, regrow = 100, FONTS = null, which = store("which") || "all";
+const faces = {}, stock = "HelveticaNeue-Medium";
+// a font by its PostScript name, exactly the one Premiere gets
+function face(ps){ if (!faces[ps]) { faces[ps] = "tf" + Object.keys(faces).length; try { const f = new FontFace(faces[ps], `local("${ps}")`); document.fonts.add(f); f.load().then(() => { if (document.body.classList.contains("text")) drawFrame(false); }, () => {}); } catch (e) {} } return `"${faces[ps]}","Helvetica Neue",sans-serif`; }
+// The fonts Premiere itself offers, from the list it keeps: the Mac knows more, and for those Premiere would show another
+// font without a word. One installed after Premiere wrote its list is added; without a list, the Mac's own is used.
+const heavy = kind => { const b = [[/thin|hair/i, 1], [/(extra|ultra) ?light/i, 2], [/light/i, 3], [/medium/i, 5], [/(semi|demi) ?bold/i, 6], [/(extra|ultra) ?bold|heavy/i, 8], [/bold/i, 7], [/black/i, 9]].find(x => x[0].test(kind)); return b ? b[1] + 1 : 5; };
+function premiereList(){
+  const fs = need("fs"), top = need("os").homedir() + "/Library/Caches/Adobe/", inside = d => { try { return fs.readdirSync(d).map(n => d + n + "/"); } catch (e) { return []; } };
+  const all = inside(top).filter(d => /Premiere Pro/.test(d)).flatMap(inside).map(d => d + "Typesupport/AdobeFnt_OSFonts.lst").map(f => { try { return {f, at: fs.statSync(f).mtimeMs}; } catch (e) { return null; } }).filter(Boolean).sort((a, b) => b.at - a.at)[0];
+  if (!all) return null;
+  let not = new Set(), also = []; try { const c = JSON.parse(fs.readFileSync(bridgeDir() + "/fonts-checked.json", "utf8")); not = new Set(c.not_shown); also = c.also_shown; } catch (e) {}   // rendered once to see (bridge/test/scratch-fonts.mjs)
+  const fam = {}, get = (r, k) => (r.match(new RegExp("^" + k + ":(.*?)\\r?$", "m")) || [])[1] || "";
+  for (const r of fs.readFileSync(all.f, "utf8").split("%BeginFont").slice(1)) {
+    const file = get(r, "OutlineFileName"), own = get(r, "FontName"), each = (file.match(/#postscript-name=(\S+)/) || [])[1], ps = each && !each.startsWith(own + "_") ? each : own, n = get(r, "FamilyName"); if (!ps || !n || /^\./.test(n) || /\.app\/Contents\//.test(file)) continue;
+    if (not.has(ps)) continue; const l = fam[n] = fam[n] || []; if (l.some(m => m[0] === ps)) continue;
+    // the weights inside a variable font all call themselves the same; their name tells them apart
+    let kind = ps === own ? get(r, "StyleName") || "Regular" : ps.split("-").pop().replace(/([a-z])([A-Z])/g, "$1 $2");
+    const same = l.filter(m => m[1].replace(/ \d+$/, "") === kind).length; if (same) kind += " " + (same + 1);
+    l.push([ps, kind, heavy(kind), /italic|oblique/i.test(kind) ? 1 : 0]);
+  }
+  for (const [n, ps, kind] of also) { const l = fam[n] = fam[n] || []; if (!l.some(m => m[0] === ps)) l.push([ps, kind, heavy(kind), /italic|oblique/i.test(kind) ? 1 : 0]); }
+  const list = Object.keys(fam).map(n => [n, fam[n].sort((a, b) => a[2] - b[2] || a[3] - b[3])]);
+  return list.length ? {list, at: all.at, not} : null;
+}
+const newerFonts = at => { const fs = need("fs"), h = need("os").homedir(); return [h + "/Library/Fonts", "/Library/Fonts", h + "/Library/Application Support/Adobe/CoreSync/plugins/livetype/.r"].some(d => { try { return fs.statSync(d).mtimeMs > at; } catch (e) { return false; } }); };
+let fontsAt = 0;
+function loadFonts(){
+  let mine = null; try { mine = premiereList(); } catch (e) {}
+  const more = !!mine && newerFonts(mine.at), sorted = l => l.filter(f => f[1].length).sort((a, b) => a[0].localeCompare(b[0]));
+  if (mine && !more) { if (!FONTS || fontsAt !== mine.at) { FONTS = sorted(mine.list); fontsAt = mine.at; } return Promise.resolve(FONTS); }
+  return new Promise((ok, no) => {
+    const js = 'ObjC.import("AppKit"); var m = $.NSFontManager.sharedFontManager, o = []; ObjC.deepUnwrap(m.availableFontFamilies).forEach(function (n) { if (n.charAt(0) !== ".") o.push([n, (ObjC.deepUnwrap(m.availableMembersOfFontFamily(n)) || []).map(function (x) { var f = $.NSFont.fontWithNameSize(x[0], 12), u = f.isNil() ? f : f.fontDescriptor.objectForKey("NSCTFontFileURLAttribute"); return [x[0], x[1], x[2], 0, u.isNil() ? "" : ObjC.unwrap(u.path)]; })]); }); JSON.stringify(o)';
+    need("child_process").execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", js], {timeout: 20000, maxBuffer: 1 << 24}, (e, out) => { try {
+      let all = JSON.parse(out);
+      if (mine) { const has = new Set(mine.list.flatMap(f => f[1].map(m => m[0]))), since = f => { try { return need("fs").statSync(f).ctimeMs > mine.at; } catch (x) { return false; } };
+        const by = new Map(mine.list); for (const [n, l] of all) { const add = l.filter(m => !has.has(m[0]) && !mine.not.has(m[0]) && m[4] && since(m[4])); if (add.length) by.set(n, (by.get(n) || []).concat(add)); } all = [...by]; }
+      FONTS = sorted(all); fontsAt = 0; ok(FONTS);
+    } catch (x) { if (mine) { FONTS = sorted(mine.list); ok(FONTS); } else no(new Error("Couldn't read this Mac's fonts.")); } });
+  });
+}
+const familyOf = ps => (FONTS || []).find(f => f[1].some(m => m[0] === ps));
+const nameOf = ps => { const f = familyOf(ps), m = f && f[1].find(x => x[0] === ps); return f ? f[0] + (f[1].length > 1 ? " " + m[1] : "") : ps.replace(/-/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2"); };
+function recent(key, v, most){ let l = []; try { l = JSON.parse(store(key)) || []; } catch (e) {} if (v) { l = [v, ...l.filter(x => x !== v)].slice(0, most); store(key, JSON.stringify(l)); } return l; }
+function setFont(ps, touch = true){ font = ps; store("font", ps); if (touch) $("cfont").checked = true; drawFrame(false); }
+function drawFonts(){
+  const q = $("fsearch").value.trim().toLowerCase(), now = familyOf(font || nowStyle().font || stock), show = ($("words").value.trim().split("\n")[0] || "The quick fox").slice(0, 24);
+  const line = f => `<div class="fo ${f === now ? "on" : ""}" data-f="${esc(f[0])}"><span title="${esc(f[0])}">${esc(f[0])}</span><i style="font-family:'${esc(f[0]).replace(/'/g, "\\'")}'">${esc(show)}</i></div>`;
+  const hit = (FONTS || []).filter(f => !q || f[0].toLowerCase().includes(q)), used = q ? [] : recent("fonts").map(n => (FONTS || []).find(f => f[0] === n)).filter(Boolean);
+  $("flist").innerHTML = !FONTS ? '<div class="fh">Reading your fonts...</div>' : (used.length ? '<div class="fh">Used before</div>' + used.map(line).join("") + '<div class="fh">All fonts</div>' : "") + (hit.map(line).join("") || '<div class="fh">No font with that name on this Mac.</div>');
+}
+$("flist").onclick = e => { const el = e.target.closest(".fo"); if (!el) return; const f = FONTS.find(x => x[0] === el.dataset.f), old = familyOf(font), was = old && old[1].find(m => m[0] === font);
+  // the same weight as before when the new font has it, else the plainest one
+  const pick = (was && f[1].find(m => m[1] === was[1])) || f[1].find(m => /^(regular|roman|book|medium)$/i.test(m[1])) || f[1].slice().sort((a, b) => Math.abs(a[2] - 5) - Math.abs(b[2] - 5))[0];
+  recent("fonts", f[0], 5); showFonts(false); setFont(pick[0]); };
+function showFonts(on){ $("fonts").style.display = on ? "block" : "none"; $("fpick").classList.toggle("on", on); if (!on) return; $("fsearch").value = ""; drawFonts(); $("flist").scrollTop = 0; $("fsearch").focus(); loadFonts().then(drawFonts, e => { $("flist").textContent = e.message; }); }
+$("fpick").onclick = () => showFonts($("fonts").style.display !== "block");
+$("fsearch").oninput = drawFonts; $("fsearch").onkeydown = e => { if (e.key === "Escape") showFonts(false); if (e.key === "Enter") { const f = $("flist").querySelector(".fo"); if (f) f.click(); } };
+$("fstyle").onchange = () => setFont($("fstyle").value);
+
+const HEX = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i, toHex = (r, g, b) => "#" + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase();
+function hsvHex(h, s, v){ const f = n => { const k = (n + h / 60) % 6; return 255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))); }; return toHex(f(5), f(3), f(1)); }
+function hexHsv(x){ const [r, g, b] = [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), c = v - Math.min(r, g, b); return [c ? (60 * (v === r ? (g - b) / c : v === g ? 2 + (b - r) / c : 4 + (r - g) / c) + 360) % 360 : 0, v ? c / v : 0, v]; }
+let hsv = hexHsv(ink);
+function setInk(c, from){ ink = c; store("ink", c); $("ccolor").checked = true; if (from !== "wheel") hsv = hexHsv(c); drawFrame(false); }
+const keepInk = () => { if (!["#FFFFFF", "#141414"].includes(ink)) recent("inks", ink, 5); drawLook(ink); };
+// the wheel: direction is the colour, distance from the middle how strong it is
+$("disc").onpointerdown = e => {
+  const box = $("disc").getBoundingClientRect(), R = box.width / 2;
+  const go = ev => { const x = ev.clientX - box.left - R, y = ev.clientY - box.top - R; if (hsv[2] < 0.05) hsv[2] = 1; hsv = [(360 - Math.atan2(y, x) * 180 / Math.PI) % 360, Math.min(1, Math.hypot(x, y) / R), hsv[2]]; setInk(hsvHex(...hsv), "wheel"); };
+  const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); keepInk(); };
+  addEventListener("pointermove", go); addEventListener("pointerup", end); go(e); e.preventDefault();
+};
+$("light").oninput = () => { hsv[2] = $("light").value / 100; setInk(hsvHex(...hsv), "wheel"); }; $("light").onchange = keepInk;
+$("hex").oninput = () => { const m = $("hex").value.trim().match(HEX); if (m) { const h = m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1]; if (m[1].length === 6) setInk("#" + h.toUpperCase()); } };
+$("hex").onchange = () => { const m = $("hex").value.trim().match(HEX); if (m) { setInk("#" + (m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1]).toUpperCase()); keepInk(); } $("hex").value = ink; };
+$("inks").onclick = e => { if (e.target.id === "wheelb") { const on = $("wheel").style.display !== "flex"; $("wheel").style.display = on ? "flex" : "none"; drawLook(ink); } else if (e.target.dataset.c) setInk(e.target.dataset.c); };
+
+function stepper(id, get, set){ $(id).querySelectorAll("span").forEach(el => el.onclick = () => { set(Math.max(30, Math.min(300, get() + Number(el.dataset.d)))); drawFrame(false); }); }
+stepper("nsize", () => grow, v => { grow = v; store("grow", v); });
+stepper("osize", () => regrow, v => { regrow = v; $("csize").checked = v !== 100; });
+function drawLook(shown){
+  const ps = font || nowStyle().font || stock, f = familyOf(ps);
+  $("fpick").querySelector("b").textContent = f ? f[0] : nameOf(ps); $("fpick").querySelector("b").style.fontFamily = face(ps);
+  const list = f ? f[1] : [[ps, "..."]], sig = ps + list.length; if ($("fstyle").dataset.s !== sig) { $("fstyle").dataset.s = sig; $("fstyle").innerHTML = list.map(m => `<option value="${esc(m[0])}" ${m[0] === ps ? "selected" : ""}>${esc(m[1])}</option>`).join(""); }
+  const open = $("wheel").style.display === "flex";
+  $("inks").innerHTML = ["#FFFFFF", "#141414", ...recent("inks")].map(c => `<span class="ink ${c === shown ? "on" : ""}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></span>`).join("") + `<span id="wheelb" class="${open ? "on" : ""}" title="Pick any color"></span>`;
+  const a = hsv[0] * Math.PI / 180, r = hsv[1] * 66; $("dpin").style.left = 66 + r * Math.cos(a) + "px"; $("dpin").style.top = 66 - r * Math.sin(a) + "px"; $("dpin").style.background = shown; $("dshade").style.opacity = (1 - hsv[2]) * .85;
+  if (document.activeElement !== $("light")) $("light").value = Math.round(hsv[2] * 100); if (document.activeElement !== $("hex")) $("hex").value = shown;
+  $("nsize").querySelector("b").textContent = grow + "%"; $("osize").querySelector("b").textContent = regrow + "%";
+  $("cfname").textContent = nameOf(ps); $("cdot").style.background = shown;
+  document.querySelectorAll("#which span").forEach(el => el.classList.toggle("on", el.dataset.w === which));
+  $("change").textContent = which === "all" ? "Change all text in this sequence" : "Change selected text"; $("change").disabled = busyText || !(["cfont", "ccolor", "csize"].some(i => $(i).checked));
+}
+let busyText = false;
+$("toold").onclick = () => $("old").scrollIntoView({behavior: "smooth", block: "end"});
+document.querySelectorAll("#which span").forEach(el => el.onclick = () => { which = el.dataset.w; store("which", which); drawFrame(false); });
+["cfont", "ccolor", "csize"].forEach(i => $(i).onchange = () => drawFrame(false));
+function ostat(m, bad){ $("ostat").textContent = m; $("ostat").className = bad ? "bad" : ""; }
+async function restyle(args, doing, said){
+  if (busyText) return; busyText = true; $("undo").disabled = true; drawFrame(false);
+  const began = Date.now(), say = () => ostat(`${doing}... ${Math.round((Date.now() - began) / 1000)} s`); say(); const t = setInterval(say, 1000);
+  try { const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first."); const r = JSON.parse(await runBridge("premiere_restyle_text", {sequence_id: pos.id, ...args}, 900000)); clearInterval(t); said(r); } catch (e) { clearInterval(t); ostat(e.message, true); }
+  busyText = false; $("undo").disabled = false; drawFrame(false);
+}
+const extras = r => ["made_smaller", "size_kept", "locked", "not_found", "by_hand", "left_alone"].filter(k => r[k]).map(k => "\n" + r[k][0].toUpperCase() + r[k].slice(1) + ".").join("");
+$("change").onclick = () => restyle({[which]: true, ...($("cfont").checked ? {font: font || nowStyle().font || stock} : {}), ...($("ccolor").checked ? {fill: ink} : {}), ...($("csize").checked && regrow !== 100 ? {scale: regrow / 100} : {})}, "Changing the text", r => {
+  ostat((r.changed ? `Changed ${r.changed} text${r.changed === 1 ? "" : "s"}.` : "It already looks like that.") + extras(r)); if (r.changed) { $("undo").style.display = "block"; regrow = 100; $("csize").checked = false; }
+});
+$("undo").onclick = () => restyle({undo: true}, "Putting it back", r => { ostat(`Put ${r.put_back} text${r.put_back === 1 ? "" : "s"} back.` + extras(r)); $("undo").style.display = "none"; });
 async function fitFrame(){ try { const p = JSON.parse(await jsx("tf_pos()") || "{}"); if (p.w > 0 && p.h > 0 && (p.w !== seq.w || p.h !== seq.h)) { seq = {w: p.w, h: p.h}; drawFrame(false); } } catch (e) {} }
 // click a dot, click anywhere, or drag the words; near a dot or the middle they snap
 $("frame").onpointerdown = e => {
@@ -475,15 +653,14 @@ $("frame").onpointerdown = e => {
   const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); f.classList.remove("drag", "midx", "midy"); };
   addEventListener("pointermove", go); addEventListener("pointerup", end); go(e); e.preventDefault();
 };
-document.querySelectorAll(".ink").forEach(el => el.onclick = () => { ink = el.dataset.c; store("ink", ink); drawFrame(false); });
 window.addEventListener("resize", () => { if (document.body.classList.contains("text")) drawFrame(false); });
 window.addEventListener("focus", () => { if (document.body.classList.contains("text")) fitFrame(); });
 function tstat(m, bad){ $("tstat").textContent = m; $("tstat").className = bad ? "bad" : ""; }
-function runBridge(tool, args){ return new Promise((ok, no) => {
+function runBridge(tool, args, ms = 90000){ return new Promise((ok, no) => {
   const fs = need("fs"), dir = bridgeDir(), exe = dir + "/bin/adobe-bridge";
   if (!fs.existsSync(exe)) { no(new Error("The Premiere bridge isn't installed on this Mac.")); return; }
   const f = need("os").tmpdir() + "/takefinder-" + Date.now() + ".json"; fs.writeFileSync(f, JSON.stringify(args));
-  need("child_process").execFile(exe, ["call", tool, "--file", f], {timeout: 90000, maxBuffer: 4e6}, (e, out, err) => {
+  need("child_process").execFile(exe, ["call", tool, "--file", f], {timeout: ms, maxBuffer: 4e6}, (e, out, err) => {
     try { fs.unlinkSync(f); } catch (x) {}
     if (e) no(new Error(e.killed ? "Premiere took too long to answer. Is a window or a dialog open?" : String(out || err || e.message).replace(/^Error:\s*/, "").trim().slice(0, 400))); else ok(out);
   }); }); }
@@ -496,7 +673,7 @@ $("add").onclick = async () => {
     const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first.");
     // always a fixed spot, never "auto": that one takes a picture of the frame first, which is for Claude, not for a button
     const w = where(), t = {text: words, start: pos.t, duration: secs, ...(Array.isArray(w) ? {place: "center", position: [Math.round(w[0] * pos.w), Math.round(w[1] * pos.h)]} : {place: w})};
-    const r = JSON.parse(await runBridge("premiere_animated_text", {sequence_id: pos.id, style, ...(nowStyle().fill && !store("ink") ? {} : {fill: ink}), texts: [t]}));
+    const r = JSON.parse(await runBridge("premiere_animated_text", {sequence_id: pos.id, style, ...(nowStyle().fill && !store("ink") ? {} : {fill: ink}), ...(font ? {font} : {}), ...(grow !== 100 ? {size: Math.round(nowStyle().size * grow / 100 * Math.min(pos.w, pos.h))} : {}), texts: [t]}));
     tstat("Added on " + r.on_track + ". Double-click it in the Program monitor to change the words." + (r.font_warning ? "\n" + r.font_warning : ""));
   } catch (e) { tstat(e.message, true); }
   $("add").disabled = false;
@@ -504,7 +681,7 @@ $("add").onclick = async () => {
 $("words").value = store("draft") || ""; $("words").oninput = () => { store("draft", $("words").value); drawFrame(false); };
 $("words").onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("add").click(); } };
 $("secs").value = store("secs") || "3"; $("secs").oninput = () => store("secs", $("secs").value);
-function openTab(t){ document.body.classList.toggle("text", t === "text"); document.querySelectorAll("#tabs span").forEach(el => el.classList.toggle("on", el.dataset.t === t)); store("tab", t); if (t === "text") drawText(); }
+function openTab(t){ document.body.classList.toggle("text", t === "text"); document.querySelectorAll("#tabs span").forEach(el => el.classList.toggle("on", el.dataset.t === t)); store("tab", t); if (t === "text") { drawText(); loadFonts().then(() => drawFrame(false), () => {}); } }
 document.querySelectorAll("#tabs span").forEach(el => el.onclick = () => openTab(el.dataset.t));
 if (store("tab") === "text") openTab("text");
 // An update takes over by itself: the installed page is compared with this one every 20 s and loaded once it is complete.

@@ -323,6 +323,13 @@ export function cloneSource(buf, model = parseGraphics(buf)) {
   return { buf, S: objectIndex(buf), model };
 }
 
+/** The bytes of a binary value in a cloneSource, looked up once however many graphics share it. */
+function heldData(from, h) {
+  if (!from.data) from.data = new Map();
+  if (!from.data.has(h)) { const occ = occurrences(from.buf, h).find((o) => o.inline); from.data.set(h, occ ? from.S.x.slice(occ.start, occ.end).match(/>([^<]*)</) : null); }
+  return from.data.get(h);
+}
+
 /** Why a graphic (its clip's object id) can't be copied whole for a live edit, or null. Keyframes come along. */
 export function cloneProblem(src, item) {
   try { closure(src.S, chainOf(src.S, item)); } catch (e) { return e.message; }
@@ -359,7 +366,7 @@ export function mogrtLink(buf, g) {
  */
 export function buildCloneMogrt(t, { src, item, ticks, frame, id, label = "the graphic" }) {
   const from = Buffer.isBuffer(src) ? cloneSource(src) : src;
-  const S = from.S, T = objectIndex(t.buf);
+  const S = from.S, T = t.index || (t.index = objectIndex(t.buf));
   let ids;
   try { ids = closure(S, chainOf(S, item)); } catch (e) { throw new Error(`Can't copy ${label}: ${e.message}.`); }
   const tChain = chainOf(T, t.g.item);
@@ -375,8 +382,7 @@ export function buildCloneMogrt(t, { src, item, ticks, frame, id, label = "the g
       .replace(/(ObjectID|ObjectRef)="(\d+)"/g, (m0, k, v) => `${k}="${map.get(v)}"`)
       .replace(/<([A-Za-z]+) Encoding="base64" BinaryHash="([^"]+)"(?:\/>|>[^<]*<\/\1>)/g, (m0, tag, h) => {
         if (held.has(h)) return `<${tag} Encoding="base64" BinaryHash="${h}"/>`;
-        const occ = occurrences(from.buf, h).find((o) => o.inline);
-        const data = occ && S.x.slice(occ.start, occ.end).match(/>([^<]*)</);
+        const data = heldData(from, h);
         if (!data || !data[1].trim()) throw new Error(`Can't copy ${label}: binary value ${h} has no data.`);
         held.add(h);
         return `<${tag} Encoding="base64" BinaryHash="${h}">${data[1]}</${tag}>`;
@@ -414,7 +420,8 @@ export function buildCloneMogrt(t, { src, item, ticks, frame, id, label = "the g
   }
   out = withFrame(t, out, frame);
   // check: the copy reads like the source graphic, layer by layer, and every binary value is held
-  const srcG = from.model.sequences.flatMap((q) => q.graphics).find((g) => String(g.item) === String(item));
+  if (!from.byItem) from.byItem = new Map(from.model.sequences.flatMap((q) => q.graphics).map((g) => [String(g.item), g]));
+  const srcG = from.byItem.get(String(item));
   const s2 = parseGraphics(out).sequences.find((q) => q.id === t.seq.id);
   const g2 = s2 && s2.graphics.length === 1 ? s2.graphics[0] : null;
   if (!srcG || !g2 || g2.layers.length !== srcG.layers.length) throw new Error(`The copy of ${label} doesn't read back as one graphic with ${srcG ? srcG.layers.length : "its"} text layer(s).`);

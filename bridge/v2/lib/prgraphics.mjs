@@ -104,6 +104,8 @@ function paramInfo(el, tag) {
     out.kfStart = el.start + kf.index + "<StartKeyframe>".length;
     out.kfEnd = out.kfStart + kf[1].length;
   }
+  const ks = b.match(/<Keyframes>([^<]*)<\/Keyframes>/);
+  if (ks) { out.keys = ks[1]; out.keysStart = el.start + ks.index + "<Keyframes>".length; out.keysEnd = out.keysStart + ks[1].length; }
   const v = b.match(/<StartKeyframeValue Encoding="base64" BinaryHash="([^"]+)"(\/>|>([^<]*)<\/StartKeyframeValue>)/);
   if (v) {
     const inline = v[2] !== "/>" && v[3].trim() !== "";
@@ -111,6 +113,14 @@ function paramInfo(el, tag) {
   }
   return out;
 }
+
+/** The Position of a text layer moved by fn([x, y]) -> [x, y] (shares of the frame), keyframes included: { start, keys } to write. */
+export function movedPosition(p, fn) {
+  const at = (v) => { const [x, y] = v.split(":").map(Number), n = fn([x, y]); return `${fmtNum(n[0])}:${fmtNum(n[1])}`; };
+  const one = (k) => { const f = k.split(","); if (!f[1] || !f[1].includes(":")) return k; f[1] = at(f[1]); return f.join(","); };
+  return { start: one(p.value), keys: p.keys === undefined ? undefined : p.keys.split(";").map(one).join(";") };
+}
+export const positionOf = (L) => pointOf(L.params[3]);
 
 /** The value part of a <StartKeyframe> ("time,VALUE,..."). */
 const kfValue = (p) => (p && p.value !== undefined ? p.value.split(",")[1] : undefined);
@@ -572,6 +582,11 @@ export function buildGraphicSplices(buf, changes) {
       if (!p || p.kfStart === undefined) throw new Error(`internal: no value for param ${pid}`);
       splices.push({ start: p.kfStart, end: p.kfEnd, text: value });
     }
+    for (const [pid, value] of Object.entries(c.setKeys || {})) {
+      const p = c.L.params[pid];
+      if (!p || p.keysStart === undefined) throw new Error(`internal: no keyframes for param ${pid}`);
+      splices.push({ start: p.keysStart, end: p.keysEnd, text: value });
+    }
     if (c.rename !== null && c.rename !== undefined && c.L.instance && (c.forceRename || norm(c.L.instance.text) === norm(fromRecordText(c.L.rec.text)))) {
       splices.push({ start: c.L.instance.start, end: c.L.instance.end, text: lat(xmlEsc(norm(c.rename).slice(0, 200))) });
     }
@@ -620,6 +635,8 @@ export function checkGraphics(buf, after, beforeBuf, before, changes) {
           const want = c && c.setParams && c.setParams[pid] !== undefined ? c.setParams[pid] : L.params[pid] && L.params[pid].value;
           const have = L2.params[pid] && L2.params[pid].value;
           if (want !== have) throw new Error(`check failed: "${s.name}" graphic ${g.n} layer ${L.layer} ${TRANSFORM[pid]} is ${have}, expected ${want}`);
+          const keys = c && c.setKeys && c.setKeys[pid] !== undefined ? c.setKeys[pid] : L.params[pid] && L.params[pid].keys;
+          if (keys !== (L2.params[pid] && L2.params[pid].keys)) throw new Error(`check failed: "${s.name}" graphic ${g.n} layer ${L.layer}'s ${TRANSFORM[pid]} keyframes changed`);
         }
       }
     }

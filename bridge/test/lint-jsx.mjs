@@ -18,6 +18,7 @@ const RULES = [
   [/,\s*[\]}]/, "trailing comma (ES3 engines choke on it)"],
   [/\bclass\s+[A-Z]/, "class is not ES3"],
   [/\.\.\.[A-Za-z_$]/, "spread is not ES3"],
+  [/[(,=:]\s*\/=/, "Premiere reads a pattern starting with /= as a division: write it another way"],
   [/\bDate\.now\s*\(/, "Date.now is ES5 (use new Date().getTime())"]
 ];
 
