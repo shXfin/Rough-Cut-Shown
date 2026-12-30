@@ -41,7 +41,7 @@ export function placeFor(place, position, [w, h]) {
 
 const ENDS = /[.!?…]["'”’)]*$/, STOPS = /[,;:–—]["'”’)]*$/;
 const STARTERS = new Set("and but or so because that which who when where while if than then as to for with in on at of from by into about after before i i'm i've i'll i'd you you're we we're he she it it's they there this these what how not".split(" "));
-const HOLDS = new Set("a an the i my your our his her its their to of in on at for with from by and but or so if as is are was were be been i'm it's you we he she they this that these no not very can could will would should has have had do does did don't before after because while when if than then what".split(" "));
+const HOLDS = new Set("a an the i my your our his her its their to of in into on onto at for with from by about over under and but or so if as is are was were be been i'm it's you we he she they this that these no not very can could will would should has have had do does did don't before after because while when if than then what".split(" "));
 const plain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}'’]/gu, "").replace(/’/g, "'");
 
 /** How badly a line or block reads when it breaks after word a and goes on with word b (0 = a natural place). */
