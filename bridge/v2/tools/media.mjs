@@ -128,7 +128,7 @@ export function register(def, ctx) {
         `y=${fq(y)}`
       ];
       if (a.box) parts.push("box=1", `boxcolor=${fq(a.box)}`, `boxborderw=${Math.round(size * 0.4)}`);
-      if (a.shadow !== false) parts.push("shadowcolor=black@0.55", `shadowx=${Math.max(1, Math.round(size / 24))}`, `shadowy=${Math.max(1, Math.round(size / 24))}`);
+      if (a.shadow !== false) parts.push("shadowcolor=black@0.3", `shadowx=${Math.max(1, Math.round(size / 24))}`, `shadowy=${Math.max(1, Math.round(size / 24))}`);
       const ffmpeg = requireTool("ffmpeg");
       try {
         await runTool(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black@0.0:s=${W}x${H},format=rgba`, "-frames:v", "1", "-vf", `drawtext=${parts.join(":")}`, file]);

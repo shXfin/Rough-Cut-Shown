@@ -28,7 +28,7 @@ Version 2 adds the tools below. Every version 1 tool keeps its name, arguments a
 ./setup.sh
 ```
 
-The one to run, for a new Mac, an old version or an update (without the folder: the line in the [main README](../README.md)). It gets the latest version from GitHub, Node.js and ffmpeg if there are none, runs `install.sh`, and adds the bridge to Claude's own settings (`~/.claude.json`, a copy is kept), because a Mac with only the Claude app has no `claude` command. It works without git, Homebrew or a password. The bridge asks GitHub for a newer version at most every 6 hours, when `adobe_status` is called; it sends nothing about you or your projects.
+The one to run, for a new Mac, an old version or an update (without the folder: the line in the [main README](../README.md)). It gets the latest version from GitHub, Node.js if there is none, ffmpeg 9.1 if there is none or an older one, runs `install.sh`, and adds the bridge to Claude's own settings (`~/.claude.json`, a copy is kept), because a Mac with only the Claude app has no `claude` command. It works without git, Homebrew or a password. The bridge asks GitHub for a newer version at most every 6 hours, when `adobe_status` is called; it sends nothing about you or your projects.
 
 ```bash
 ./install.sh

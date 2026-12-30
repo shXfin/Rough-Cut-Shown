@@ -10,10 +10,14 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - The install is one paste for everything now, not only the bridge (the editor: people shouldn't have to go back and forth). `setup.sh` also starts `tools/setup_agent.sh` in the background: Python with the packages the rough-cut tools use (fixed versions, `tools/requirements.txt`), rclone for Google Drive, and the Cohere transcriber on an Apple silicon Mac with 15 GB free. All in `~/.shown`, up to 4 GB, no password, no questions. It goes on when Claude is closed, carries on where it stopped when run again, and leaves alone what a Mac already has. Before, these were separate steps with a yes and a wait each
 
 ### Fixed
+- Rough cuts with learned timing still left a long pause where two lines ran on in one take, because that spot always kept the pause as it was performed. A silence of more than half a second there is now cut like any other. On a 26-line test cut the longest gap between lines went from 1.51 to 0.79 s, and no word was lost. Without learned timing the cut is the same as before
+- The see-through box behind a title card came out about half as strong as asked (`black@0.5` looked like 0.25), a fault in ffmpeg 6.0. It's right with 9.1; the default soft shadow keeps the look it had
 - Take Finder's color wheel (v30) did nothing when clicked inside Premiere, and the words on the small frame couldn't be dragged. Premiere can count the other mouse buttons as held down, and then the kind of press the panel listened for never arrives. It listens for plain mouse presses now. Tested with a real mouse in Premiere's own panel this time: click and drag on the wheel, and dragging the words
 - Quiet mode could start an edit in a very short gap while the editor was busy, because a tool that had only looked at the timeline counted as already halfway. Only a real change counts now: before the first one it waits for a real pause, or leaves it and says so. Stop in the panel also holds before the first change
 
 ### Changed
+- ffmpeg 9.1 instead of 6.0 (from 2023). `setup.sh` gets it on a Mac that has none or an older one, checks it against a fixed checksum before it runs, and leaves the old one where it is; if the download fails, the old one stays in use. Tested against 6.0: two full builds gave the same cut, the sound is the same, and ProRes 4444 is written in 5 s instead of 12
+- The second opinion also says when a cut stops without telling the viewer what to do next
 - `tools/style.py` is gone: `tools/cut_timing.py compare` measures the same and more
 - `tools/transcribe.py` carries on with the other clips when the model can't read one, and names it at the end
 - README: installing is three short steps at the top, the same for a new Mac and an old version, with a button to copy the line

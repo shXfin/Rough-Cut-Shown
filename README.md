@@ -80,7 +80,7 @@ On a project that already has a work folder, read its `STATUS.md` first and keep
 
 ## What the install puts on a Mac
 
-`setup.sh` gets the latest version, plus Node.js and ffmpeg if the Mac has none (into `~/.shown`), runs `install.sh`,
+`setup.sh` gets the latest version, plus Node.js if the Mac has none and ffmpeg 9.1 if it has none or an older one (into `~/.shown`), runs `install.sh`,
 adds the bridge to Claude, and starts `tools/setup_agent.sh` in the background for the rough-cut tools (also into
 `~/.shown`; what the Mac already has is used as it is). `install.sh` sets up:
 - **Claude Adobe bridge** (`bridge/`): the MCP server Claude calls (`server.mjs`) and the panel that runs the scripts inside Premiere Pro or After Effects. They share a secret token in `~/.claude-adobe-bridge/token`, made on first install and never committed. The panel only listens on 127.0.0.1.

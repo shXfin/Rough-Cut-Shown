@@ -16,6 +16,8 @@ esac
 for c in node ffmpeg ffprobe rclone; do
   if command -v $c >/dev/null; then ok "$c"; else miss "$c" "$FIX"; fi
 done
+FFV="$(ffmpeg -version 2>/dev/null | sed -n '1s/^ffmpeg version n\{0,1\}\([0-9]\{1,3\}\)\..*/\1/p')"
+if [ -n "$FFV" ] && [ "$FFV" -lt 9 ]; then echo "  NOTE     ffmpeg is version $FFV, an older one: $FIX"; fi
 if command -v rclone >/dev/null; then
   if rclone listremotes 2>/dev/null | grep -qx "gdrive:"; then ok "rclone remote gdrive"; else echo "  NOTE     Google Drive not signed in yet. Only when a project's footage is there: run  rclone config create gdrive drive scope drive.readonly  for the editor; their browser opens, they pick the account and press Allow"; fi
 fi

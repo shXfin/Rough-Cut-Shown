@@ -33,7 +33,7 @@ function home(name) { const h = path.join(ROOT, name); fs.mkdirSync(h); return h
 function setup(h, { bare, script, agent, bin = BIN } = {}) {   // piped into bash, as from the web
   const r = spawnSync("/bin/bash", script ? [script] : [], {
     cwd: h, encoding: "utf8", input: script ? "" : read(path.join(SRC, "setup.sh")), timeout: 60000,
-    env: { HOME: h, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: os.tmpdir(), CLAUDE_BRIDGE_SKIP_DEFAULTS: "1", SHOWN_GIT_URL: SRC, ...(agent ? {} : { SHOWN_BRIDGE_ONLY: "1" }), ...(bare ? { SHOWN_BARE: "1", SHOWN_TAR_URL: `file://${TAR}` } : {}) }
+    env: { HOME: h, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: os.tmpdir(), CLAUDE_BRIDGE_SKIP_DEFAULTS: "1", SHOWN_GIT_URL: SRC, SHOWN_FFMPEG_URL: process.env.SHOWN_FFMPEG_URL || "file:///nowhere", ...(agent ? {} : { SHOWN_BRIDGE_ONLY: "1" }), ...(bare ? { SHOWN_BARE: "1", SHOWN_TAR_URL: `file://${TAR}` } : {}) }
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;
@@ -80,6 +80,23 @@ test("a Mac without git: a plain download that knows its version, updated in pla
   assert.equal(read(path.join(repo, "NEW.md")), "new\n"); assert.equal(read(path.join(repo, "mine.txt")), "mine\n");
   const kept = path.join(h, ".shown", "replaced"); assert.equal(read(path.join(kept, fs.readdirSync(kept)[0], "NEW.md")), "changed here\n");
   assert.ok(!fs.existsSync(br(h, "latest.json")), "asks GitHub again after an update");
+});
+
+test("an old ffmpeg stays in use when the new one can't be fetched or isn't the real one", () => {
+  const h = home("ffmpeg"), old = path.join(ROOT, "old-ff"), site = path.join(ROOT, "ff-site"), marker = path.join(h, "ran");
+  fs.mkdirSync(old); fs.symlinkSync(process.execPath, path.join(old, "node"));
+  for (const n of ["ffmpeg", "ffprobe"]) fs.writeFileSync(path.join(old, n), `#!/bin/sh\necho "${n} version 6.0 Copyright"\n`, { mode: 0o755 });
+  process.env.SHOWN_FFMPEG_URL = `file://${site}`;
+  try {
+    assert.match(setup(h, { bin: old }), /older version and the new one didn't download/);
+    for (const b of ["arm64/1795207104_9.1", "amd64/1795212433_9.1"]) {   // something else under the right name: never run
+      const d = path.join(site, b); fs.mkdirSync(d, { recursive: true });
+      for (const n of ["ffmpeg", "ffprobe"]) { fs.writeFileSync(path.join(d, n), `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 }); execFileSync("zip", ["-qj", path.join(d, `${n}.zip`), path.join(d, n)]); }
+    }
+    assert.match(setup(h, { bin: old }), /older version and the new one didn't download/);
+  } finally { delete process.env.SHOWN_FFMPEG_URL; }
+  assert.ok(!fs.existsSync(marker)); assert.ok(!fs.existsSync(path.join(h, ".shown", "bin", "ffmpeg")));
+  assert.equal(JSON.parse(read(br(h, "config.json"))).ffmpeg, path.join(old, "ffmpeg"));
 });
 
 test("an old copy is updated where it is; one with its own changes is left alone", () => {

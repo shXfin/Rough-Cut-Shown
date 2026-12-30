@@ -113,7 +113,7 @@ wrong, missing or flubbed line ends the run: never keep a bad read only because 
 ## 0. Once per Mac
 
 1. The install line in [README.md](README.md) (or `./setup.sh` from this folder): the Premiere bridge, the Take Finder
-   panel, Node.js and ffmpeg if missing, and the bridge added to Claude. Then the one or two things it says are left.
+   panel, Node.js if missing, ffmpeg 9.1 if missing or older, and the bridge added to Claude. Then the one or two things it says are left.
    It also starts `tools/setup_agent.sh` in the background: Python with the tools' packages, rclone and the transcriber
    (Cohere, on an Apple silicon Mac with 15 GB free), up to 4 GB, all in `~/.shown`. Nobody waits for it or answers
    anything; it goes on when Claude is closed.

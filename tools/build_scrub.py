@@ -417,6 +417,11 @@ def _quiet(e, floor, above=8.0, frames=12):   # runs of 120 ms or more near the 
             i = j
         else: i += 1
     return runs
+def long_stop(wav, t0, t1, least=0.5):
+    """True when it is really quiet for longer than `least` seconds between two lines of one take (measured, not the transcript's times)."""
+    if t1 - t0 < least: return False
+    a = max(0.0, t0 - 0.5); e, f = _level(wav, a, t1 + 0.5 - a)
+    return e is not None and any((r[1] - r[0]) * 0.01 > least and a + r[1] * 0.01 > t0 and a + r[0] * 0.01 < t1 for r in _quiet(e, f))
 def voice_edges(wav, tk, s0, s1):
     """Puts s0 and s1 in the quiet around the voice. An edge moves out when the voice reaches past it: an end at most REACH
     past the transcript and never into the next take in the same file; a start at most START_REACH and only after a clear
@@ -510,6 +515,7 @@ if RC:
     seq_ = [(L, by_line[L][0]) for L in order if by_line.get(L)]
     for (La, a), (Lb, b) in zip(seq_, seq_[1:]):
         if a["src"] == b["src"] and -1.0 <= b["start"] - a["end"] < 1.6:
+            if TIMING and SNAP and SRC.get(a["src"]) and long_stop(SRC[a["src"]], a["end"], b["start"]): continue   # the editor doesn't leave a stop like that: cut it as two takes
             # cut in the real silence between the two lines, found in the sound: Whisper had L39 start inside L38's last
             # word ("...more in|fo"), and cutting at its start chopped "info" (Notch 3:19)
             cut = quiet_between(SRC[a["src"]], a["end"] - 0.05, max(b["start"], a["end"]) + 0.6)

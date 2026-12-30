@@ -6,7 +6,8 @@
 #
 # From the repo folder it is ./setup.sh. What it does, skipping what is already there:
 #   1. gets the latest version from GitHub (with git, or as a plain download on a Mac without it)
-#   2. gets Node.js and ffmpeg into ~/.shown if the Mac has none (Node checked against nodejs.org's own checksums)
+#   2. gets Node.js into ~/.shown if the Mac has none, and ffmpeg 9.1 if it has none or an older one (both checked against
+#      known checksums; an older ffmpeg stays where it is)
 #   3. runs install.sh: the bridge, the Premiere Bridge panel and Take Finder, with a backup of what was there
 #   4. adds the bridge to Claude (app and terminal), and to ChatGPT's agent (Codex) if this Mac has it
 #   5. starts tools/setup_agent.sh in the background: what the rough-cut tools need (Python, rclone, the transcriber). It
@@ -14,7 +15,7 @@
 #   6. says the one thing left to do, if there is one
 # A folder with somebody's own changes in it is never touched: a fresh copy goes next to it.
 #
-# For tests: SHOWN_GIT_URL, SHOWN_TAR_URL (another source), SHOWN_BARE=1 (pretend this Mac has no git, Node or ffmpeg).
+# For tests: SHOWN_GIT_URL, SHOWN_TAR_URL, SHOWN_FFMPEG_URL (another source), SHOWN_BARE=1 (pretend this Mac has no git, Node or ffmpeg).
 set -euo pipefail
 
 main() {
@@ -102,7 +103,32 @@ main() {
   fi
   local CONF_FF; CONF_FF="$(sed -n 's/.*"ffmpeg": *"\(.*\)".*/\1/p' "$BR/config.json" 2>/dev/null | head -n 1 || true)"
   if [ -n "$CONF_FF" ] && [ -x "$CONF_FF" ]; then PATH="$PATH:$(dirname "$CONF_FF")"; fi
-  if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then ok "ffmpeg"; else
+  # Missing, or older than version 9: gets 9.1 (Martin Riedl's builds, signed and notarized by Apple; checked against the sums
+  # below before it runs). It goes in ~/.shown/ffmpeg-9.1 and in front of the old one, which stays where it is.
+  ff_there() { command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; }
+  ff_old() { local c v; for c in ffmpeg ffprobe; do v="$("$c" -version 2>/dev/null | sed -n '1s/^[a-z]* version n\{0,1\}\([0-9]\{1,3\}\)\..*/\1/p' || true)"; [ -n "$v" ] && [ "$v" -lt 9 ] && return 0; done; return 1; }
+  ff_get() {
+    local SITE_FF="${SHOWN_FFMPEG_URL:-https://ffmpeg.martin-riedl.de/download/macos}" DIR="$MINE/ffmpeg-9.1" BUILD S1 S2 n
+    [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 12 ] || return 1
+    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then
+      BUILD=arm64/1795207104_9.1 S1=1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1 S2=6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd
+    else
+      BUILD=amd64/1795212433_9.1 S1=35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e S2=41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad
+    fi
+    mkdir -p "$TMP/ff" "$MINE/bin"
+    for n in ffmpeg ffprobe; do
+      curl -fsSL -m 300 "$SITE_FF/$BUILD/$n.zip" -o "$TMP/$n.zip" || return 1
+      [ "$(shasum -a 256 "$TMP/$n.zip" | cut -d' ' -f1)" = "$([ $n = ffmpeg ] && echo "$S1" || echo "$S2")" ] || return 1
+      unzip -oq "$TMP/$n.zip" "$n" -d "$TMP/ff" && chmod 755 "$TMP/ff/$n" && "$TMP/ff/$n" -version >/dev/null 2>&1 || return 1
+    done
+    mkdir -p "$DIR" && for n in ffmpeg ffprobe; do mv -f "$TMP/ff/$n" "$DIR/$n" && ln -sfn "$DIR/$n" "$MINE/bin/$n" || return 1; done
+    hash -r
+  }
+  local FF_NEW=""
+  if ff_there && ! ff_old; then ok "ffmpeg"
+  elif ff_get; then FF_NEW=1; ok "ffmpeg 9.1, new"
+  elif ff_there; then note "ffmpeg here is an older version and the new one didn't download. Everything still works; run this again later."
+  else
     mkdir -p "$MINE/ffmpeg" "$MINE/bin"
     if (cd "$MINE/ffmpeg" && npm install --silent --no-fund --no-audit --prefix "$MINE/ffmpeg" ffmpeg-static@5.3.0 @ffprobe-installer/ffprobe@2.1.2) >"$TMP/npm.log" 2>&1 </dev/null &&
        (cd "$MINE/ffmpeg" && node -e 'const fs=require("fs"),b=process.argv[1];for(const [n,p] of [["ffmpeg",require(process.cwd()+"/node_modules/ffmpeg-static")],["ffprobe",require(process.cwd()+"/node_modules/@ffprobe-installer/ffprobe").path]]){fs.chmodSync(p,0o755);try{fs.unlinkSync(b+"/"+n)}catch{}fs.symlinkSync(p,b+"/"+n)}' "$MINE/bin") &&
@@ -117,6 +143,10 @@ main() {
       cp "$TMP/path" "$MINE/path"
     fi
   done
+
+  if [ -n "$FF_NEW" ]; then   # ours in front of an older one listed there
+    printf '%s' "$MINE/bin:$(tr -d '\n' < "$MINE/path" 2>/dev/null)" | tr ':' '\n' | awk 'NF && !seen[$0]++' | paste -sd: - | tr -d '\n' > "$TMP/path"; cp "$TMP/path" "$MINE/path"
+  fi
 
   # ---------- 3. the bridge and the panels ----------
   step "Installing the bridge, the Premiere panel and Take Finder"

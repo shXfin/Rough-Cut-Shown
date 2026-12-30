@@ -30,7 +30,7 @@ You have: {n} sheets of pictures, in order, one picture every {step:g} s with it
 {about}
 Judge three things only:
 - pacing: where it drags, rushes, or holds too long or too short; dead air; a rhythm that never changes; a point made twice.
-- story: does the opening earn attention, is it clear what this is about and why it matters, is anything in the wrong order, missing, repeated or contradicted, does the ending land.
+- story: does the opening earn attention, is it clear what this is about and why it matters, is anything in the wrong order, missing, repeated or contradicted, does the ending land and tell the viewer what to do next (if the cut stops without that, say so).
 - shot_choice: a shot that works against the words, stays past its use, repeats, arrives late, or a moment that needs a different picture.
 
 Rules:
