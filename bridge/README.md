@@ -692,7 +692,7 @@ It also has gaps:
 - speed and captions are read-only;
 - there's no Enhance Speech;
 - a plugin needs UXP Developer Tools or a signed .ccx;
-- a plugin can't listen on a port, so Claude couldn't call it the way it calls this panel.
+- a plugin can't listen on a port, so it would have to connect out to the bridge itself.
 
 ## Testing
 

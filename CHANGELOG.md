@@ -5,6 +5,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 ## 2026-12-31
 
 ### Added
+- A second opinion on a finished cut: `tools/second_opinion.py` has a fresh AI watch the whole rough cut and list its biggest problems with pacing, story and shot choice, with times, the reason and a fix for each. It works on a saved sequence or an export, takes 1 to 3 minutes and changes nothing. A point that quotes words that aren't in the cut is dropped. Tested by planting three problems in a copy of a 4-minute cut (5 s of dead air, a line played twice, the closing offer in the wrong place): it found all three at the right times. It can't always hear the sound, and says when it didn't. The idea comes from the open project video-use
+- Rough cuts can copy how tight the editor cuts: `tools/cut_timing.py learn` measures videos they finished, and from three on `build_scrub.py --rough-cut` leaves the same quiet between lines and inside a line. On one 22-line test cut, with timing learned from six finished videos, the quiet between lines went from 0.62 s to 0.32 s and no word was lost. Without learned timing the build is the same as before, byte for byte. The numbers are private and stay on the Mac
 - The install is one paste for everything now, not only the bridge (the editor: people shouldn't have to go back and forth). `setup.sh` also starts `tools/setup_agent.sh` in the background: Python with the packages the rough-cut tools use (fixed versions, `tools/requirements.txt`), rclone for Google Drive, and the Cohere transcriber on an Apple silicon Mac with 15 GB free. All in `~/.shown`, up to 4 GB, no password, no questions. It goes on when Claude is closed, carries on where it stopped when run again, and leaves alone what a Mac already has. Before, these were separate steps with a yes and a wait each
 
 ### Fixed
@@ -12,6 +14,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Quiet mode could start an edit in a very short gap while the editor was busy, because a tool that had only looked at the timeline counted as already halfway. Only a real change counts now: before the first one it waits for a real pause, or leaves it and says so. Stop in the panel also holds before the first change
 
 ### Changed
+- `tools/style.py` is gone: `tools/cut_timing.py compare` measures the same and more
+- `tools/transcribe.py` carries on with the other clips when the model can't read one, and names it at the end
 - README: installing is three short steps at the top, the same for a new Mac and an old version, with a button to copy the line
 - `tools/check_setup.sh` says when the install is still getting things, and its fixes are one: run `setup.sh`. Git is no longer listed as missing (nothing needs it). Google Drive needs one sign-in in the browser, only when a project's footage is there, and read-only
 - The bridge can listen to clips with Whisper on a Mac without Cohere, from the Python the install made

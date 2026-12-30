@@ -364,7 +364,13 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
    `handover_check.py work <project.prproj> --roughcut "<rough cut>"`. It reads the take used for each line, so it also
    shows what the cut leaves out or changes. Its list goes in the chat; `steps.py` refuses "done" on steps 14 and 15
    without it.
-6. Hand over with `CHECK:` markers and the list of lines that need the editor's ear, with the rough cut open in Premiere.
+6. **A second opinion**, once the checks pass and the cut is as good as you can make it: `second_opinion.py work --sequence <project.prproj>
+   "<rough cut>" --about "<who it's for and what it must do, from the brief>"` (or `--video <export.mp4>`, better once text and music are in).
+   A fresh Astra watches the whole cut and lists what is weakest in pacing, story and shot choice, with times and a fix for each.
+   Without Codex it writes a folder for a fresh Claude agent instead. Look at every point in the cut yourself: fix what is right and within
+   the brief, and give the editor the rest as a short list with times. It's an opinion: it never blocks a hand-over, and nothing it says is
+   changed in a cut the editor has worked on without their yes.
+7. Hand over with `CHECK:` markers and the list of lines that need the editor's ear, with the rough cut open in Premiere.
 
 ## 11. The editor's pass
 
@@ -380,6 +386,10 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
   again).
 - After any scripted ripple, check the transitions (orphaned fades silence a track) and solo each track.
 - Every swap and correction the editor makes is recorded once in the editor feedback.
+
+- When the editor calls a cut finished, ask once if it may count for their timing, then `cut_timing.py learn <finished.mp4>`. From three finished
+  cuts on, `build_scrub.py --rough-cut` leaves the same quiet between lines as they do (`cut_timing.py show` says how much). Only cuts the
+  editor timed: never an agent's own rough cut that nobody reworked.
 
 ## 12. Review rounds
 

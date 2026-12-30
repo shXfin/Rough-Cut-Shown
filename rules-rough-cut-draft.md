@@ -17,7 +17,7 @@ Keep client details and private feedback out of Git.
 - **One breath at a section change:** about 1 s, left on purpose, with a "trim point" marker where a tight cut would go.
 - **Hold the shot:** editors run a shot 6 s to over a minute. Switch camera only when the speaker or section changes, or after about 8 s. Switching every line (every ~4.7 s) feels abrupt even when the sound is fine.
 - **No alternate takes left in the rough cut.**
-- Re-measure with `tools/style.py` on every new example; add launches to make these numbers firmer.
+- These are the house numbers. `tools/cut_timing.py` measures the cuts an editor finished, and from three on the rough cut uses their own quiet between lines and inside a line instead. What the editor asks for now, and `SECTION_HOLD`, always win. `SHOWN_TIMING_OFF=1` goes back to the house numbers.
 
 ## Script
 

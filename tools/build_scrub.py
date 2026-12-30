@@ -388,6 +388,12 @@ BREATH = 0.25   # quiet before the first word, so a line never starts on the syl
 # SNAP=0 builds with the old fixed handles. tools/cut_check.py listens afterwards and writes cut_fixes.json for the rest.
 SNAP = os.environ.get("SNAP", "1") == "1"
 AIR_IN, AIR_OUT, REACH = (0.15, 0.2, 1.5) if RC else (0.25, 0.3, 1.5)   # air kept past the quiet edge; how far an end may move
+import cut_timing   # how tight this editor cuts, once enough of their finished cuts were measured (else None: the numbers above)
+TIMING = cut_timing.settings() if RC else None
+if TIMING:   # only the quiet between two lines and the long stops inside one; where a word starts and ends still comes from the sound
+    AIR_IN = BREATH = min(BREATH, max(0.10, round(TIMING["between"] * 0.4, 3))); AIR_OUT = max(0.10, round(TIMING["between"] - AIR_IN - 0.08, 3))   # a word fades about 0.08 s past where the transcript ends it
+    KEEP_PAUSE = TIMING["inside"] or KEEP_PAUSE
+    print(f"Timing learned from {TIMING['cuts']} finished cuts: {TIMING['between']:.2f} s between lines, stops inside a line kept to {KEEP_PAUSE:.2f} s (SHOWN_TIMING_OFF=1 for the house numbers)")
 START_REACH = REACH   # the transcript starts a first word up to 1.5 s late too (0.6 s chopped 6 first words of 134, 1.5 s one)
 _starts = {}
 for _t in TAKES: _starts.setdefault(_t["src"], []).append(_t["start"])
@@ -429,9 +435,11 @@ def voice_edges(wav, tk, s0, s1):
     if e is not None:
         after = [r for r in _quiet(e, f) if b + r[0] * 0.01 >= en - 0.05]
         nxt = min([x for x in _starts.get(tk["src"], []) if x > en + 0.05] or [1e9])
+        if TIMING: after = [r for r in after if r[1] - r[0] >= 20] or after   # tighter than the fixed tail: be sure it's the end, not a stop inside the last word
         if after:
             off, q1 = b + after[0][0] * 0.01, b + after[0][1] * 0.01
-            if off > s1 - AIR_OUT: s1 = max(s1, min(off + AIR_OUT, q1 - 0.03, en + REACH, nxt - 0.4))
+            if TIMING: s1 = max(off + 0.1, min(off + AIR_OUT, q1 - 0.03, en + REACH, nxt - 0.4))   # the editor's own air after the word, longer or shorter than the fixed tail
+            elif off > s1 - AIR_OUT: s1 = max(s1, min(off + AIR_OUT, q1 - 0.03, en + REACH, nxt - 0.4))
             elif after[0][1] < len(e) and q1 < s1: s1 = max(off + 0.1, min(off + AIR_OUT, q1 - 0.03))   # another sound after: end in the quiet
     return s0, s1
 _cf = os.path.join(W, "cut_fixes.json"); FIXES = json.load(open(_cf)) if os.path.exists(_cf) else {}   # from tools/cut_check.py

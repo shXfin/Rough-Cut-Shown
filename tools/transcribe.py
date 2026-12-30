@@ -53,6 +53,7 @@ else:
                 for s in segs for w in s.words]
 print(f"engine: {ENGINE}", flush=True)
 
+failed = []
 for f in FILES:
     dst = os.path.join(OUT, os.path.basename(f) + ".words.json")
     if os.path.exists(dst):
@@ -63,6 +64,9 @@ for f in FILES:
     if not has_audio:   # silent clip (Notch B cam C001): skip it, never crash the whole batch
         print(f"{os.path.basename(f)}\tno sound, skipped", flush=True); continue
     if live_stream(f): print(f"{os.path.basename(f)}\tthe first audio track is empty or far quieter: using track {live_stream(f) + 1}", flush=True)
-    words = words_of(load(f))
+    try: words = words_of(load(f))
+    except ValueError as e:   # one clip the model can't time (music under fast words): the others still get theirs
+        failed.append(os.path.basename(f)); print(f"{os.path.basename(f)}\tcould not be read ({e}), skipped", flush=True); continue
     json.dump(words, open(dst, "w"))
     print(f"{os.path.basename(f)}\t{len(words)} words\t{time.time() - t0:.0f}s", flush=True)
+if failed: sys.exit(f"{len(failed)} of {len(FILES)} files could not be read: {', '.join(failed)}")

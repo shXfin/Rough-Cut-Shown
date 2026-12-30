@@ -48,6 +48,12 @@ A matching candidate can gain at most two points when less than three behind, wi
 and no more than two wording points lost. Overrides bypass adjustment. The existing continuity
 pass follows. See memory_adjustment in takes.json and picks.json for bonuses.
 
+## Cut timing
+
+`tools/cut_timing.py learn <finished cut>` measures how tight the editor cuts and keeps the numbers in `timing.json` beside the
+feedback file: file names and seconds, no words or pictures. Learn only from cuts the editor made or reworked, and names as finished.
+`show` lists them, `forget <number>` takes one out.
+
 ## Inspect or correct
 
 Run `python3 tools/editor_memory.py show` to review IDs. On editor request, use

@@ -75,7 +75,8 @@ On a project that already has a work folder, read its `STATUS.md` first and keep
 | AI voice | `tools/fo_voice.py`, `tools/voice_takes.py` | Replace placeholder reads with the rendered AI-character voice files |
 | Build | `tools/build_xml.py` | FCP XML for Premiere: cameras by role, clean per-line audio, room tone, section holds, markers. `CONFORM=1` builds it on the camera originals |
 | Preview | `tools/render_preview.py` | Quick MP4 with plain-English labels |
-| Measure | `tools/style.py` | Pacing stats of any rough cut, ours or an editor's |
+| Second opinion (optional) | `tools/second_opinion.py` | A fresh Astra, through your Codex sign-in, watches a finished cut and lists the biggest problems with pacing, story and shot choice, with times and a fix each. Without Codex, a fresh Claude agent does it. Changes nothing |
+| Your timing | `tools/cut_timing.py` | Measures how tight an editor cuts from the videos they finished, and the next rough cut leaves the same quiet between lines. `compare` holds any cut against it. Private, on this Mac |
 
 ## What the install puts on a Mac
 
