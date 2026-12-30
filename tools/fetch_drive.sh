@@ -3,7 +3,7 @@
 # Downloads a Google Drive folder (shared drives too) with rclone and shows live progress in the terminal:
 # percent done, GB done / total, speed and time left, refreshed every 5 s. Safe to stop with Ctrl+C and run again:
 # files already complete are skipped, so it picks up where it left off.
-# Needs: rclone with a Google Drive remote you set up yourself ("rclone config", type drive). No keys live in this repo.
+# Needs: rclone (setup.sh gets it) and one Google sign-in: rclone config create gdrive drive scope drive.readonly. No keys live in this repo.
 # Parallel by default: 8 files at once, 8 streams per big file. Google Drive caps each file's speed, so 4 at a time
 # left half a 200 Mbps line unused (12 MB/s on a 300 GB shoot). Override with TRANSFERS=4 STREAMS=4 on a weak line.
 # Exits non-zero when the copy fails or any file is missing or different, so `fetch_drive.sh A && fetch_drive.sh B`
@@ -11,8 +11,8 @@
 # destination, and run the same command again (finished files are skipped).
 set -u -o pipefail
 ID="${1:?drive folder id}"; SUB="${2:-}"; DEST="${3:?local destination folder}"; REMOTE="${4:-gdrive}"
-command -v rclone >/dev/null || { echo "rclone not installed: brew install rclone (or rclone.org/install)"; exit 1; }
-rclone listremotes | grep -qx "$REMOTE:" || { echo "No rclone remote called '$REMOTE'. Run: rclone config  (new remote, type drive)"; exit 1; }
+command -v rclone >/dev/null || { echo "rclone is missing: run setup.sh, it gets it"; exit 1; }
+rclone listremotes | grep -qx "$REMOTE:" || { echo "No rclone remote called '$REMOTE'. Run: rclone config create $REMOTE drive scope drive.readonly  (the browser opens, the editor signs in once)"; exit 1; }
 SRC="$REMOTE:$SUB"
 echo "Measuring $SUB ..."
 rclone size "$SRC" --drive-root-folder-id "$ID" 2>/dev/null | sed 's/^/  /'

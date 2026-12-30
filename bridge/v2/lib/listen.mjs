@@ -88,13 +88,16 @@ export function tidy(words, fromTheTop) {
   return words;
 }
 
+/** The Python setup.sh made for the rough-cut tools (it has Whisper), if there is one. */
+const ownPython = () => { try { return fs.readFileSync(path.join(os.homedir(), ".shown", "python"), "utf8").trim(); } catch { return ""; } };
+
 /** The transcriber on this Mac: { python, script }, or an Error saying how to get one. */
 function transcriber() {
   const cfg = loadConfig(), here = path.dirname(fileURLToPath(import.meta.url));
   const script = [cfg.roughcut_repo, path.join(here, "../../..")].filter(Boolean).map((d) => path.join(d, "tools", "transcribe.py")).find((f) => fs.existsSync(f));
-  const python = cfg.stt && cfg.stt.python && fs.existsSync(cfg.stt.python) && fs.existsSync(cfg.stt.model || "") ? cfg.stt.python : cfg.whisper_python && fs.existsSync(cfg.whisper_python) ? cfg.whisper_python : null;
-  if (!script || !python) throw new Error("Nobody transcribed these clips, and this Mac can't listen by itself yet. Set it up once with tools/setup_cohere.sh <folder on a fast drive> (2.4 GB, Apple silicon), or pass transcripts.");
-  return { python, script, engine: python === cfg.whisper_python ? "whisper" : "cohere" };
+  const python = cfg.stt && cfg.stt.python && fs.existsSync(cfg.stt.python) && fs.existsSync(cfg.stt.model || "") ? cfg.stt.python : [cfg.whisper_python, ownPython()].find((p) => p && fs.existsSync(p)) || null;
+  if (!script || !python) throw new Error("Nobody transcribed these clips, and this Mac can't listen by itself yet. Run setup.sh from the rough-cut repo for the editor, it gets the transcriber by itself, or tools/setup_cohere.sh <folder on a fast drive> (2.4 GB, Apple silicon), or pass transcripts.");
+  return { python, script, engine: cfg.stt && python === cfg.stt.python ? "cohere" : "whisper" };
 }
 
 /** Words of the used parts of these clips, by mediaKey (as loadTranscripts gives them), plus what couldn't be heard. */

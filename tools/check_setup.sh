@@ -7,23 +7,27 @@ ok()   { printf "  OK       %s\n" "$1"; }
 miss() { printf "  MISSING  %s\n           fix: %s\n" "$1" "$2"; bad=$((bad+1)); }
 echo "Machine: $(sysctl -n machdep.cpu.brand_string 2>/dev/null), $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )) GB RAM"
 echo "Programs"
-for c in git node ffmpeg ffprobe rclone; do
-  if command -v $c >/dev/null; then ok "$c"; else miss "$c" "brew install $c  (or put the folder that has it in ~/.shown/path)"; fi
+FIX="bash \"$HERE/setup.sh\"  (run it for the editor; it gets everything that is missing by itself)"
+case "$(cat "$HOME/.shown/agent-setup.status" 2>/dev/null)" in
+  getting*) if kill -0 "$(cat "$HOME/.shown/agent-setup.lock/pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+      echo "  NOTE     the install is still $(cat "$HOME/.shown/agent-setup.status"): anything MISSING below arrives by itself, check again in a few minutes"; fi ;;
+  problem*) echo "  NOTE     the last install stopped: $(cat "$HOME/.shown/agent-setup.status")" ;;
+esac
+for c in node ffmpeg ffprobe rclone; do
+  if command -v $c >/dev/null; then ok "$c"; else miss "$c" "$FIX"; fi
 done
 if command -v rclone >/dev/null; then
-  if rclone listremotes 2>/dev/null | grep -qx "gdrive:"; then ok "rclone remote gdrive"; else miss "rclone remote gdrive" "rclone config  (new remote, name gdrive, type drive)"; fi
+  if rclone listremotes 2>/dev/null | grep -qx "gdrive:"; then ok "rclone remote gdrive"; else echo "  NOTE     Google Drive not signed in yet. Only when a project's footage is there: run  rclone config create gdrive drive scope drive.readonly  for the editor; their browser opens, they pick the account and press Allow"; fi
 fi
 echo "Python ($PY: $("$PY" --version 2>&1))"
-[ -s "$HOME/.shown/python" ] || echo "  NOTE     using python3. If the packages below live in another Python, put its full path in ~/.shown/python"
-for m in numpy rapidfuzz PIL faster_whisper whisperx mediapipe cv2; do
+for m in numpy rapidfuzz PIL scipy faster_whisper whisperx mediapipe cv2; do
   if "$PY" -c "import $m" 2>/dev/null; then ok "$m"; else
-    pkg=$m; [ $m = PIL ] && pkg=pillow; [ $m = faster_whisper ] && pkg=faster-whisper; [ $m = cv2 ] && pkg=opencv-contrib-python
-    miss "python package $m" "$PY -m pip install $pkg"; fi
+    miss "python package $m" "$FIX"; fi
 done
 echo "Transcription engine"
-STTPY=$(python3 -c 'import json,os;print((json.load(open(os.path.expanduser("~/.claude-adobe-bridge/config.json"))).get("stt") or {}).get("python",""))' 2>/dev/null)
+STTPY=$("$PY" -c 'import json,os;print((json.load(open(os.path.expanduser("~/.claude-adobe-bridge/config.json"))).get("stt") or {}).get("python",""))' 2>/dev/null)
 if [ -n "$STTPY" ] && [ -x "$STTPY" ] && "$STTPY" -c "import mlx_audio" 2>/dev/null; then ok "Cohere Transcribe ($STTPY)"
-else echo "  NOTE     Cohere Transcribe not set up: transcribe.py uses Whisper. Better: tools/setup_cohere.sh <folder on a fast drive>"; fi
+else echo "  NOTE     Cohere Transcribe not set up: transcribe.py uses Whisper. setup.sh adds it on an Apple silicon Mac with 15 GB free, or tools/setup_cohere.sh <folder> puts it on a drive"; fi
 echo "Proxies (footage not on Aspect)"
 "$PY" "$HERE/tools/resolve_proxies.py" route
 echo "Optional: Astra take check, picture check, listening pass and cut check (tools/take_check.py, tools/picture_check.py, tools/listen.py, tools/cut_check.py --astra)"

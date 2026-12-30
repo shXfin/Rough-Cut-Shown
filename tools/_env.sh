@@ -1,6 +1,6 @@
 # _env.sh: per-Mac settings for the shell tools (sourced, never run). The repo holds no machine paths; each Mac keeps
-# its own in ~/.shown/ (outside the repo):
-#   ~/.shown/python   full path of the Python that has the tools' packages (default: python3)
+# its own in ~/.shown/ (outside the repo), and setup.sh fills them in:
+#   ~/.shown/python   full path of the Python that has the tools' packages
 #   ~/.shown/path     extra folders for programs such as ffmpeg, colon-separated (Homebrew's folders are always added)
 # tools/check_setup.sh shows what is set and what is missing.
 [ -s "$HOME/.shown/path" ] && PATH="$(tr -d '\n' < "$HOME/.shown/path"):$PATH"

@@ -30,10 +30,10 @@ test.before(() => {
 });
 
 function home(name) { const h = path.join(ROOT, name); fs.mkdirSync(h); return h; }
-function setup(h, { bare, script } = {}) {   // piped into bash, as from the web
+function setup(h, { bare, script, agent, bin = BIN } = {}) {   // piped into bash, as from the web
   const r = spawnSync("/bin/bash", script ? [script] : [], {
     cwd: h, encoding: "utf8", input: script ? "" : read(path.join(SRC, "setup.sh")), timeout: 60000,
-    env: { HOME: h, PATH: `${BIN}:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: os.tmpdir(), CLAUDE_BRIDGE_SKIP_DEFAULTS: "1", SHOWN_GIT_URL: SRC, ...(bare ? { SHOWN_BARE: "1", SHOWN_TAR_URL: `file://${TAR}` } : {}) }
+    env: { HOME: h, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: os.tmpdir(), CLAUDE_BRIDGE_SKIP_DEFAULTS: "1", SHOWN_GIT_URL: SRC, ...(agent ? {} : { SHOWN_BRIDGE_ONLY: "1" }), ...(bare ? { SHOWN_BARE: "1", SHOWN_TAR_URL: `file://${TAR}` } : {}) }
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;
@@ -48,6 +48,23 @@ test("a new Mac: everything in place after one line, and Claude knows the bridge
   assert.deepEqual(claude(h).mcpServers["adobe-bridge"].args, [br(h, "server.mjs")]);
   assert.match(out, /Quit Claude and open it again/); assert.match(out, /Window > Extensions > Premiere Bridge/);
   assert.match(setup(h), /Claude already has it/);   // a second run changes nothing there
+});
+
+test("the rough-cut tools come along by themselves: what is there is used, trouble is said and a second run carries on", () => {
+  const h = home("agent"), mine = (...p) => path.join(h, ".shown", ...p), off = path.join(ROOT, "offline");
+  fs.mkdirSync(off); for (const n of fs.readdirSync(BIN)) fs.symlinkSync(path.join(BIN, n), path.join(off, n));
+  fs.writeFileSync(path.join(off, "curl"), "#!/bin/sh\nexit 6\n", { mode: 0o755 });
+  const out = setup(h, { agent: true, bin: off });   // no internet for this part: the bridge is in all the same
+  assert.match(out, /problem: .*Run setup\.sh again/); assert.match(out, /Quit Claude and open it again/); assert.ok(fs.existsSync(br(h, "server.mjs")));
+  assert.ok(!fs.existsSync(mine("agent-setup.lock")) && !fs.existsSync(mine("python")));
+  const py = path.join(h, "own-python"); fs.writeFileSync(py, '#!/bin/sh\n[ "$2" = -c ] && echo yes\nexit 0\n', { mode: 0o755 });   // a Python that has it all
+  fs.writeFileSync(mine("python"), py); fs.writeFileSync(mine("path"), "/somewhere/bin"); fs.writeFileSync(mine("bin", "rclone"), "#!/bin/sh\n", { mode: 0o755 });
+  assert.match(setup(h, { agent: true, bin: off }), /all there/);
+  assert.equal(read(mine("python")), py); assert.equal(read(mine("path")), `/somewhere/bin:${mine("bin")}`);
+  setup(h, { agent: true, bin: off }); assert.equal(read(mine("path")), `/somewhere/bin:${mine("bin")}`);
+  fs.mkdirSync(mine("agent-setup.lock")); fs.writeFileSync(mine("agent-setup.lock", "pid"), String(process.pid));   // one is running
+  const r = spawnSync("/bin/bash", [path.join(REPO, "tools", "setup_agent.sh")], { env: { HOME: h, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  assert.match(r.stdout, /already running/); assert.ok(fs.existsSync(mine("agent-setup.lock")));
 });
 
 test("a Mac without git: a plain download that knows its version, updated in place, replaced files kept", async () => {

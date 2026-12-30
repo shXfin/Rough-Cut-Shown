@@ -37,7 +37,7 @@ export function requireTool(name) {
   const p = findTool(name);
   if (!p) {
     throw new Error(
-      `${name} isn't installed or wasn't found. Install it (brew install ffmpeg) or put its path in ${CONFIG_FILE} as {"${name}": "/path/to/${name}"}, then retry.`
+      `${name} isn't installed or wasn't found. Run setup.sh from the rough-cut repo for the editor (it gets it by itself), or put its path in ${CONFIG_FILE} as {"${name}": "/path/to/${name}"}, then retry.`
     );
   }
   return p;

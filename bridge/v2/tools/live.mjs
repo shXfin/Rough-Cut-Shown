@@ -35,7 +35,7 @@ async function findPython() {
     if (!real && (p === "/usr/bin/python3" || (p === "python3" && (await run("/usr/bin/which", ["python3"]).then((r) => r.stdout.trim(), () => "/usr/bin/python3")) === "/usr/bin/python3"))) continue;
     try { await run(p, ["-c", "import cv2, numpy"], { timeout: 60000 }); return (python = p); } catch {}
   }
-  throw new Error(`Following an object needs OpenCV, which this Mac's Python doesn't have. Ask the editor, then install it for them: ${own || "python3"} -m pip install numpy opencv-contrib-python`);
+  throw new Error(`Following an object needs OpenCV, which this Mac's Python doesn't have. Run setup.sh from the rough-cut repo for the editor: it gets it by itself (a few minutes, in the background).`);
 }
 
 async function tracker(what, job) {

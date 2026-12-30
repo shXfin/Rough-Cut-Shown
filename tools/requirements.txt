@@ -1,0 +1,9 @@
+# What the rough-cut tools import, in versions that work together. tools/setup_agent.sh installs them.
+numpy==2.0.2
+rapidfuzz==3.13.0
+pillow==11.3.0
+scipy==1.13.1
+faster-whisper==1.2.1
+whisperx==3.7.5
+mediapipe==1.2.0
+opencv-contrib-python==5.0.0.93

@@ -9,7 +9,9 @@
 #   2. gets Node.js and ffmpeg into ~/.shown if the Mac has none (Node checked against nodejs.org's own checksums)
 #   3. runs install.sh: the bridge, the Premiere Bridge panel and Take Finder, with a backup of what was there
 #   4. adds the bridge to Claude (app and terminal), and to ChatGPT's agent (Codex) if this Mac has it
-#   5. says the one thing left to do, if there is one
+#   5. starts tools/setup_agent.sh in the background: what the rough-cut tools need (Python, rclone, the transcriber). It
+#      goes on by itself, also when Claude is closed; SHOWN_BRIDGE_ONLY=1 leaves it out
+#   6. says the one thing left to do, if there is one
 # A folder with somebody's own changes in it is never touched: a fresh copy goes next to it.
 #
 # For tests: SHOWN_GIT_URL, SHOWN_TAR_URL (another source), SHOWN_BARE=1 (pretend this Mac has no git, Node or ffmpeg).
@@ -129,7 +131,18 @@ main() {
   GPT="$(node "$REPO/tools/add_to_codex.mjs" "$(command -v node)" "$BR/server.mjs")" || { note "$GPT"; GPT=problem; }
   case "$GPT" in added) ok "added to ChatGPT (Codex)" ;; same) ok "ChatGPT (Codex) already has it" ;; esac
 
-  # ---------- 5. what is left ----------
+  # ---------- 5. the rough-cut tools, in the background ----------
+  # In a session of its own (node's "detached"), so closing Claude or Terminal doesn't stop the download.
+  if [ -z "${SHOWN_BRIDGE_ONLY:-}" ]; then
+    step "Getting what rough cuts need"
+    node -e 'const fs=require("fs"),out=fs.openSync(process.argv[2],"w");require("child_process").spawn("/bin/bash",[process.argv[1]],{detached:true,stdio:["ignore",out,out],cwd:"/"}).unref()' "$REPO/tools/setup_agent.sh" "$MINE/agent-setup.log"
+    local w; for w in 1 2 3 4 5 6 7 8 9 10; do sleep 0.5; grep -qE "^(ready|problem)" "$MINE/agent-setup.log" 2>/dev/null && break; done
+    if grep -q "^ready" "$MINE/agent-setup.log"; then ok "all there"
+    elif grep -q "^problem" "$MINE/agent-setup.log"; then note "$(grep "^problem" "$MINE/agent-setup.log")"
+    else ok "downloading by itself in the background (up to 4 GB the first time). Nothing to wait for: the bridge works now."; fi
+  fi
+
+  # ---------- 6. what is left ----------
   step "Done."
   local n=0; todo() { n=$((n+1)); [ $n = 1 ] && printf 'Left to do, once:\n'; printf '  %s. %s\n' "$n" "$*"; }
   if [ "$ADDED" = added ] || [ -z "$HAD_SELF" ]; then todo "Quit Claude and open it again."; fi

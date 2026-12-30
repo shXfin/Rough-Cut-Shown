@@ -4,11 +4,17 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 
 ## 2026-12-31
 
+### Added
+- The install is one paste for everything now, not only the bridge (the editor: people shouldn't have to go back and forth). `setup.sh` also starts `tools/setup_agent.sh` in the background: Python with the packages the rough-cut tools use (fixed versions, `tools/requirements.txt`), rclone for Google Drive, and the Cohere transcriber on an Apple silicon Mac with 15 GB free. All in `~/.shown`, up to 4 GB, no password, no questions. It goes on when Claude is closed, carries on where it stopped when run again, and leaves alone what a Mac already has. Before, these were separate steps with a yes and a wait each
+
 ### Fixed
 - Take Finder's color wheel (v30) did nothing when clicked inside Premiere, and the words on the small frame couldn't be dragged. Premiere can count the other mouse buttons as held down, and then the kind of press the panel listened for never arrives. It listens for plain mouse presses now. Tested with a real mouse in Premiere's own panel this time: click and drag on the wheel, and dragging the words
 - Quiet mode could start an edit in a very short gap while the editor was busy, because a tool that had only looked at the timeline counted as already halfway. Only a real change counts now: before the first one it waits for a real pause, or leaves it and says so. Stop in the panel also holds before the first change
 
 ### Changed
+- `tools/check_setup.sh` says when the install is still getting things, and its fixes are one: run `setup.sh`. Git is no longer listed as missing (nothing needs it). Google Drive needs one sign-in in the browser, only when a project's footage is there, and read-only
+- The bridge can listen to clips with Whisper on a Mac without Cohere, from the Python the install made
+- The tools' own Python is used for the shared feedback notes too, so a Mac without Apple's developer tools doesn't get an install window
 - Quiet mode holds Premiere much shorter: a cut, trim or color change 0.1 to 0.3 seconds, was 0.6 to 1.7. The edit itself was always quick; the safety copy before each one wasn't, so a fresh one now covers 5 minutes of edits. Text changes run in pieces of about 0.6 seconds, was 1.5. The result names the slowest step
 - Quiet mode waits less to look: quick looks go at once and reading a timeline takes the first short gap, instead of a pause of up to 8 seconds each time
 

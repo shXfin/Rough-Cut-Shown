@@ -114,17 +114,21 @@ wrong, missing or flubbed line ends the run: never keep a bad read only because 
 
 1. The install line in [README.md](README.md) (or `./setup.sh` from this folder): the Premiere bridge, the Take Finder
    panel, Node.js and ffmpeg if missing, and the bridge added to Claude. Then the one or two things it says are left.
-2. Run `tools/check_setup.sh` and fix every MISSING line for the editor (say what and how big, get one yes, don't hand them commands):
-   `brew install rclone` (or its download from rclone.org on a Mac without Homebrew), the Python packages into one
-   Python. If that Python isn't `python3`, put its full path in `~/.shown/python`; if ffmpeg lives outside Homebrew,
-   put its folder in `~/.shown/path`. Both files are this Mac's own settings and never go to GitHub.
-3. `rclone config`: a Google Drive remote named `gdrive`.
+   It also starts `tools/setup_agent.sh` in the background: Python with the tools' packages, rclone and the transcriber
+   (Cohere, on an Apple silicon Mac with 15 GB free), up to 4 GB, all in `~/.shown`. Nobody waits for it or answers
+   anything; it goes on when Claude is closed.
+2. Before the first project, run `tools/check_setup.sh`. If it says the install is still getting things, carry on with the
+   questions of step 2 meanwhile. Anything still MISSING after that: run `setup.sh` again for the editor, it carries on
+   where it stopped. Never hand them a list or a command. A Mac that keeps its own Python or ffmpeg elsewhere has them in
+   `~/.shown/python` and `~/.shown/path` (never on GitHub); the install leaves those alone.
+3. Only when a project's footage is on Google Drive: `rclone config create gdrive drive scope drive.readonly`. Their
+   browser opens, the editor picks the account and presses Allow. Once per Mac, and it can only read.
 4. DaVinci Resolve (for proxies; Studio lets the agent do the setup, the free version needs a one-clip test first).
    `check_setup.sh` says which route this Mac has. Not installed: ask the editor to install it. Also Premiere's codec
    plugins for the cameras you get (for example the Blackmagic RAW plugin), or proxies and the conform won't attach.
 5. Footage goes on the fastest drive plugged straight into the Mac (not through a hub), never the internal disk.
 6. Optional:
-   - `tools/setup_cohere.sh <folder on a fast drive>`: the better local transcription engine.
+   - `tools/setup_cohere.sh <folder on a drive>`: the transcriber on another drive, for a Mac with too little room.
    - The ChatGPT app, signed in with the editor's own account: Astra's take check (step 6) and listening pass (step 8).
    - The DNSMOS speech-quality model at `~/.shown/dnsmos/sig_bak_ovr.onnx`, plus `"$PY" -m pip install onnxruntime`:
      the audio check in step 11.
@@ -134,7 +138,7 @@ wrong, missing or flubbed line ends the run: never keep a bad read only because 
 1. `git pull --ff-only` in the repo, so tools and rules match GitHub, then `tools/check_bridge.sh`: tell the editor
    about any UPDATE line first, with its command (the bridge's `adobe_status` says the same). Then `. tools/_env.sh` in the shell, and run every
    Python tool below with this Mac's Python: `"$PY" tools/<name>.py ...` (plain `python3` only has the standard library).
-2. Read the rules and run `python3 tools/editor_memory.py show <work folder>` for the editor's past corrections.
+2. Read the rules and run `"$PY" tools/editor_memory.py show <work folder>` for the editor's past corrections.
 3. If the project already has a work folder, read its `STATUS.md` first.
 4. Start the progress board in a terminal tab: `"$PY" tools/progress.py <project> <A cam folder> <B cam folder>`.
 
