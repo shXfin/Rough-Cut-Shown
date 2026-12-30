@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import * as P from "../lib/premiere.mjs";
 import { basicTitle, templateParts, templateText } from "../lib/mogrt.mjs";
-import { STYLES, blocks, breakLines, placeFor, placeNames, softTitle, softWords } from "../lib/textstyles.mjs";
+import { DARK, clearSpots } from "../lib/place.mjs";
+import { STYLES, blocks, untangle, linesIn, breakLines, placeFor, placeNames, softTitle, softWords } from "../lib/textstyles.mjs";
 import { seqClock, durationTicks, placeGraphics } from "../lib/common.mjs";
 import { BRIDGE_HOME } from "../lib/files.mjs";
 import { withActivity } from "../lib/jobs.mjs";
@@ -41,7 +42,7 @@ export function spreadWords(text, seconds) {
 export function register(def, ctx) {
   const { z, S } = ctx;
   const look = {
-    place: z.enum(placeNames).optional().describe("left / right: beside a person, on the empty side of the picture. Or center, bottom, top. Default: the style's own"),
+    place: z.enum(["auto", ...placeNames]).optional().describe("auto (default for word by word): looks at a few small pictures of every shot and takes the side without people, or below them when they fill the frame. Or fixed: left, right, center, bottom, top"),
     position: z.array(z.number()).length(2).optional().describe("Instead of place's own spot: [x, y] in pixels of the block's middle (left / right: of its left edge)")
   };
   def(
@@ -85,17 +86,31 @@ export function register(def, ctx) {
         const known = new Map(), measure = async (list) => { const need = [...new Set(list)].filter((t) => !known.has(t)); if (!need.length) return; const got = (await textWidths({ [s.font]: need }))[s.font] || (await textWidths({ "HelveticaNeue-Medium": need }))["HelveticaNeue-Medium"] || {}; need.forEach((t) => known.set(t, got[t] ?? t.length * 52)); };
         const wordSum = (t) => known.get(t) ?? t.split(" ").reduce((n, w, i) => n + (known.get(w) ?? w.length * 52) + (i ? known.get(" ") : 0), 0);
         const jobs = [];
-        let skipped;
+        let skipped, listened, left, fixed, clear = null, placing;
+        // where people are, looked up once per shot; a fixed place or position needs no looking
+        const auto = !a.position && (a.place === "auto" || (!a.place && s.place === "auto"));
+        const seeShots = async (times) => {
+          if (!auto || clear) return;
+          try { clear = await clearSpots(ctx, info, clock, times.map((t) => t.map((x) => Math.round(Math.max(0, x) * TPS))), frame, !a.fill && !s.stroke && /^#f{6}$/i.test(s.fill) ? [s.fill, DARK] : s.fill); placing = `Looked at ${clear.shots} shots and kept clear of the people in them.`; } catch (e) { placing = `Placed at the left without looking for people: ${e.message.split("\n")[0]}`; }
+        };
+        const spotFor = (from, to) => (clear ? clear.spotAt(from, to) : placeFor(auto ? "left" : s.place, a.position, frame));
         if (a.speech) {
-          const { mapped } = await sequenceWords(ctx, { ...a.speech, sequence_id: info.id });
           const from = a.speech.start !== undefined ? clock.parse(a.speech.start, "speech start") / TPS : -Infinity, to = a.speech.end !== undefined ? clock.parse(a.speech.end, "speech end") / TPS : Infinity;
+          const { mapped, heard, spelled } = await sequenceWords(ctx, { ...a.speech, sequence_id: info.id, within: [from, to] });
           const said = mapped.words.filter((w) => w.end > from && w.start < to);
           if (!said.length) throw new Error(`No spoken words found there. Clips skipped: ${JSON.stringify(mapped.skipped.slice(0, 5))}`);
           await measure([" ", ...said.map((w) => w.text)]);
-          const spot = placeFor(s.place, a.position, frame), fits = (ws) => breakLines(ws, (t) => (wordSum(t) * px) / 100, spot.wide * frame[0]).length <= s.max_lines;
-          for (const b of blocks(said, { fits, gap: a.speech.pause })) jobs.push({ start: Math.max(0, b.start - (s.lead || 0)), end: b.end, text: s.kind === "words" ? undefined : b.words.map((w) => w.text).join(" "), words: s.kind === "words" ? b.words.map((w) => ({ text: w.text, start: w.start })) : null, position: a.position });
+          const { main, over } = untangle(said);
+          await seeShots(main.map((w) => [w.start, w.end + 0.4]));
+          const fits = (ws) => { const spot = spotFor(ws[0].start, ws[ws.length - 1].end); return breakLines(ws, (t) => (wordSum(t) * px) / 100, spot.wide * frame[0]).length <= linesIn(s, spot); };
+          for (const b of blocks(main, { fits, gap: a.speech.pause })) jobs.push({ start: Math.max(0, b.start - (s.lead || 0)), end: b.end, said: b.words[b.words.length - 1].end - 0.1, text: s.kind === "words" ? undefined : b.words.map((w) => w.text).join(" "), words: s.kind === "words" ? b.words.map((w) => ({ text: w.text, start: w.start })) : null, position: a.position, spot: spotFor(b.start, b.words[b.words.length - 1].end) });
           for (let i = 1; i < jobs.length; i++) jobs[i - 1].end = Math.min(jobs[i - 1].end, jobs[i].start);
-          skipped = mapped.skipped.length ? mapped.skipped : undefined;
+          if (clear) for (const j of jobs) j.end = clear.endOf(j.said, j.end);
+          const inside = mapped.skipped.filter((x) => x.why !== "clip is disabled").filter((x) => { const at = Number((x.clip.match(/at ([\d.]+)s$/) || [])[1]); return !(at >= to); });
+          skipped = inside.length ? inside : undefined;
+          if (heard) listened = "The bridge listened to the sound itself: read the words once, names above all." + (heard.doubtful.length ? ` Left out as likely music or effects, not speech: ${heard.doubtful.slice(0, 6).map((d) => `"${d.words}" (${path.basename(d.file)})`).join(", ")}.` : "");
+          if (over.length) left = over;
+          if (spelled.length) fixed = spelled;
         }
         for (const [i, t] of (a.texts || []).entries()) {
           const where = `text ${i + 1}`, start = clock.parse(t.start, `${where} start`), end = t.end !== undefined ? clock.parse(t.end, `${where} end`) : start + (t.duration !== undefined ? durationTicks(clock, t.duration, `${where} duration`) : 3 * TPS);
@@ -103,6 +118,8 @@ export function register(def, ctx) {
           if (!text || !text.trim()) throw new Error(`${where} has no words.`);
           jobs.push({ start: start / TPS, end: end / TPS, text, words: s.kind === "words" ? words || spreadWords(text, (end - start) / TPS).map((w) => ({ ...w, start: start / TPS + w.at + (s.lead || 0) })) : null, place: t.place, position: t.position || a.position });
         }
+        if (a.texts?.length && jobs.some((j) => !j.spot && !j.place && !j.position)) await seeShots(jobs.map((j) => [j.start, j.end]));
+        for (const j of jobs) if (!j.spot && (j.place === "auto" || (auto && !j.place)) && !j.position) j.spot = spotFor(j.start, j.end);
         for (const [i, j] of jobs.entries()) {
           j.start = clock.snap(Math.round(j.start * TPS)); j.end = clock.snap(Math.round(j.end * TPS));
           j.text ??= j.words.map((w) => w.text).join(" ");
@@ -113,7 +130,7 @@ export function register(def, ctx) {
         const tpl = templateParts(await fsp.readFile(mogrt), path.basename(mogrt)), own = templateText(tpl, 1);
         await measure([" ", ...jobs.flatMap((j) => j.text.split(/\s+/).filter(Boolean))]);
         const make = (j) => {
-          const about = { name: j.text.replace(/\s+/g, " "), frame, ticks: j.end - j.start, frameTicks: F, style: s, widthOf: wordSum, position: j.position, place: j.place };
+          const about = { name: j.text.replace(/\s+/g, " "), frame, ticks: j.end - j.start, frameTicks: F, style: j.spot?.fill ? { ...s, fill: j.spot.fill } : s, widthOf: wordSum, position: j.position, place: j.place, spot: j.position || (j.place && j.place !== "auto") ? undefined : j.spot };
           return s.kind === "words" ? softWords(tpl, own, { ...about, words: j.words.map((w) => ({ text: w.text, line: w.line, at: w.start - j.start / TPS })) }) : softTitle(tpl, own, { ...about, text: j.text });
         };
         // kerned widths of the finished lines, so centred lines sit exactly in the middle
@@ -123,7 +140,9 @@ export function register(def, ctx) {
 
         let track = freeTrack((await P.call("v2_video_tracks", { sequence_id: info.id })).tracks, a.to_track);
         const shown = jobs.map((j) => `${clock.tc(j.start)} - ${clock.tc(j.end)}  ${j.built.lines.join(" / ")}`);
-        const head = { sequence: info.name, style: picked.name, on_track: track || "a new video track on top", size: jobs[0].built.size, ...(skipped ? { clips_skipped: skipped.slice(0, 10) } : {}), ...(missing.length ? { font_warning: `This Mac doesn't have ${s.font}; Premiere shows a substitute until it's installed.` } : {}) };
+        const dark = jobs.filter((j) => j.spot?.fill === DARK).length;
+        if (dark && placing) placing += ` ${dark} of ${jobs.length} are near-black, where the picture is bright.`;
+        const head = { sequence: info.name, style: picked.name, on_track: track || "a new video track on top", size: jobs[0].built.size, ...(listened ? { words: listened } : {}), ...(placing ? { placing } : {}), ...(fixed ? { names_corrected: fixed } : {}), ...(left ? { left_out: `Someone else talks over these short lines: ${left.join(", ")}` } : {}), ...(skipped ? { clips_skipped: skipped.slice(0, 10) } : {}), ...(missing.length ? { font_warning: `This Mac doesn't have ${s.font}; Premiere shows a substitute until it's installed.` } : {}) };
         if (a.save_style) {
           const keep = { ...s, says: `saved on this Mac, from "${picked.name}"` };
           await fsp.mkdir(path.dirname(MINE), { recursive: true });
@@ -143,7 +162,7 @@ export function register(def, ctx) {
           } finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
           return { ...head, placed: placed.length, texts: shown,
             by_hand: s.kind === "words" ? "Every word is its own text layer: double-click it in the Program monitor to retype it, and the words after it move along. Move or resize the whole block with Motion. The fade-out stays when the clip is trimmed." : `One text layer: double-click to retype it${s.sweep ? ", the animation adapts" : ""}. Move it with Motion.`,
-            note: "Placed live: nothing was saved, and Edit > Undo takes them back. To change style or timing, remove them (premiere_remove_clips) and add them again. Render one frame to check they don't cover a face." };
+            note: "Placed live: nothing was saved, and Edit > Undo takes them back. To change style or timing, remove them (premiere_remove_clips) and add them again. Look once (premiere_look) before you hand it over." };
         });
       });
     }

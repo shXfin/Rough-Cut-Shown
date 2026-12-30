@@ -37,6 +37,8 @@ export function parseTranscript(json) {
     words.push({ text, start, end, speaker: w.speaker != null ? String(w.speaker) : null });
   }
   fillMissingTimes(words);
+  // Whisper gives some words no length at all: they were said, so they get a moment of their own
+  words.forEach((w) => { if (w.start != null && w.end === w.start) w.end = w.start + 0.05; });
   return { words: words.filter((w) => w.start != null && w.end != null && w.end >= w.start), source };
 }
 
@@ -114,7 +116,11 @@ export async function loadTranscripts(spec, expandHome = (p) => p) {
       for (const f of await listJson(dir, 1)) await add(f);
     }
   } else if (Array.isArray(spec)) {
-    for (const f of spec) await add(expandHome(f));
+    for (const f of spec.map((x) => expandHome(x))) {
+      const st = await fsp.stat(f).catch(() => null);
+      if (!st) throw new Error(`Transcript path not found: ${f}`);
+      if (st.isDirectory()) for (const g of await listJson(f, 1)) await add(g); else await add(f);
+    }
   } else if (typeof spec === "object") {
     for (const [media, f] of Object.entries(spec)) await add(expandHome(f), media);
   }

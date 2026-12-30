@@ -86,3 +86,13 @@ test("whole graphics: real text layers with keyframes, and a text edit keeps the
   const back = templateParts(inner, "copy").buf.toString("latin1");
   assert.equal((back.match(/<OutroDuration>(\d+)</) || [])[1], (x.match(/<OutroDuration>(\d+)</) || [])[1]);
 });
+
+test("on every frame rate the graphic starts on a frame of the timeline, so its keyframes land where they were meant", { skip: !bt && "Premiere's Basic Title isn't on this Mac" }, () => {
+  const tpl = templateParts(fs.readFileSync(bt), "Basic Title"), own = templateText(tpl, 1), about = { frame: [1920, 1080], widthOf };
+  for (const [rate, F] of [["23.976", 10594584000], ["25", 10160640000], ["29.97", 8475667200], ["30", 8467200000], ["59.94", 4237833600], ["60", 4233600000]]) {
+    const b = softWords(tpl, own, { ...about, frameTicks: F, ticks: 60 * F, name: "Hi", style: STYLES["soft words"], words: [{ text: "Hi", at: 0.1 }] }), x = b.project.toString("latin1");
+    const start = Number(x.match(/<InPoint>(-?\d+)<\/InPoint>/)[1]);
+    assert.equal(start % F, 0, rate);
+    assert.ok(x.includes(`;${start + 60 * F},0`), `${rate}: the fade ends with the clip`);
+  }
+});

@@ -72,7 +72,7 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 <body>
 <header>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
-  <h1>Take Finder<span class="v">v23</span></h1>
+  <h1>Take Finder<span class="v">v24</span></h1>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
@@ -93,12 +93,12 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 <div id="text">
   <div id="styles"></div>
   <textarea id="words" placeholder="Type the words. Press Return for a new line."></textarea>
-  <div class="row" id="where"><button data-p="left">Left</button><button data-p="center">Middle</button><button data-p="right">Right</button><button data-p="bottom">Bottom</button><button data-p="top">Top</button></div>
+  <div class="row" id="where"><button data-p="auto" title="Looks at the picture and keeps clear of people">Auto</button><button data-p="left">Left</button><button data-p="center">Middle</button><button data-p="right">Right</button><button data-p="bottom">Bottom</button><button data-p="top">Top</button></div>
   <div class="row"><button id="add" class="main">Add at playhead</button><input id="secs" value="3" title="Seconds on screen"><span style="align-self:center;color:var(--ink3)">seconds</span></div>
   <div id="tstat"></div>
 </div>
 <script>
-// Take Finder v23. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v24. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -319,7 +319,7 @@ async function tick(){
 // normal Premiere text layers. Nothing here talks to the network or to Claude.
 const need = window.cep_node ? window.cep_node.require : window.require;
 const STY = [
-  {name: "soft words", title: "Soft words", kind: "words", place: "left", show: "Word by word,\nas you speak"},
+  {name: "soft words", title: "Soft words", kind: "words", place: "auto", show: "Word by word,\nas you speak"},
   {name: "soft title", title: "Soft title", kind: "title", place: "center", show: "One soft title"},
   {name: "plain", title: "Plain", kind: "plain", place: "bottom", show: "Still text"}];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem("tf.text." + k); localStorage.setItem("tf.text." + k, v); } catch (e) { return null; } };

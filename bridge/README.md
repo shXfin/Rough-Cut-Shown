@@ -515,7 +515,7 @@ Makes any clip follow a tracked object. Put it where it should sit on the frame 
 
 ### Captions and bleeps
 
-These read word-level transcripts of the **source files**: WhisperX JSON, or a plain list of `{ word, start, end }`. A transcript is matched to its media by file name: `interview_A.json` and `interview_A.words.json` both match `interview_A.mov` or `interview_A_proxy.mp4`. Pass a folder, a list of files, or `{ "media file": "transcript" }`.
+Without `transcripts` they listen to the sound in the sequence themselves (see `premiere_animated_text`). These read word-level transcripts of the **source files**: WhisperX JSON, or a plain list of `{ word, start, end }`. A transcript is matched to its media by file name: `interview_A.json` and `interview_A.words.json` both match `interview_A.mov` or `interview_A_proxy.mp4`. Pass a folder, a list of files, or `{ "media file": "transcript" }`.
 
 **How words are mapped:** each audio clip in the cut is mapped back to its source words, taking in points, trims and speed changes into account.
 - **Skipped:** disabled clips, muted tracks and reversed clips.
@@ -579,13 +579,13 @@ Animated captions and titles in a named style, as normal Premiere text graphics:
 
 The first two were measured frame by frame on a finished film and compared with Premiere's own render.
 - **Which one?** Called without `style`, it answers with the choices to ask the editor. A normal caption track is `premiere_captions_from_transcripts`.
-- **Words:** `texts` (your own, with times; `words` gives each word its own time), or `speech` (what is said in the sequence, from transcripts, on the exact times). Lines and blocks break where they read best: at a comma, before "and", never after "the".
-- **Place:** `left`, `right` (beside a person), `center`, `bottom`, `top`, or `position` in pixels. Look at a frame first, so it doesn't cover a face.
+- **Words:** `texts` (your own, with times; `words` gives each word its own time), or `speech` (what is said in the sequence, on the exact times). No transcripts needed: `"speech": {}` listens to the sound by itself, also inside nested sequences (a 4-minute film: about a minute the first time, then remembered in `~/.claude-adobe-bridge/words`). It uses the same transcriber as `tools/transcribe.py`, so set that up once (`tools/setup_cohere.sh`). Give `names` (`"speech": { "names": ["Acme Pay", "Nordlys"] }`: people, companies, products, from the script) and what was heard almost right is corrected and listed. Read the words once, names above all. A stray "Yeah." heard in music is left out and named; so is a short line someone else talks over. Lines and blocks break where they read best: at a comma, before "and", never after "the", never between a number and what it counts.
+- **Place:** by itself, for `soft words`: it takes one to three small pictures of every shot, finds people with the Mac's own vision, and picks the free side, off faces, off bright areas and off text that's already there; it stays on one side while it can, and goes low when people fill the frame. White text turns near-black where the picture is too bright for it (give `fill` to keep one colour). A 78-shot film: about half a minute more. Moving people can still cross it between two pictures, so look once. Or fix it: `left`, `right`, `center`, `bottom`, `top`, `position` in pixels. In quiet mode it only looks when the editor agreed to pictures (`renders`); otherwise left.
 - **Look:** `font`, `size`, `fill`, `stroke`, `blur`, `pace` (2 = twice as fast), `out`. `save_style` keeps it on this Mac under a name, in `~/.claude-adobe-bridge/text-styles.json`; it shows up in Take Finder too.
 - **By hand afterwards:** retype a word and the rest of its line moves along; retype a title and the sweep still fits. Trim the clip's end and the fade-out follows it. Words don't jump to another line by themselves: for a much longer text, place it again.
 - **Font:** Helvetica Neue Medium, which every Mac has.
 ```json
-{ "sequence_id": "...", "style": "soft words", "speech": { "transcripts": "~/Project/transcripts", "start": "00:00:10:00", "end": "00:00:40:00" }, "place": "left" }
+{ "sequence_id": "...", "style": "soft words", "speech": { "start": "00:00:10:00", "end": "00:00:40:00" } }
 ```
 
 #### premiere_edit_captions

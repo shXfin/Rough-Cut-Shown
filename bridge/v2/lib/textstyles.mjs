@@ -11,7 +11,7 @@ export const STYLES = {
   "soft words": {
     kind: "words",
     says: "captions that come in word by word as they are spoken: each word fades up out of a slight blur while it rises a little; the block fades out together",
-    font: "HelveticaNeue-Medium", fill: "#FFFFFF", size: 0.066, leading: 1.15, place: "left", max_lines: 2,
+    font: "HelveticaNeue-Medium", fill: "#FFFFFF", size: 0.066, leading: 1.15, place: "auto", max_lines: 2,
     rise: 0.25, blur: 0.08, move: 0.42, fade: 0.26, out: 0.17, lead: 0.08
   },
   "soft title": {
@@ -39,16 +39,22 @@ export function placeFor(place, position, [w, h]) {
   return { x: p[0], y: p[1], align: p[2], wide: p[3] };
 }
 
+/** A narrow spot beside someone may take one line more. */
+export const linesIn = (s, spot) => s.max_lines + (spot.align === 0 && spot.wide < 0.3 ? 1 : 0);
+
 const ENDS = /[.!?…]["'”’)]*$/, STOPS = /[,;:–—]["'”’)]*$/;
 const STARTERS = new Set("and but or so because that which who when where while if than then as to for with in on at of from by into about after before i i'm i've i'll i'd you you're we we're he she it it's they there this these what how not".split(" "));
 const HOLDS = new Set("a an the i my your our his her its their to of in into on onto at for with from by about over under and but or so if as is are was were be been i'm it's you we he she they this that these no not very can could will would should has have had do does did don't before after because while when if than then what".split(" "));
+const AMOUNT = /^([$£€]?\d[\d.,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|hundred|thousand|million|billion)$/i;
 const plain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}'’]/gu, "").replace(/’/g, "'");
 
 /** How badly a line or block reads when it breaks after word a and goes on with word b (0 = a natural place). */
 export function breakCost(a, b) {
   if (!b || ENDS.test(a.text)) return 0;
   if (STOPS.test(a.text)) return 0.5;
-  return (b.start - a.end > 0.2 ? 1 : STARTERS.has(plain(b.text)) ? 2 : 4) + (HOLDS.has(plain(a.text)) ? 5 : 0);
+  const unit = AMOUNT.test(a.text) && /^[\p{L}%]/u.test(b.text) ? 5 : 0; // "$100 / billion", "six / months"
+  const name = a.hold ? 9 : /^\p{Lu}\p{L}+$/u.test(a.text) && /^\p{Lu}/u.test(b.text) && !HOLDS.has(plain(a.text)) && !STARTERS.has(plain(a.text)) ? 3 : 0; // "Acme / Pay"
+  return unit + name + (b.start - a.end > 0.2 ? 1 : STARTERS.has(plain(b.text)) ? 2 : 4) + (HOLDS.has(plain(a.text)) ? 5 : 0);
 }
 
 /** Cheapest way to cut words 0..n into pieces; cost(from, to) is Infinity where a piece isn't allowed. */
@@ -67,9 +73,37 @@ export function breakLines(words, widthOf, max) {
     if (words.slice(i + 1, j).some((w) => w.line)) return Infinity;
     const w = wide(i, j);
     if (w > max && j - i > 1) return Infinity;
-    return 100 + (j < words.length && !words[j].line ? breakCost(words[j - 1], words[j]) : 0) + 3 * (1 - Math.min(1, w / max)) ** 2;
+    const lone = words.length > 2 && j - i === 1 && !STOPS.test(words[i].text) && !ENDS.test(words[i].text) ? 6 : 0; // one word alone on a line looks like a mistake
+    return 100 + (j < words.length && !words[j].line ? breakCost(words[j - 1], words[j]) : 0) + 3 * (1 - Math.min(1, w / max)) ** 2 + lone;
   });
   return at.map(([i, j]) => words.slice(i, j));
+}
+
+/**
+ * Two people at once can't share a line: a short interjection inside someone else's phrase is left out and named, and
+ * longer phrases that cross are kept whole, one after the other. words carry `lane` (which track or voice said them).
+ */
+export function untangle(words, gap = 0.6) {
+  const open = new Map(), phrases = [];
+  for (const w of words) {
+    const p = open.get(w.lane), last = p && p[p.length - 1];
+    if (last && w.start - last.end <= gap && !ENDS.test(last.text)) p.push(w); else { const n = [w]; open.set(w.lane, n); phrases.push(n); }
+  }
+  const span = (p) => [p[0].start, p[p.length - 1].end], over = [];
+  const kept = phrases.filter((p) => {
+    const [a, b] = span(p);
+    if (p.length > 3 || !phrases.some((q) => { const [c, d] = span(q); return q[0].lane !== p[0].lane && q.length > p.length && c < a && d > (a + b) / 2; })) return true;
+    over.push(`"${p.map((w) => w.text).join(" ")}"`); return false;
+  });
+  // a phrase that starts while another voice is still going waits for it
+  let until = -Infinity;
+  const main = [];
+  for (const p of kept.sort((x, y) => x[0].start - y[0].start)) {
+    const late = Math.max(0, until - p[0].start), [a, b] = span(p), squeeze = late > 0 && late < (b - a) * 0.6 ? (b - a - late) / (b - a) : 1;
+    main.push(...(late > 0 && squeeze < 1 ? p.map((w) => ({ ...w, start: until + (w.start - a) * squeeze, end: until + (w.end - a) * squeeze })) : late > 0 ? p.map((w) => ({ ...w, start: w.start + late, end: w.end + late })) : p));
+    until = main[main.length - 1].end;
+  }
+  return { main, over };
 }
 
 /** Spoken words into blocks that fit: a new one at a pause, a new speaker or the end of a sentence, and in long sentences where it reads best. Times in seconds. */
@@ -77,7 +111,7 @@ export function blocks(words, { fits, gap = 0.6, hold = 0.35 }) {
   const runs = [];
   for (const w of words) {
     const run = runs[runs.length - 1], last = run && run[run.length - 1];
-    if (!last || w.start - last.end > gap || (w.speaker || null) !== (last.speaker || null) || ENDS.test(last.text)) runs.push([w]); else run.push(w);
+    if (!last || w.start - last.end > gap || (w.speaker || null) !== (last.speaker || null) || (w.lane !== last.lane && w.start - last.end > 0.15) || (w.mediaPath !== last.mediaPath && !/^\p{Ll}/u.test(w.text)) || ENDS.test(last.text)) runs.push([w]); else run.push(w);
   }
   const out = runs.flatMap((run) => cut(run.length, (i, j) => {
     const n = j - i;
@@ -98,19 +132,21 @@ const fadeOut = (ticks, out) => (out > 0 ? [{ t: Math.max(0, ticks - out * TPS),
  * text layer of its own with its own keyframes, and is pinned to the end of the word before it, so a word typed longer
  * or shorter pushes the rest of its line along.
  */
-export function softWords(tpl, own, { words, name, frame, ticks, frameTicks, style: s, widthOf, position, place }) {
-  const [W, H] = frame, full = Math.round(s.size * Math.min(W, H)), spot = placeFor(place || s.place, position, frame), px = (t) => widthOf(t) * size / 100;
+export function softWords(tpl, own, { words, name, frame, ticks, frameTicks, style: s, widthOf, position, place, spot: seen }) {
+  const [W, H] = frame, full = Math.round(s.size * Math.min(W, H)), spot = seen || placeFor(place || s.place, position, frame), px = (t) => widthOf(t) * size / 100;
   let size = full, lines = breakLines(words, px, spot.wide * W);
   // a line too many: a little smaller first, before it takes the extra line
-  const most = Math.max(s.max_lines, words.filter((w) => w.line).length + 1);
+  const most = Math.max(linesIn(s, spot), words.filter((w) => w.line).length + 1);
   while (lines.length > most && size > full * 0.8) { size--; lines = breakLines(words, px, spot.wide * W); }
   if (lines.length > most) { size = full; lines = breakLines(words, px, spot.wide * W); }
   const space = px(" "), pitch = s.leading * size, first = spot.y * H - ((lines.length - 1) * pitch) / 2 + size * 0.36;
   const snap = (sec) => Math.max(0, Math.round((sec * TPS) / frameTicks)) * frameTicks, last = ticks - frameTicks;
   const flat = lines.flatMap((line, l) => line.map((w, i) => ({ ...w, l, i })));
+  // when the next line follows at once, the last words come a touch early, so they can still be read
+  for (let i = flat.length - 1, by = ticks / TPS - s.out - 0.3 + s.lead; i >= 0; i--, by -= 0.05) flat[i].at = Math.max(Math.min(flat[i].at, by), Math.min(flat[i].at, s.lead));
   const look = { font: s.font, size, fill: s.fill, ...(s.stroke ? { stroke: s.stroke, stroke_width: s.stroke_width || 4 } : {}) };
   const built = buildFx(tpl, own, {
-    name, frame, ticks, look, intro: 0, outro: s.out * TPS,
+    name, frame, ticks, frameTicks, look, intro: 0, outro: s.out * TPS,
     draw: (c, record) => {
       const parts = [], pins = [];
       let before = null;
@@ -136,8 +172,8 @@ export function softWords(tpl, own, { words, name, frame, ticks, frameTicks, sty
  * across; a fourth mask, on Opacity, brings the line in. The masks run on past the text at the same speed, so the words
  * can be typed over, longer or shorter.
  */
-export function softTitle(tpl, own, { text, name, frame, ticks, frameTicks, style: s, widthOf, position, place }) {
-  const [W, H] = frame, spot = placeFor(place || s.place, position, frame), px = (t, z) => widthOf(t) * z / 100;
+export function softTitle(tpl, own, { text, name, frame, ticks, frameTicks, style: s, widthOf, position, place, spot: seen }) {
+  const [W, H] = frame, spot = seen || placeFor(place || s.place, position, frame), px = (t, z) => widthOf(t) * z / 100;
   let size = Math.round(s.size * Math.min(W, H)), lines;
   const split = () => String(text).split("\n").flatMap((l) => breakLines(l.split(/\s+/).filter(Boolean).map((t) => ({ text: t })), (t) => px(t, size), spot.wide * W)).map((l) => l.map((w) => w.text).join(" "));
   while ((lines = split()).length > Math.max(s.max_lines, String(text).split("\n").length) && size > 20) size = Math.round(size * 0.94);
@@ -151,7 +187,7 @@ export function softTitle(tpl, own, { text, name, frame, ticks, frameTicks, styl
   };
   const full = s.blur * size / SIGMA, look = { font: s.font, size, fill: s.fill, ...(s.stroke ? { stroke: s.stroke, stroke_width: s.stroke_width || 4 } : {}) };
   const built = buildFx(tpl, own, {
-    name, frame, ticks, look, intro: moves ? Math.min(run, ticks / 2) : 0, outro: s.out * TPS,
+    name, frame, ticks, frameTicks, look, intro: moves ? Math.min(run, ticks / 2) : 0, outro: s.out * TPS,
     draw: (c, record) => {
       const settle = Math.min(frames(s.settle || 0), ticks), words = lines.join("\n");
       const parts = [...base(c, fadeOut(ticks, s.out), moves && s.fade > 0 ? [sweep(s.fade * 0.6, "before", s.fade)] : undefined, { at: [spot.align === 2 ? spot.x : left + wide / 2, spot.y], scale: s.grow > 1 ? [{ t: 0, v: 100 * s.grow, ease: "strong" }, { t: settle, v: 100 }] : 100 })];

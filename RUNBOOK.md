@@ -56,6 +56,7 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 - **Captions and titles have styles:** `premiere_animated_text` makes `soft words` (word by word, soft blur), `soft title` (one line
   that sharpens left to right) and `plain`. If the editor didn't say which, and `STATUS.md` doesn't, ask once: "Normal captions, or
   the soft word by word ones?" Write the answer in `STATUS.md` and use it from then on.
+  With `"speech": {}` it listens by itself and keeps off faces by itself. Give it the names from the script (`"speech": { "names": [...] }`), so they are spelled right. Read the words once (names, numbers) and look at the result once with `premiere_look`.
 - **Never delete a media bin after a swap** without checking that no sequence uses what's in it: importing an XML reuses
   media already in the project, so the new sequence can be playing from the old bin (one lost its sound and labels).
 - **No gaps in any sequence.** Scrubs and rough cuts run clip to clip; labels and markers show where a line starts. An older

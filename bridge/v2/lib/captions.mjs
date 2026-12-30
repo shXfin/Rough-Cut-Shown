@@ -8,6 +8,25 @@ import { transcriptFor, mediaKey } from "./transcripts.mjs";
  *        (seconds; `in`/`out` are source times, speed 1 = 100%)
  * Returns { words: [...seq words], used: [...], skipped: [...] }
  */
+/**
+ * Clips that play a nested sequence become the clips inside it, at the times they play here. Times in seconds.
+ * nests: { id: { name, clips } }. Premiere's own "(Enhanced)" nest holds the same voice on many tracks: its first is enough.
+ */
+export function openNests(clips, nests = {}, depth = 0) {
+  return clips.flatMap((c) => {
+    const n = c.nest && nests[c.nest];
+    if (!n || c.reversed || depth > 3) return [c];
+    const same = /\(Enhanced\)$/.test(n.name) && n.clips.filter((k) => k.track === 0).map((k) => ({ ...k, trackMuted: false, disabled: false })), sp = c.speed > 0 ? c.speed : 1;
+    const kids = (same && same.length ? same : n.clips).flatMap((k) => {
+      const lo = Math.max(c.in, k.start), hi = Math.min(c.out, k.end), ks = k.speed > 0 ? k.speed : 1;
+      if (hi - lo < 0.02) return [];
+      return [{ ...k, start: c.start + (lo - c.in) / sp, end: c.start + (hi - c.in) / sp, in: k.in + (lo - k.start) * ks, out: k.in + (hi - k.start) * ks, speed: sp * ks,
+        track: c.track, lane: `${c.lane ?? c.track}.${k.track}`, key: `${c.key ?? c.nodeId}|${k.nodeId}`, nodeId: c.nodeId, trackMuted: c.trackMuted || k.trackMuted, disabled: c.disabled || k.disabled }];
+    });
+    return openNests(kids, nests, depth + 1);
+  });
+}
+
 export function mapWordsToSequence(clips, transcripts, opts = {}) {
   const includeMuted = !!opts.include_muted_tracks;
   const includeDisabled = !!opts.include_disabled_clips;
@@ -56,7 +75,8 @@ export function mapWordsToSequence(clips, transcripts, opts = {}) {
         track: c.track,
         clip: c.name,
         clipNodeId: c.nodeId,
-        clipKey: c.nodeId ?? `${c.track}|${c.start}`,
+        clipKey: c.key ?? c.nodeId ?? `${c.track}|${c.start}`,
+        lane: String(c.lane ?? c.track),
         mediaPath: c.mediaPath,
         srcStart: w.start,
         srcEnd: w.end,
@@ -69,10 +89,24 @@ export function mapWordsToSequence(clips, transcripts, opts = {}) {
   }
   // The same speech is often on several tracks (lav + camera). Keep one copy: preferred track first.
   candidates.sort((a, b) => a.rank - b.rank || a.start - b.start);
+  // Two clips count as one speech on two mics only when their words agree while both play. A second voice, or the tail
+  // of a cut under the next one, keeps its words.
+  const byClip = new Map(), judged = new Map();
+  for (const w of candidates) { if (!byClip.has(w.clipKey)) byClip.set(w.clipKey, []); byClip.get(w.clipKey).push(w); }
+  const sameSpeech = (x, y) => {
+    const id = x < y ? `${x}#${y}` : `${y}#${x}`;
+    if (!judged.has(id)) {
+      const span = (l) => [Math.min(...l.map((w) => w.start)), Math.max(...l.map((w) => w.end))], a = byClip.get(x), b = byClip.get(y), [a0, a1] = span(a), [b0, b1] = span(b);
+      const both = (l, lo, hi) => l.filter((w) => (w.start + w.end) / 2 > lo - 0.1 && (w.start + w.end) / 2 < hi + 0.1), p = both(a, b0, b1), q = both(b, a0, a1);
+      const agree = p.filter((w) => q.some((o) => Math.abs(o.start - w.start) < 0.35 && bare(o.text) === bare(w.text))).length;
+      judged.set(id, agree >= 0.3 * Math.max(1, Math.min(p.length, q.length)));
+    }
+    return judged.get(id);
+  };
   const accepted = [];
   for (const w of candidates) {
     const clash = accepted.some(
-      (o) => o.clipKey !== w.clipKey && overlap(o, w) > 0.5 * Math.min(o.end - o.start, w.end - w.start)
+      (o) => o.clipKey !== w.clipKey && (overlap(o, w) > 0 || Math.abs(o.start - w.start) < 0.35) && sameSpeech(o.clipKey, w.clipKey) && (overlap(o, w) > 0.5 * Math.min(o.end - o.start, w.end - w.start) || (o.lane !== w.lane && Math.abs(o.start - w.start) < 0.35 && bare(o.text) === bare(w.text)))
     );
     if (!clash) accepted.push(w);
   }
@@ -81,6 +115,7 @@ export function mapWordsToSequence(clips, transcripts, opts = {}) {
   return { words: accepted.map(({ rank, clipKey, ...w }) => w), used, skipped };
 }
 
+const bare = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 function overlap(a, b) {
   return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
 }

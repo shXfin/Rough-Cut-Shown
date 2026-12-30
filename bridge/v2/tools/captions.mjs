@@ -4,8 +4,9 @@ import path from "node:path";
 import * as P from "../lib/premiere.mjs";
 import { seqClock } from "../lib/common.mjs";
 import { TPS } from "../lib/timecode.mjs";
-import { loadTranscripts } from "../lib/transcripts.mjs";
-import { mapWordsToSequence, buildCues, toSrt, findWords, bleepRanges } from "../lib/captions.mjs";
+import { loadTranscripts, mediaKey, transcriptFor } from "../lib/transcripts.mjs";
+import { listenTo, spellNames, startSentences } from "../lib/listen.mjs";
+import { mapWordsToSequence, openNests, buildCues, toSrt, findWords, bleepRanges } from "../lib/captions.mjs";
 import { nextVersionPath, outputFolder, requireTool, runTool, safeName, exists } from "../lib/files.mjs";
 import { startJob, withActivity, publicJob } from "../lib/jobs.mjs";
 import { dbToLevel } from "./effects.mjs";
@@ -18,9 +19,21 @@ const trackIndex = (label) => {
 
 export async function sequenceWords(ctx, a) {
   const { info, clock } = await seqClock(a.sequence_id);
-  const transcripts = await loadTranscripts(a.transcripts, ctx.expandHome);
+  const given = a.transcripts ? await loadTranscripts(a.transcripts, ctx.expandHome) : new Map();
   const ac = await P.call("v2_audio_clips", { sequence_id: info.id }, { timeoutMs: 120000 });
-  const clips = ac.clips.map((c) => ({ ...c, start: c.start / TPS, end: c.end / TPS, in: c.in / TPS, out: c.out / TPS }));
+  const secs = (c) => ({ ...c, start: c.start / TPS, end: c.end / TPS, in: c.in / TPS, out: c.out / TPS });
+  const clips = openNests(ac.clips.map(secs), Object.fromEntries(Object.entries(ac.nests || {}).map(([id, n]) => [id, { ...n, clips: n.clips.map(secs) }])));
+  // clips without a transcript: listen to the parts the timeline uses
+  let transcripts = given, heard = null;
+  const only = a.tracks ? new Set(a.tracks.map(trackIndex)) : null, range = a.within || [-Infinity, Infinity];
+  const silent = clips.filter((c) => c.mediaPath && !c.reversed && (!only || only.has(c.track)) && (!c.trackMuted || a.include_muted_tracks) && (!c.disabled || a.include_disabled_clips) && c.end > range[0] && c.start < range[1] && !transcriptFor(given, c.mediaPath));
+  if (silent.length && (a.listen ?? !a.transcripts)) {
+    heard = await withActivity("listening to the sound", () => listenTo(silent.map((c) => {
+      const speed = c.speed > 0 ? c.speed : 1; // only as much of a long clip as the asked range shows
+      return { mediaPath: c.mediaPath, in: c.in + Math.max(0, range[0] - c.start) * speed, out: c.out - Math.max(0, c.end - range[1]) * speed };
+    })));
+    transcripts = new Map([...heard.transcripts, ...given]);
+  }
   const mapped = mapWordsToSequence(clips, transcripts, {
     tracks: a.tracks ? a.tracks.map(trackIndex) : null,
     prefer_tracks: a.prefer_tracks ? a.prefer_tracks.map(trackIndex) : null,
@@ -28,15 +41,21 @@ export async function sequenceWords(ctx, a) {
     include_disabled_clips: a.include_disabled_clips,
     speaker_map: a.speaker_map
   });
-  return { info, clock, mapped, transcripts };
+  if (heard && heard.missing.length) for (const x of mapped.skipped) { const m = heard.missing.find((f) => x.why === `no transcript for ${mediaKey(f)}`); if (m) x.why = `its file is offline or has no sound: ${m}`; }
+  if (heard) startSentences(mapped.words);
+  const spelled = a.names?.length ? spellNames(mapped.words, a.names) : [];
+  return { info, clock, mapped, transcripts, heard, spelled };
 }
 
 /** Where the spoken words come from and which tracks count. */
 export const speechSource = (z) => ({
   transcripts: z
     .union([z.string(), z.array(z.string()), z.record(z.string(), z.string())])
-    .describe('Word-level transcript JSON (WhisperX, or [{w|word, start, end}]): a folder, a list of files, or { "<media file or name>": "<transcript.json>" }. Matched to clips by media file name (proxy/original names both work).'),
-  tracks: z.array(z.string()).optional().describe('Only these audio tracks, e.g. ["A1"]'),
+    .optional()
+    .describe('Leave out and the bridge listens to the sound in the sequence itself (about 1 minute for 5 minutes of speech; remembered afterwards). Or word-level transcript JSON (WhisperX, or [{w|word, start, end}]): a folder, a list of files or folders, or { "<media file or name>": "<transcript.json>" }. Matched to clips by media file name (proxy/original names both work).'),
+  listen: z.boolean().optional().describe("With transcripts: also listen to clips that have none"),
+  names: z.array(z.string()).optional().describe('How names are spelled, e.g. ["Acme Pay", "Nordlys"]: people, companies, products, from the script or the project\'s notes. What was heard almost right is corrected'),
+  tracks: z.array(z.string()).optional().describe('Only these audio tracks, e.g. ["A1"]. Name the speech tracks when there is music with singing'),
   prefer_tracks: z.array(z.string()).optional().describe('When the same words are on several tracks (lav + camera), keep these first (default: lowest track)'),
   include_muted_tracks: z.boolean().optional(),
   include_disabled_clips: z.boolean().optional(),

@@ -3707,7 +3707,32 @@ quickCloseAll(seq, tr, R);
     // ------------------------------------------------------------------ captions and bleeps
     F.v2_audio_clips = function (a) {
         var seq = getSeq(a.sequence_id);
-        var out = { tracks: [], clips: [] };
+        var out = { tracks: [], clips: [], nests: {} };
+        // sound inside nested sequences: listed once per nest, under its item id, three levels down at most
+        function nest(r, pi, depth) {
+            var id = String(pi.nodeId), all = project().sequences, q = null, i, t, c;
+            r.nest = id;
+            if (out.nests[id] || depth > 3) { return; }
+            for (i = 0; i < all.numSequences && !q; i++) { try { if (String(all[i].projectItem.nodeId) === id) { q = all[i]; } } catch (e) {} }
+            if (!q) { return; }
+            out.nests[id] = { name: q.name, clips: [] };
+            for (t = 0; t < q.audioTracks.numTracks; t++) {
+                var tr = q.audioTracks[t], muted = false;
+                try { muted = !!tr.isMuted(); } catch (e2) {}
+                for (c = 0; c < tr.clips.numItems; c++) {
+                    var k = rec(tr.clips[c], "audio", t, c, true);
+                    k.trackMuted = muted;
+                    out.nests[id].clips.push(k);
+                    inner(k, tr.clips[c], depth + 1);
+                }
+            }
+        }
+        function inner(r, clip, depth) {
+            var pi = null, is = false;
+            if (r.mediaPath) { return; }
+            try { pi = clip.projectItem; is = !!(pi && pi.isSequence()); } catch (e) {}
+            if (is) { nest(r, pi, depth); }
+        }
         for (var t = 0; t < seq.audioTracks.numTracks; t++) {
             var tr = seq.audioTracks[t], muted = false;
             try { muted = !!tr.isMuted(); } catch (e) {}
@@ -3716,6 +3741,7 @@ quickCloseAll(seq, tr, R);
                 var r = rec(tr.clips[c], "audio", t, c, true);
                 r.trackMuted = muted;
                 r.trackName = tr.name;
+                inner(r, tr.clips[c], 1);
                 out.clips.push(r);
             }
         }

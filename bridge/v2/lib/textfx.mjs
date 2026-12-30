@@ -129,14 +129,18 @@ export function aligned(record, how) {
  * record(words, align) gives the bytes of a text layer. intro/outro (ticks): the ends that keep their timing when the
  * editor trims the clip. Returns { buf, id }.
  */
-export function buildFx(tpl, own, { name, frame, ticks, look, draw, intro = 0, outro = 0 }) {
+export function buildFx(tpl, own, { name, frame, ticks, frameTicks, look, draw, intro = 0, outro = 0 }) {
   let made = null;
   const built = buildTextMogrt(tpl, {
     ticks, frame, plan: (s, g) => G.planNewText({ name, frame }, g, { text: name, ...look }, null, `"${name}"`, own),
     finish: (buf) => {
-      const L = G.parseGraphics(buf).sequences.flatMap((q) => q.graphics)[0].layers[0], x = buf.toString("latin1");
+      const L = G.parseGraphics(buf).sequences.flatMap((q) => q.graphics)[0].layers[0];
+      let x = buf.toString("latin1");
       const record = (words, align = 2) => { const { spec } = G.newTextSpec(L.rec, { text: words, ...look }, `"${words}"`); return aligned(Object.keys(spec).length ? X.restyle(L.bytes, spec) : L.bytes, align); };
-      const ids = [...x.matchAll(/ ObjectID="(\d+)"/g)].map((m) => Number(m[1])), base = Number((x.match(/<InPoint>(-?\d+)<\/InPoint>/) || [])[1]);
+      const ids = [...x.matchAll(/ ObjectID="(\d+)"/g)].map((m) => Number(m[1])), from = Number((x.match(/<InPoint>(-?\d+)<\/InPoint>/) || [])[1]);
+      // the template starts on a 23.976 frame; on any other timeline Premiere would move the clip, not its keyframes
+      const base = frameTicks ? Math.ceil(from / frameTicks) * frameTicks : from;
+      if (base !== from) x = x.replace(`<InPoint>${from}</InPoint>`, `<InPoint>${base}</InPoint>`).replace(/<OutPoint>(\d+)<\/OutPoint>/g, (m, o) => (Number(o) > from && Number(o) - from <= ticks + frameTicks ? `<OutPoint>${Number(o) + base - from}</OutPoint>` : m));
       const c = new Chain(Math.max(...ids) + 1, base), { parts, pins } = draw(c, record), chain = c.finish(parts, pins);
       const item = tpl.g.item, i = x.search(new RegExp(`\\n\\t<VideoClipTrackItem ObjectID="${item}"`)), j = x.indexOf("\n\t</VideoClipTrackItem>", i);
       if (i < 0 || j < 0 || !Number.isFinite(base)) throw new Error("The template isn't built as expected.");

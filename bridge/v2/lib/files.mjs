@@ -43,9 +43,9 @@ export function requireTool(name) {
   return p;
 }
 
-export function runTool(cmd, args, { timeoutMs = 10 * 60 * 1000 } = {}) {
+export function runTool(cmd, args, { timeoutMs = 10 * 60 * 1000, env = process.env } = {}) {
   return new Promise((resolve, reject) =>
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { timeout: timeoutMs, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         const tail = String(stderr || err.message).trim().split("\n").slice(-6).join("\n");
         reject(new Error(`${path.basename(cmd)} failed: ${tail}`));

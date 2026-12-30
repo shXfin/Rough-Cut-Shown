@@ -20,7 +20,10 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
   - Six captions, 37 words, from a transcript: about 2 seconds
   - Retype a word and the rest of its line moves along; trim the clip and the fade-out follows
   - Your own look can be saved under a name. If nobody said which kind, Claude asks once
-- Take Finder has a **Text** tab (v23): pick a style from moving previews, type, press Add at playhead. No Claude needed
+  - Say "caption this" and it's done: no transcript needed, it listens to the sequence itself, also inside nested clips. On two real films: 115 captions on 4 minutes in about a minute, 254 on 10 minutes in under two (a little longer the first time, to listen), typically 13 to 50 ms from the films' own word timings
+  - Give it the names from the script and it spells them right, even when it heard them almost right
+  - It looks at every shot and puts the words on the free side: off faces, off text that's already there. In a bright room the words turn near-black, so they can always be read. Tested on real films, wide and vertical, 23.976 and 59.94, and in quiet mode
+- Take Finder has a **Text** tab (v24): pick a style from moving previews, type, press Add at playhead. No Claude needed
 - Hands-on cutting: 11 tools for what Claude had to leave to the editor or script by hand. All checked before anything changes, tested live in Premiere and in quiet mode
   - `premiere_trim`: ripple, roll, slip, slide and single edges, with J and L cuts. It knows how much of the file is left
   - `premiere_split`, `premiere_remove_clips`, `premiere_nest`, `premiere_link`, `premiere_tracks` (mute, lock, rename)
@@ -35,6 +38,10 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Voice clean-up and other effects on a whole track: about a third less time
 
 ### Fixed
+- Captions from transcripts lost words where a second voice came in or two cuts overlapped by a few frames, and found nothing inside nested sequences, Premiere's own "(Enhanced)" voice clips included
+- The fade-out of soft words ended up to half a frame late on timelines that aren't 23.976
+- Transcripts can be a list of folders, not only of files
+- A script run from the command line in quiet mode stopped with "deps.request is not a function"
 - A transition that had to be put back after an edit could be lost when it landed one frame off. It tries again, and keeps it if that frame can't be helped
 - Changing a graphic's words with `premiere_edit_graphics` lost its protected intro and outro (Premiere's own setting that keeps a fade at the clip's end when it's trimmed). They stay now
 - `premiere_set_speed` gave the wrong speed on a clip from late in its file (150% came out at 112.6%): Premiere caps it without a word. It lands on the asked speed now, with the same source playing

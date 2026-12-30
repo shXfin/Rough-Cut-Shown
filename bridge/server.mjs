@@ -37212,6 +37212,7 @@ async function cli(argv2) {
     return;
   }
   if (cmd === "eval") {
+    buildServer();
     const host = hostArg(rest[0]);
     let script = rest.slice(1).join(" ");
     if (rest[1] === "--file") script = await fsp.readFile(expandHome(rest[2]), "utf8");
