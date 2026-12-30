@@ -93,25 +93,37 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 #add:disabled{opacity:.6}
 #tstat{margin-top:8px;color:var(--ink2);white-space:pre-wrap;user-select:text}
 #tstat.bad{color:#f0c4be}
+#mname.on::before{content:"\2605 ";color:#f5c542}
+#copy{display:none;margin:10px 12px 2px;padding:8px 10px;border-radius:7px;background:#4a2a26;color:#f7d9d4;line-height:1.4}
+body.text #copy{margin-top:8px}
+#copy button{margin-top:6px;color:#fff;border-color:#a8675e}
+#did{display:none;margin-top:6px;color:var(--ink2);line-height:1.4}
+#did.bad{color:#f0c4be}
+#did button{margin-top:5px}
+.it .use{flex:none;margin-left:8px;height:24px;padding:0 10px;border-radius:5px;background:var(--blue);color:#fff;border:0;font:inherit;font-size:12px;cursor:pointer}
+.it .use:disabled{opacity:.5}
 </style>
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v25</span></h1>
+  <h1>Take Finder<span class="v">v26</span></h1>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
-  <div class="src"><span class="k">Your cut</span><b id="cname" class="dim">the sequence you have open</b></div>
+  <div class="src"><span class="k">You're in</span><b id="cname" class="dim">the sequence you have open</b></div>
+  <div class="src"><span class="k">Main cut</span><b id="mname" class="dim">not picked yet</b><button id="mset" class="mini">This one</button><button id="mopen" class="mini">Open</button></div>
   <div class="row">
     <button id="find" class="main">Show all takes</button>
     <button id="back">Back to my cut</button>
     <button id="follow">Follow</button>
   </div>
   <div id="status"></div>
+  <div id="did"></div>
   </div>
 </header>
 <div id="warn"></div>
+<div id="copy"></div>
 <div id="scroll">
   <div id="here"><div id="hint">Open your cut (any sequence: a new one or a snapshot works too), park the playhead on a clip and press Show all takes.</div></div>
   <div id="list"></div>
@@ -130,7 +142,7 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
   </div>
 </div>
 <script>
-// Take Finder v25. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v26. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -142,6 +154,7 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 const CEP = window.__adobe_cep__;
 const $ = id => document.getElementById(id);
 const ev = src => new Promise(r => { if (!CEP) { r("__nocep"); return; } CEP.evalScript(src, r); setTimeout(() => r("__timeout"), 8000); });
+let main = null, open = {}, busy = false;   // the main cut the editor picked in this project, the sequence in front, a swap running
 let projKey = "", seqs = [], parent = "", back = null, following = localStorage.getItem("tf.follow") !== "0", lastSig = "";
 let IDX = null, IDXfor = "", IDXat = 0, cur = null, lastFull = 0, shownSig = "";
 function status(m){ $("status").textContent = m; clearTimeout(status.t); status.t = setTimeout(() => $("status").textContent = "", 6000); }
@@ -209,6 +222,7 @@ function tf_match(pid){
   return tf_json({at:best.at, dist:best.dist, name:best.name, child:best.child, t:t, line:key, label:here?here[0]:null, takes:takes, cid:C.sequenceID, cname:C.name});
 }
 function tf_go(id, sec){ var s=tf_seq(id); if(!s) return "no seq"; app.project.openSequence(id); var tk=Math.round(sec*254016000000); s.setPlayerPosition(String(tk)); return "ok"; }
+function tf_open(id){ return app.project.openSequence(id)?"ok":"no"; }
 function tf_list(){ var p=app.project, o=[]; for(var i=0;i<p.sequences.numSequences;i++) o.push({id:p.sequences[i].sequenceID, name:p.sequences[i].name});
   var a=p.activeSequence; return tf_json({proj:p.path, seqs:o, active:a?a.sequenceID:"", activeName:a?a.name:""}); }
 function tf_pos(){ var a=app.project.activeSequence; return a? tf_json({id:a.sequenceID, name:a.name, t:a.getPlayerPosition().seconds, w:Number(a.frameSizeHorizontal), h:Number(a.frameSizeVertical)}) : "{}"; }
@@ -235,7 +249,54 @@ async function jsx(call){ if (!libLoaded) { await ev(JSX_LIB); libLoaded = true;
 
 const seqName = id => { const q = seqs.find(x => x.id === id); return q ? q.name : ""; };
 function saveChoice(){ try { localStorage.setItem("tf19:" + projKey, JSON.stringify({p: parent, pn: seqName(parent)})); } catch (e) {} }
+// ---------- the main cut: picked once by the editor, shared with Claude (the bridge reads the same file) ----------
+const MAINS = () => bridgeDir() + "/main-sequences.json";
+const isCopy = n => / - before .*\d\d:\d\d:\d\d$/.test(n || "");   // the bridge's safety copies; a renamed one is the editor's own
+function readMains(){ try { return JSON.parse(need("fs").readFileSync(MAINS(), "utf8")) || {}; } catch (e) { return {}; } }
+function setMain(q){
+  const fs = need("fs"), all = readMains(); all[projKey] = {id: q.id, name: q.name};
+  if (!fs.existsSync(bridgeDir())) fs.mkdirSync(bridgeDir());
+  fs.writeFileSync(MAINS() + ".new", JSON.stringify(all, null, 1)); fs.renameSync(MAINS() + ".new", MAINS()); showMain();
+}
+function showMain(){
+  try { main = readMains()[projKey] || null; } catch (e) { main = null; }
+  const there = main && seqs.find(s => s.id === main.id), copy = isCopy(open.name), can = open.id && open.id !== parent && !copy && !(there && open.id === main.id);
+  $("mname").textContent = there ? there.name : "not picked yet"; $("mname").className = there ? "on" : "dim";
+  $("mset").style.display = can ? "" : "none"; $("mset").textContent = there ? "Change to this one" : "Use this one";
+  $("mopen").style.display = there && open.id !== main.id ? "" : "none";
+  const box = $("copy"), from = copy && seqs.find(s => s.name === open.name.slice(0, open.name.lastIndexOf(" - before "))), go = there || from;
+  box.style.display = copy ? "block" : "none";
+  if (copy) { box.innerHTML = "You're in a safety copy, not your real cut." + (go ? `<br><button class="mini">Open ${esc(go.name)}</button>` : ""); const b = box.querySelector("button"); if (b) b.onclick = () => openSeq(go.id); }
+}
+async function openSeq(id){ await jsx(`tf_open(${JSON.stringify(id)})`); await loadSeqs(); }
+$("mset").onclick = async () => { await loadSeqs(); if (open.id && open.id !== parent && !isCopy(open.name)) { setMain(open); status(open.name + " is your main cut now. Claude knows it too."); } };
+$("mopen").onclick = () => { if (main) openSeq(main.id); };
+// ---------- Use this take ----------
+function did(m, bad, button, fn){ const d = $("did"); d.style.display = m ? "block" : "none"; d.className = bad ? "bad" : ""; d.textContent = m || ""; if (button) { const b = document.createElement("button"); b.className = "mini"; b.textContent = button; b.onclick = fn; d.appendChild(document.createElement("br")); d.appendChild(b); } }
+async function useTake(takeAt){
+  if (busy) return; busy = true; document.querySelectorAll(".use").forEach(b => b.disabled = true);
+  try {
+    const pos = JSON.parse(await jsx("tf_pos()") || "{}"), inScrub = pos.id === parent, to = inScrub ? back : pos;
+    if (!to || !to.id) throw new Error("Open your cut and park on the clip first, then pick a take.");
+    if (isCopy(to.name)) throw new Error("That's a safety copy, not your real cut. Open your cut first.");
+    did("Swapping... (a few seconds when the take is in another file)");
+    const r = JSON.parse(await runBridge("premiere_use_take", {project: projKey, sequence_id: to.id, scrub_sequence_id: parent, at: to.t, take_at: takeAt + 0.05}));
+    if (inScrub) await jsx(`tf_go(${JSON.stringify(to.id)},${to.t})`);
+    const nice = x => String(x).replace(/_/g, " "), more = r.more_pieces_of_the_old_take || 0;
+    did(`Now ${nice(r.now)}.` + (r.notes || []).map(n => " " + n[0].toUpperCase() + n.slice(1) + ".").join(""), false, more ? `Swap the other ${more === 1 ? "piece" : more + " pieces"} of this line too` : "", () => restOfLine(takeAt, r, to));
+    cur = null; lastFull = 0; shownSig = ""; lastSig = "";
+  } catch (e) { did(e.message, true); }
+  busy = false; document.querySelectorAll(".use").forEach(b => b.disabled = false);
+}
+async function restOfLine(takeAt, r, to){   // the pieces touching the swapped one: one step before it, one after, whichever still shows the old take
+  const c = r.clips[0]; let went = 0;
+  for (const t of [c.start_s - 0.05, c.end_s + 0.05]) { try { await useTakeQuiet(takeAt, to, t); went++; } catch (e) {} }
+  did(went ? "The whole line is swapped now." : "Couldn't swap the other pieces. Park on them and press Use.", !went);
+}
+async function useTakeQuiet(takeAt, to, t){ did("Swapping..."); await runBridge("premiere_use_take", {project: projKey, sequence_id: to.id, scrub_sequence_id: parent, at: t, take_at: takeAt + 0.05, whole_line: true}); lastSig = ""; shownSig = ""; lastFull = 0; cur = null; }
+$("find").addEventListener("click", () => did(""));
 function showNames(activeId, activeName){
+  open = {id: activeId, name: activeName}; showMain();
   const pn = $("pname"), cn = $("cname");
   pn.textContent = parent ? seqName(parent) : "no full scrub found: press Change"; pn.className = parent ? "" : "dim";
   const mine = activeId && activeId !== parent;
@@ -268,7 +329,8 @@ function drawResult(r){
   const near = r.dist > 0.05 ? ` (nearest, ${r.dist.toFixed(1)} s off)` : "";
   const sub = r.inScrub ? `You're in the full scrub at ${fmt(r.at)}.` : `In ${seqName(parent).replace(/</g, "&lt;")} at ${fmt(r.at)}${near}. Your clip: ${String(r.child).replace(/</g, "&lt;")}`;
   $("here").innerHTML = `<div class="t">${r.label ? r.label.replace(/_/g, "  ") : r.name}</div><div class="s">${sub}</div>`;
-  $("list").innerHTML = (r.takes || []).map(x => `<div class="it ${r.label === x[0] ? "cur" : ""}" data-at="${x[1]}"><b>${x[0].replace(/_/g, "  ")}</b><span>${fmt(x[1])}</span></div>`).join("");
+  $("list").innerHTML = (r.takes || []).map(x => `<div class="it ${r.label === x[0] ? "cur" : ""}" data-at="${x[1]}"><b>${x[0].replace(/_/g, "  ")}</b><span>${fmt(x[1])}</span>${r.label === x[0] && !r.inScrub ? "" : `<button class="use" title="Put this take in your cut, same place and length">Use</button>`}</div>`).join("");
+  document.querySelectorAll("#list .use").forEach(el => el.onclick = e => { e.stopPropagation(); const at = +el.parentNode.dataset.at; useTake(at); });
   document.querySelectorAll("#list .it").forEach(el => el.onclick = () => goParent(+el.dataset.at));
   const c = document.querySelector("#list .it.cur"); if (c) c.scrollIntoView({block: "nearest"});
 }
@@ -320,16 +382,17 @@ async function follow(pos){
   if (!parent) return;
   if (!IDX || IDXfor !== parent || Date.now() - IDXat > 120000) await loadIndex();   // the scrub rarely changes: re-read every 2 min at most
   if (pos.id === parent) {   // in the scrub itself: the take under its playhead
-    showNames(pos.id, pos.name); cur = null;
+    if (open.id !== pos.id) showNames(pos.id, pos.name); cur = null;
     const r = takesAt(pos.t); drawFollow(r.label ? Object.assign(r, {at: pos.t, dist: 0, inScrub: true, child: ""}) : {err: "You're in the full scrub, between takes."}); return;
   }
   let under; const now = Date.now();
   if (cur && cur.id === pos.id && pos.t >= cur.a - 0.001 && pos.t < cur.b && now - lastFull < 3000) {
+    back = {id: pos.id, name: pos.name, t: pos.t};
     under = cur.under.map(u => [u[0], u[6] + (pos.t - u[4]) * u[7], u[2], u[3], u[4], u[5], u[6], u[7]]);   // still on the same clips: no need to ask Premiere
   } else {
     let h = {}; try { h = JSON.parse(await jsx("tf_here()") || "{}"); } catch (e) {}
     if (!h.id) return;
-    lastFull = now; under = h.under || []; showNames(h.id, h.name);
+    lastFull = now; under = h.under || []; if (open.id !== h.id || open.name !== h.name) showNames(h.id, h.name); back = {id: h.id, name: h.name, t: h.t};   // where a take picked in the scrub goes
     cur = under.length ? {id: h.id, a: Math.max(...under.map(u => u[4])), b: Math.min(...under.map(u => u[5])), under} : null;
   }
   if (!under.length) { drawFollow({err: "No clip under the playhead."}); return; }
@@ -416,11 +479,11 @@ document.querySelectorAll(".ink").forEach(el => el.onclick = () => { ink = el.da
 window.addEventListener("resize", () => { if (document.body.classList.contains("text")) drawFrame(false); });
 window.addEventListener("focus", () => { if (document.body.classList.contains("text")) fitFrame(); });
 function tstat(m, bad){ $("tstat").textContent = m; $("tstat").className = bad ? "bad" : ""; }
-function runBridge(args){ return new Promise((ok, no) => {
+function runBridge(tool, args){ return new Promise((ok, no) => {
   const fs = need("fs"), dir = bridgeDir(), exe = dir + "/bin/adobe-bridge";
   if (!fs.existsSync(exe)) { no(new Error("The Premiere bridge isn't installed on this Mac.")); return; }
-  const f = need("os").tmpdir() + "/takefinder-text-" + Date.now() + ".json"; fs.writeFileSync(f, JSON.stringify(args));
-  need("child_process").execFile(exe, ["call", "premiere_animated_text", "--file", f], {timeout: 90000, maxBuffer: 4e6}, (e, out, err) => {
+  const f = need("os").tmpdir() + "/takefinder-" + Date.now() + ".json"; fs.writeFileSync(f, JSON.stringify(args));
+  need("child_process").execFile(exe, ["call", tool, "--file", f], {timeout: 90000, maxBuffer: 4e6}, (e, out, err) => {
     try { fs.unlinkSync(f); } catch (x) {}
     if (e) no(new Error(e.killed ? "Premiere took too long to answer. Is a window or a dialog open?" : String(out || err || e.message).replace(/^Error:\s*/, "").trim().slice(0, 400))); else ok(out);
   }); }); }
@@ -433,7 +496,7 @@ $("add").onclick = async () => {
     const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first.");
     // always a fixed spot, never "auto": that one takes a picture of the frame first, which is for Claude, not for a button
     const w = where(), t = {text: words, start: pos.t, duration: secs, ...(Array.isArray(w) ? {place: "center", position: [Math.round(w[0] * pos.w), Math.round(w[1] * pos.h)]} : {place: w})};
-    const r = JSON.parse(await runBridge({sequence_id: pos.id, style, ...(nowStyle().fill && !store("ink") ? {} : {fill: ink}), texts: [t]}));
+    const r = JSON.parse(await runBridge("premiere_animated_text", {sequence_id: pos.id, style, ...(nowStyle().fill && !store("ink") ? {} : {fill: ink}), texts: [t]}));
     tstat("Added on " + r.on_track + ". Double-click it in the Program monitor to change the words." + (r.font_warning ? "\n" + r.font_warning : ""));
   } catch (e) { tstat(e.message, true); }
   $("add").disabled = false;

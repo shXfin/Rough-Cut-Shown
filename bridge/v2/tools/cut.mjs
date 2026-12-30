@@ -178,6 +178,35 @@ export function register(def, { z, S }) {
   );
 
   def(
+    "premiere_use_take",
+    "Swap the take a cut shows for another take of the full scrub: same place, same length, picture and sound. A take from the same file is slipped, so effects, framing and the mic stay as they were; from another file the clip is replaced and gets the old one's effects. The start is placed by how far into the take it was: watch the first and last word after.",
+    {
+      ...S.Common, at: S.Time.describe("A time inside the clip in the cut"), scrub_sequence_id: z.string().describe("The full scrub, with the take labels"),
+      take: z.string().optional().describe('The new take by its label, e.g. "L13_take2"'), take_at: z.number().optional().describe("Instead of take: any second inside it in the scrub"),
+      whole_line: z.boolean().optional().describe("Also the pieces next to it that come from the same old take (default: only the clip at that time)"), ...S.Safety
+    },
+    async (a) => {
+      const { info, clock } = await seqClock(a.sequence_id), scrub = await P.call("v2_take_labels", { sequence_id: a.scrub_sequence_id });
+      let at = a.take_at !== undefined ? Math.round(a.take_at * TPS) : null;
+      if (at === null) {
+        if (!a.take) throw new Error("Say which take: take (its label) or take_at (a second in the scrub).");
+        const key = (s) => s.toLowerCase(), hit = scrub.labels.filter((l) => key(l.name) === key(a.take)), near = hit.length ? hit : scrub.labels.filter((l) => key(l.name).startsWith(key(a.take) + "_"));
+        if (near.length !== 1) throw new Error(near.length ? `"${a.take}" fits ${near.length} labels: ${near.slice(0, 6).map((l) => l.name).join(", ")}. Use the full label.` : `No take is labelled "${a.take}" in "${scrub.name}".`);
+        at = near[0].start;
+      }
+      const expect = await expectFor(info, clock, a.expect_layout, null);
+      return withActivity(`other take in "${info.name}"`, async () => {
+        const r = await P.call("v2_use_take", { sequence_id: info.id, scrub_id: scrub.id, at: clock.parse(a.at, "at"), take_at: at, whole_line: a.whole_line, expect, snapshot: a.snapshot }, { timeoutMs: 120000, label: "other take" });
+        const longer = secs(r.tail_now - r.tail_was), notes = [...r.notes];
+        // how much of each take comes after the clip's end: a longer tail than before means words may be missing
+        if (r.tail_now > r.tail_was + TPS * 0.25) notes.unshift(`this take is slower: about ${longer.toFixed(1)} s of it comes after the cut, so check the last word`);
+        else if (r.tail_now < -TPS * 0.1 && r.tail_now < r.tail_was) notes.unshift(`this take is ${secs(-r.tail_now).toFixed(1)} s too short for the spot, so check the end`);
+        return done(r, { now: r.to, was: r.from, clips: r.clips.map((c) => clipOut(clock, c)), effects: r.replaced ? "copied from the old clip" : "untouched (same file, slipped)", ...(r.more ? { more_pieces_of_the_old_take: r.more } : {}), ...(notes.length ? { notes } : {}) });
+      });
+    }
+  );
+
+  def(
     "premiere_link",
     "Link clips (a picture and its sound) so they move together, or unlink them so one can be trimmed alone.",
     { ...S.Common, clips: z.array(S.ClipRef).min(1), link: z.boolean() },

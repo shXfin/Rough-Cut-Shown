@@ -196,6 +196,9 @@ With two projects open (example path):
 { "label": "tighten act 2", "project": "/Volumes/Work/Example/Example.prproj" }
 ```
 
+#### Safety copies tidy themselves up
+Before a bigger edit the bridge saves a copy of the sequence in **Claude snapshots**. Of each sequence the newest five stay, and the first one of the day. Older ones go by themselves, but only when the bridge made the copy after this was added, it still has the name the bridge gave it, and nobody had it open or changed it. **Rename a copy to keep it for good.** The editor's own sequences are never touched.
+
 #### premiere_clean_snapshots
 Lists the copies in **Claude snapshots**, per sequence. Dozens of them make a project big and slow to open. Without `remove` it changes nothing.
 ```json
@@ -326,6 +329,8 @@ The trim tools, the razor and the rest of what an editor does by hand. Limits ar
 | `premiere_freeze` | Freeze frame: from a time to the clip's end, or held for a length with everything after moving later |
 | `premiere_speed_ramp` | Speeds at points inside a clip, smooth between them; the clip keeps its place and length |
 | `premiere_switch_camera` | Shows a clip from another camera at the same moment, from a sequence with the cameras lined up |
+| `premiere_use_take` | Swaps the take a cut shows for another one of the full scrub: same place and length, picture and sound (Take Finder's **Use** button) |
+| `premiere_main_sequence` | Which sequence is the editor's main cut in a project. Only the editor picks it, here or in Take Finder |
 | `premiere_link` | Links or unlinks picture and sound |
 | `premiere_tracks` | Mutes, locks, renames |
 | `premiere_remove_effects` | Takes effects off picture or sound clips |

@@ -88,7 +88,9 @@ Shared editor feedback (`tools/editor_memory.py`) is kept per Mac, outside the r
 
 Works on any project and any sequence, with nothing to set up or rebuild per project.
 - **Takes from:** the full scrub, every take of every line, with line/take labels on a top track (text graphics named like `L13_take2_AB_1of3`, or PNG stills with the same names). Found by itself (the sequence with the most labels); **Change** picks another, remembered per project.
-- **Your cut:** whatever sequence you have open: a Best 3 scrub, the rough cut, a new sequence or a snapshot.
+- **You're in:** whatever sequence you have open: a Best 3 scrub, the rough cut, a new sequence.
+- **Main cut:** open your real cut and press **Use this one**, once per project. It gets a star, **Open** brings you back to it from anywhere, and Claude knows it too. In one of the bridge's safety copies the panel says so in red, with a button to your real cut.
+- **Use** (next to each take): puts that take in your cut, picture and sound, same place and same length. A take from the same file keeps your effects, framing and mic exactly, in about a second. From another file the clip is replaced and gets the old one's effects, in a few seconds. It says when a take is longer or shorter than the spot, and offers the other pieces when the line is cut up. Pick the old take again to go back.
 - **Show all takes:** select a clip in your cut (or park the playhead on it). The panel matches it to the full scrub by media file and source time, so trims, slips and moves don't break it. It jumps the scrub to that exact spot and lists every take of that line; click one to jump to it. **Back to my cut** returns to where you were.
 - **Follow** (on by default): keeps up in real time as you play, scrub or switch sequences, and scrolls the list to the take playing. It stays light: the scrub is read once, and while you play the panel only asks Premiere where the playhead is (the clips under it are read again when the playhead reaches another clip).
 

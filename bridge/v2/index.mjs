@@ -7,6 +7,7 @@ import { schemas } from "./lib/common.mjs";
 import { findTool, BRIDGE_HOME } from "./lib/files.mjs";
 import { waitForJobs as wait, idle } from "./lib/jobs.mjs";
 import { updateCheck, newerOnGitHub } from "./lib/update.mjs";
+import { mainOf } from "./lib/mains.mjs";
 import * as timeline from "./tools/timeline.mjs";
 import * as render from "./tools/render.mjs";
 import * as jobs from "./tools/jobs.mjs";
@@ -89,6 +90,8 @@ export async function statusInfo() {
       const v = await P.call("v2_info", {}, { timeoutMs: 8000 });
       info.proxiesOn = v.proxiesEnabled;
       info.openProjects = v.openProjects;
+      const mains = (Array.isArray(v.openProjects) ? v.openProjects : []).map((p) => { const file = p && (p.path || p), m = typeof file === "string" ? mainOf(file) : null; return m ? { project: file, ...m } : null; }).filter(Boolean);
+      if (mains.length) info.mainCut = mains;   // picked by the editor in Take Finder or through premiere_main_sequence
     } catch (e) {
       info.premiere = e.message;
     }

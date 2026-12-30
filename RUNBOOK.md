@@ -363,7 +363,7 @@ into `work/listen.json`. Without Codex this step is skipped and nothing else cha
 
 ## 11. The editor's pass
 
-- The editor finds other takes with the Take Finder and drags the one they want into the cut. It looks up whatever
+- The editor finds other takes with the Take Finder and presses **Use** on the one they want (or drags it in). It looks up whatever
   sequence is open (new sequences and snapshots included) and finds the full scrub by its take labels, so nothing is
   set up or rebuilt per project. A rebuild (`rebuild_rc.sh`) is Claude's job: before any rebuild, run
   `hand_edits.py` and tell the editor what carries over (swaps, trims, deleted lines) and what doesn't (extra clips,

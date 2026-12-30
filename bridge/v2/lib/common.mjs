@@ -124,6 +124,7 @@ export async function expectFor(seqInfo, clock, token, needs) {
 }
 
 export function snapshotNote(r) {
+  if (r && r.in_a_copy) return r.in_a_copy;
   if (!r || !r.snapshot) return null;
   return `A copy from before the edit is in the "Claude snapshots" bin: "${r.snapshot.name}".` + (r.snapshot.labelWarning ? ` ${r.snapshot.labelWarning}` : "");
 }

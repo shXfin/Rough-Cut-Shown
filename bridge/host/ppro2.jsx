@@ -929,10 +929,10 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
             holes.push({ from: R[k].end, delta: R[k].start - R[k].end });
             // a track with nothing after this range has nothing to close here, but may for an earlier one
             for (i = 0; i < tracks.length; i++) {
-                var ok = false, j;
-                for (j = 0; j < Q.tracks.length; j++) { if (Q.tracks[j].kind === tracks[i].kind && Q.tracks[j].index === tracks[i].index) { ok = true; } }
-                if (!ok && !tracks[i].locked && clipFrom(tracks[i].track.clips, R[k].end) >= tracks[i].track.clips.numItems && !coversAny(tracks[i].track.clips, R[k].start, R[k].end)) { ok = true; }
-                if (ok) { keep.push(label(tracks[i].kind, tracks[i].index)); }
+                var fits = false, j;
+                for (j = 0; j < Q.tracks.length; j++) { if (Q.tracks[j].kind === tracks[i].kind && Q.tracks[j].index === tracks[i].index) { fits = true; } }
+                if (!fits && !tracks[i].locked && clipFrom(tracks[i].track.clips, R[k].end) >= tracks[i].track.clips.numItems && !coversAny(tracks[i].track.clips, R[k].start, R[k].end)) { fits = true; }
+                if (fits) { keep.push(label(tracks[i].kind, tracks[i].index)); }
             }
             if (use === null) { use = keep; } else { var both = []; for (i = 0; i < use.length; i++) { if (inList(keep, use[i])) { both.push(use[i]); } } use = both; }
         }
@@ -1055,7 +1055,84 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
     function snapshot(seq, what) {
         var c = cloneSeq(seq, seq.name + " - before " + what + " " + hhmmss(), BIN_SNAP);
         did("saved a copy of the sequence: \"" + c.seq.name + "\"");
+        try { c.seq.close(); } catch (e) {}   // Premiere opens a copy in a tab of its own, and an editor once worked in one by mistake
+        noteCopy(c.seq, seq);
         return copyInfo(c);
+    }
+
+    // ---- old copies tidy themselves up
+    // Of each sequence the newest KEEP copies stay, and the first one of today. A copy goes only when the bridge made it
+    // itself (it's in the list below), it still has the name the bridge gave it, it isn't in front, and nothing in it
+    // changed since: same clips, same playhead. So a copy somebody opened and worked in, or renamed,
+    // stays for good, and so does every copy from before this list existed.
+    var KEEP = 5;
+    function copyList(add, all) {   // reads it; add: one more; all: write this list instead
+        if (V.copies === undefined) { V.copies = []; }
+        var f = null, i;
+        try {
+            if (typeof File !== "undefined") {
+                f = new File(Folder("~").fsName + "/.claude-adobe-bridge/safety-copies.tsv"); f.encoding = "UTF-8"; f.lineFeed = "Unix";
+                V.copies = [];
+                if (f.exists && f.open("r")) {
+                    var lines = f.read().split("\n"); f.close();
+                    for (i = 0; i < lines.length; i++) { var p = lines[i].split("\t"); if (p.length === 5) { V.copies.push({ id: p[0], of: p[1], at: Number(p[2]), print: p[3], name: p[4] }); } }
+                }
+            }
+        } catch (e) { return []; }
+        if (add || all) {
+            if (all) { V.copies = all; } else { V.copies.push(add); }
+            var from = V.copies.length > 1200 ? V.copies.length - 1000 : 0, out = [];
+            V.copies = V.copies.slice(from);
+            try {
+                if (f) {
+                    for (i = 0; i < V.copies.length; i++) { var c = V.copies[i]; out.push([c.id, c.of, c.at, c.print, c.name].join("\t")); }
+                    if (f.open("w")) { f.write(out.join("\n") + "\n"); f.close(); }
+                }
+            } catch (e2) {}
+        }
+        return V.copies;
+    }
+    // What work in a sequence changes, read in a blink: the playhead, In and Out, its length, and per track how many clips
+    // there are and where the first, middle and last one sit.
+    function fingerprint(seq) {
+        var t = [tk(seq.end)], ts = allTracks(seq), i, k;
+        try { t.push(tk(seq.getPlayerPosition()), tk(seq.getInPointAsTime()), tk(seq.getOutPointAsTime())); } catch (e) {}
+        for (i = 0; i < ts.length; i++) {
+            var cl = ts[i].track.clips, n = cl.numItems, at = n ? [0, n >> 1, n - 1] : [];
+            t.push(ts[i].label + n);
+            for (k = 0; k < at.length; k++) { if (!k || at[k] !== at[k - 1]) { t.push(tk(cl[at[k]].start), tk(cl[at[k]].end)); } }
+        }
+        return t.join(",");
+    }
+    // A copy somebody has in front is one they may be working in: it stays from now on, whatever its fingerprint.
+    function noteFront() {
+        try {
+            var s = project().activeSequence, l, i, id;
+            if (!s || String(s.name).indexOf(" - before ") < 1) { return; }
+            id = String(s.sequenceID); l = copyList();
+            for (i = 0; i < l.length; i++) { if (l[i].id === id && l[i].print !== "opened") { l[i].print = "opened"; copyList(null, l); return; } }
+        } catch (e) {}
+    }
+    function noteCopy(copy, seq) {
+        try { copyList({ id: String(copy.sequenceID), of: String(seq.sequenceID), at: new Date().getTime(), print: fingerprint(copy), name: String(copy.name).replace(/[\t\n\r]/g, " ") }); } catch (e) {}
+    }
+    function tidyCopies(seq) {
+        try {
+            var made = copyList(), have = {}, list = snapshots(), mine = [], active = project().activeSequence ? String(project().activeSequence.sequenceID) : "", day = new Date().toDateString(), first = null, gone = 0, i;
+            for (i = 0; i < list.length; i++) { have[list[i].id] = list[i].name; }
+            for (i = 0; i < made.length; i++) { if (made[i].of === String(seq.sequenceID) && has(have, made[i].id)) { mine.unshift(made[i]); } }   // the list is in the order they were made: newest first here
+            for (i = 0; i < mine.length; i++) { if (new Date(mine[i].at).toDateString() === day) { first = mine[i].id; } }
+            for (i = mine.length - 1; i >= KEEP && gone < 3; i--) {   // the oldest first, a few at a time
+                var m = mine[i], q = null;
+                if (m.id === first || m.id === active || have[m.id] !== m.name) { continue; }
+                q = seqById(m.id);
+                if (!q || fingerprint(q) !== m.print) { continue; }
+                project().deleteSequence(q);
+                if (!seqById(m.id)) { gone++; }
+            }
+            if (gone) { did("removed " + gone + " old safety " + (gone === 1 ? "copy" : "copies") + " (the newest " + KEEP + " stay)"); }
+            return gone;
+        } catch (e) { return 0; }   // tidying never gets in the way of an edit
     }
 
     // Everything an edit could have changed on the timeline, as text: every clip's place, source range, speed and
@@ -1120,7 +1197,8 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         V.tlog = newTLog();
         try {
             var r = guarded(a, fn);
-            if (snap) { r.snapshot = snap; }
+            if (snap) { r.snapshot = snap; tidyCopies(seq); }
+            if (isCopy(seq)) { r.in_a_copy = "'" + seq.name + "' is one of the bridge's safety copies, not the working sequence. Check with the editor that this is where the change should go."; }
             var L = V.tlog;
             if (L.moved || L.removed.length || L.readded.length || L.failed.length) { r.transitions = L; }
             return r;
@@ -1168,11 +1246,12 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         return info;
     };
 
-    F.v2_seq_info = function (a) { return seqInfo(getSeq(a.sequence_id)); };
+    F.v2_seq_info = function (a) { noteFront(); return seqInfo(getSeq(a.sequence_id)); };
 
     F.v2_timeline = function (a) {
         var seq = getSeq(a.sequence_id);
         var info = seqInfo(seq);
+        info.project = project().path; info.copy = isCopy(seq);
         var start = has(a, "start") ? a.start : null, end = has(a, "end") ? a.end : null;
         var ts = allTracks(seq);
         info.tracks = [];
@@ -1368,7 +1447,9 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
     // ------------------------------------------------------------------ snapshots
     F.v2_snapshot = function (a) {
         var seq = getSeq(a.sequence_id);
-        return snapshot(seq, a.label || "Claude edit");
+        var made = snapshot(seq, a.label || "Claude edit");
+        tidyCopies(seq);
+        return made;
     };
 
     // The bridge's own copies in its "Claude snapshots" bin (nothing else counts, whatever its name), oldest first.
@@ -1384,6 +1465,12 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
         }
         out.sort(function (x, y) { return x.order - y.order; });
         return out;
+    }
+    function isCopy(seq) {
+        if (seq.name.indexOf(" - before ") < 1) { return false; }
+        var l = snapshots(), i;
+        for (i = 0; i < l.length; i++) { if (l[i].id === String(seq.sequenceID)) { return true; } }
+        return false;
     }
     F.v2_snapshots = function () {
         var active = project().activeSequence;
@@ -2548,6 +2635,183 @@ quickCloseAll(seq, tr, R);
         return { clips: out };
     };
 
+    // ------------------------------------------------------------------ use another take
+    var TAKE_PIC = /\.(png|jpg|jpeg|psd|tif|tiff)$/i;
+    function takeLabels(scrub) {   // the label clips of a full scrub, in time order (the same rule as Take Finder)
+        var out = [], i, k;
+        for (i = 0; i < scrub.videoTracks.numTracks; i++) {
+            var cl = scrub.videoTracks[i].clips;
+            for (k = 0; k < cl.numItems; k++) {
+                if (isTakeLabel(cl[k])) { out.push({ name: String(cl[k].name).replace(TAKE_PIC, ""), start: tk(cl[k].start), end: tk(cl[k].end) }); }
+            }
+        }
+        out.sort(function (x, y) { return x.start - y.start; });
+        return out;
+    }
+    function isTakeLabel(c) {
+        var it = null, n = String(c.name);
+        if (TAKE_PIC.test(n)) { return true; }
+        try { it = c.projectItem; } catch (e) {}
+        return !it && /_(take[0-9]+|FOVOICE)(_|$)/.test(n);
+    }
+    function baseKey(p) { return lower(String(p).replace(/^.*[\/\\]/, "").replace(/\.[^.]*$/, "")); }
+    F.v2_take_labels = function (a) {
+        var s = getSeq(a.sequence_id), l = takeLabels(s);
+        if (!l.length) { fail("'" + s.name + "' has no take labels (L13_take2 ...). Is it the full scrub?"); }
+        return { id: String(s.sequenceID), name: s.name, labels: l };
+    };
+    // Swap the take a clip shows for another take of the scrub, at the same place and length. Picture and sound that come
+    // from the same file as the new take are slipped, so effects, framing, keyframes and the mic stay exactly as they
+    // were; from another file, the clip is replaced and gets the old one's effects.
+    F.v2_use_take = function (a) {
+        var seq = getSeq(a.sequence_id), scrub = getSeq(a.scrub_id), ft = frameTicks(seq), at = a.at, labels = [], pool = [], notes = [], i, k, ts, cl;
+        function stop(why) { fail(why + " Nothing was changed."); }
+        if (!V.takeIn) { V.takeIn = {}; }
+        if (String(seq.sequenceID) === String(scrub.sequenceID)) { stop("That's the full scrub itself, not a cut."); }
+        function labelAt(t) { for (var n = 0; n < labels.length; n++) { if (labels[n].start <= t + ft && labels[n].end > t + ft) { return labels[n]; } } return null; }
+        // the scrub: names and files only; where a clip sits is read when it is needed (Premiere is slow to ask)
+        ts = allTracks(scrub);
+        for (i = 0; i < ts.length; i++) {
+            cl = ts[i].track.clips;
+            for (k = 0; k < cl.numItems; k++) {
+                if (isTakeLabel(cl[k])) { if (ts[i].kind === "video") { labels.push({ name: String(cl[k].name).replace(TAKE_PIC, ""), start: tk(cl[k].start), end: tk(cl[k].end) }); } continue; }
+                if (!cl[k].projectItem) { continue; }
+                var p0 = ""; try { p0 = String(cl[k].projectItem.getMediaPath()); } catch (e) {}
+                pool.push({ kind: ts[i].kind, ti: ts[i].index, clip: cl[k], path: p0, key: baseKey(p0 || cl[k].name), name: baseKey(cl[k].name) });
+            }
+        }
+        labels.sort(function (x, y) { return x.start - y.start; });
+        function place(q) { if (!has(q, "start")) { q.start = tk(q.clip.start); q.end = tk(q.clip.end); q["in"] = tk(q.clip.inPoint); q.usable = absf(speedOf(q.clip) - 1) < 0.0001; } return q; }
+        var want = labelAt(a.take_at);
+        if (!want) { stop("There is no take at that spot in '" + scrub.name + "'."); }
+        // where in the scrub a clip of the cut comes from. The same recording is the file itself, a proxy of it, or a
+        // cleaned version put in its place (the clip keeps its name).
+        function matchOf(f) {
+            var c = f.clip, path = "", src = srcIn(c), mid = src + (f.end - f.start) / 2, best = null, key, name = baseKey(c.name);
+            try { path = String(c.projectItem.getMediaPath()); } catch (e) {}
+            key = path ? baseKey(path) : name;
+            for (var n = 0; n < pool.length; n++) {
+                var q = pool[n];
+                if (q.kind !== f.kind || (path !== q.path && key !== q.key && name !== q.name) || !place(q).usable) { continue; }
+                var end = q["in"] + q.end - q.start, off = Math.max(0, q["in"] - mid, mid - end);
+                if (off < TPS / 2 && (!best || off < best.off)) { best = { q: q, off: off, pos: q.start + src - q["in"], mid: q.start + Math.min(Math.max(mid, q["in"]), end) - q["in"] }; }
+            }
+            return best;
+        }
+        function piece(t, c) { return { clip: c, kind: t.kind, ti: t.index, track: t.track, locked: t.locked, muted: t.muted, start: tk(c.start), end: tk(c.end), id: String(c.nodeId) }; }
+        function made(f) { if (f.m === undefined) { f.m = f.clip.disabled || !f.clip.projectItem || TAKE_PIC.test(String(f.clip.name)) ? null : matchOf(f); f.lab = f.m ? labelAt(f.m.mid) : null; } return f.lab; }
+        var known = {}, tracks = allTracks(seq);
+        function under(t) {   // the clips at that time that come from a take
+            var out = [], n, c, f;
+            for (n = 0; n < tracks.length; n++) {
+                var coll = tracks[n].track.clips, x = clipFrom(coll, t + 3) - 1;
+                if (x < 0) { continue; }
+                c = coll[x];
+                if (tk(c.end) <= t + 2) { continue; }
+                f = known[String(c.nodeId)] || piece(tracks[n], c); known[f.id] = f; f.at = x; f.t = tracks[n];
+                if (made(f)) { out.push(f); }
+            }
+            return out;
+        }
+        var here = under(at), main = null, line = [];
+        for (i = 0; i < here.length; i++) { if (!main || (here[i].kind === "video" && !here[i].muted && (main.kind !== "video" || here[i].ti > main.ti))) { main = here[i]; } }
+        if (!main) { stop("The clip there doesn't come from a take in '" + scrub.name + "'."); }
+        if (main.lab.start === want.start) { stop("That take (" + want.name + ") is already there."); }
+        var old = main.lab, stretch = (want.end - want.start) / (old.end - old.start), pieces = [main], more = 0;
+        // the other pieces of the same take, touching this one: the same line, cut up
+        line.push(main);
+        for (var way = -1; way < 2; way += 2) {
+            for (var last = main, x1 = main.at + way; x1 >= 0 && x1 < main.track.clips.numItems; x1 += way) {
+                var nx = piece(main.t, main.track.clips[x1]);
+                if (absf(way < 0 ? last.start - nx.end : nx.start - last.end) >= ft || made(nx) !== old) { break; }
+                nx.at = x1; nx.t = main.t; known[nx.id] = nx; line.push(nx); last = nx;
+            }
+        }
+        line.sort(function (x, y) { return x.start - y.start; });
+        if (a.whole_line) { pieces = line; } else { more = line.length - 1; }
+        var jobs = [], used = {}, len, tail = null;
+        for (i = 0; i < pieces.length; i++) {
+            var P = pieces[i], base = want.start + Math.round((P.m.pos - old.start) * stretch / ft) * ft, probe = P === main ? at : P.start + (P.end - P.start) / 2;
+            var set = P === main ? here : under(probe);
+            for (k = 0; k < set.length; k++) {
+                var f = set[k];
+                if (used[f.id] || f.lab !== old) { continue; }
+                used[f.id] = true;
+                if (f.locked) { stop(label(f.kind, f.ti) + " is locked."); }
+                if (absf(speedOf(f.clip) - 1) > 0.0001) { if (f === P) { stop(named(f) + " doesn't play at 100%."); } notes.push(named(f) + " has a speed of its own and still shows the old take"); continue; }
+                len = f.end - f.start;
+                var pos = base + f.m.pos - P.m.pos, to = null;
+                for (var n = 0; n < pool.length; n++) {
+                    var q = pool[n];
+                    if (q.kind !== f.kind || q.ti !== f.m.q.ti || !place(q).usable || q.end <= want.start + ft || q.start >= want.end - ft) { continue; }
+                    var miss = Math.max(0, q.start - pos - len / 2, pos + len / 2 - q.end);
+                    if (!to || miss < to.miss) { to = { q: q, miss: miss }; }
+                }
+                if (!to) {
+                    if (f === P) { stop(want.name + " has no " + (f.kind === "video" ? "picture from this camera." : "sound from this mic.")); }
+                    notes.push(named(f) + " isn't in that take and still shows the old one"); continue;
+                }
+                var src = to.q["in"] + pos - to.q.start, room = null;
+                if (to.q.path === f.m.q.path) {
+                    // back to a take this clip had before: exactly as it was, hand slips included
+                    var mem = V.takeIn[String(f.clip.nodeId)] || {}, seen = mem[String(scrub.sequenceID) + want.start];
+                    if (has(mem, String(scrub.sequenceID) + want.start)) { src = seen; }
+                    mem[String(scrub.sequenceID) + old.start] = srcIn(f.clip); V.takeIn[String(f.clip.nodeId)] = mem;
+                    var d = Math.round(src - srcIn(f.clip));
+                    room = edgeProblem(seq, f, d < 0 ? d : 0, d < 0 ? 0 : d);
+                    if (room) { stop(room + "."); }
+                    jobs.push({ f: f, slip: d, len: len });
+                } else {
+                    if (src < 0) { stop("The new take starts too close to the beginning of its file."); }
+                    var full = sourceLength(to.q.clip);
+                    if (full !== null && src + len > full + ft) { stop("The new take's file ends " + secs(src + len - full) + " s too early for this spot."); }
+                    jobs.push({ f: f, item: to.q.clip.projectItem, src: Math.round(src), len: len });
+                }
+                if (f === P && (tail === null || pos + len > tail.now)) { tail = { now: pos + len, was: f.m.pos + len }; }
+            }
+        }
+        var swap = false, links = [];
+        for (i = 0; i < jobs.length; i++) { if (jobs[i].item) { swap = true; } }
+        // slipping is undone by picking the old take again, so only a replaced clip needs a copy of the sequence
+        return edit({ snapshot: swap ? a.snapshot : false, expect: a.expect }, seq, "other take", function () {
+            var H = holdFor(seq), out = [], marks = [], j, x, tracksInfo, got, from = null, bad = [];
+            for (j = 0; j < jobs.length; j++) { if (jobs[j].item) { jobs[j].linked = linkedTo(jobs[j].f.clip).length > 0; } }
+            try {
+                for (j = 0; j < jobs.length; j++) {
+                    x = jobs[j];
+                    if (!x.item) { slipClip(x.f.clip, x.slip); out.push(rec(x.f.clip, x.f.kind, x.f.ti, 0, false)); continue; }
+                    var T = { v: x.f.kind === "video" ? x.f : null, a: x.f.kind === "audio" ? x.f : null }, tt = { track: x.f.track, kind: x.f.kind, index: x.f.ti };
+                    var name = String(x.f.clip.name), was = String(x.f.clip.nodeId), keep = effectsKept(x.f), mk = itemMarks(x.item);
+                    marks.push([x.item, mk]);
+                    got = placeRange(seq, H, x.item, { src_in: x.src, src_out: x.src + x.len, at: x.f.start }, T.v ? tt : null, T.a ? tt : null)[0];
+                    fixSource(seq, got.clip, x.src, x.len);
+                    x.now = got;
+                    out.push(rec(got.clip, got.kind, got.ti, 0, false));
+                    if (keep) { from = snapCopyOf(x.f, name); if (from) { var rep = copyEffects(from.seq, from.f, seq, got, { needQE: true }); if (rep.skipped.length) { bad.push(named(got) + ": didn't come along from the old clip: " + skippedNames(rep.skipped)); } } else { bad.push(named(got) + " lost its effects"); } }
+                    if (x.linked) { links.push({ node_id: String(got.clip.nodeId) }); }
+                }
+            } finally {
+                unlockAll(H);
+                for (j = 0; j < marks.length; j++) { restoreMarks(marks[j][0], marks[j][1]); }
+                tracksInfo = dropNewEmptyTracks(seq, H.nV0, H.nA0);
+            }
+            if (links.length > 1) { try { F.v2_link({ sequence_id: String(seq.sequenceID), clips: links, link: true }); } catch (e) { bad.push("The new picture and sound aren't linked"); } }
+            did("swapped " + out.length + " clip(s) to " + want.name);
+            return { clips: out, from: old.name, to: want.name, replaced: swap, notes: notes.concat(bad), more: more, tail_was: old.end - tail.was, tail_now: want.end - tail.now };
+        }, true);
+        function skippedNames(l) { var o = [], n; for (n = 0; n < l.length && n < 4; n++) { o.push(l[n] && l[n].param ? (l[n].effect || "") + " " + l[n].param : (typeof l[n] === "string" ? l[n] : B.stringify(l[n]))); } return o.join(", ") + (l.length > 4 ? " and " + (l.length - 4) + " more" : ""); }
+        function effectsKept(f) { return f.kind === "video" || f.clip.components.numItems > 1; }
+        // the old clip as it was, in the copy just made of this sequence
+        function snapCopyOf(f, name) {
+            var l = copyList(), n, s = null, best = null;
+            for (n = l.length - 1; n >= 0 && !s; n--) { if (l[n].of === String(seq.sequenceID)) { s = seqById(l[n].id); } }
+            if (!s || a.snapshot === false) { return null; }
+            var t = f.kind === "video" ? s.videoTracks[f.ti] : s.audioTracks[f.ti];
+            for (n = 0; t && n < t.clips.numItems; n++) { if (absf(tk(t.clips[n].start) - f.start) < 2 && String(t.clips[n].name) === name) { best = t.clips[n]; } }
+            return best ? { seq: s, f: { clip: best, kind: f.kind, ti: f.ti, track: t } } : null;
+        }
+    };
+
     // ------------------------------------------------------------------ effects off, voice clean-up, easing, tracks, links, looks
     function clipsFrom(seq, a, kind) {
         var out = [], i, k, ts;
@@ -3308,7 +3572,7 @@ quickCloseAll(seq, tr, R);
                 var R = refs[k], found = [];
                 for (j = 0; j < all.length; j++) {
                     var X = all[j];
-                    if (R ? (has(R, "node_id") ? X.id === String(R.node_id) : has(R, "path") ? X.path && X.path === normPath(R.path) : X.name === R.name)
+                    if (R ? (has(R, "node_id") ? X.id === String(R.node_id) : (has(R, "path") ? X.path && X.path === normPath(R.path) : X.name === R.name))
                         : (!has(ch, "source") || lower(X.name).indexOf(lower(ch.source)) >= 0) && (!has(ch, "in_bin") || X.bin === ch.in_bin || X.bin.indexOf(ch.in_bin + "/") === 0)) { found.push(X); }
                 }
                 var what = R ? (R.node_id || R.path || R.name) : "";

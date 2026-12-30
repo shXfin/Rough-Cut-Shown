@@ -23,6 +23,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
   - Say "caption this" and it's done: no transcript needed, it listens to the sequence itself, also inside nested clips. On two real films: 115 captions on 4 minutes in about a minute, 254 on 10 minutes in under two (a little longer the first time, to listen), typically 13 to 50 ms from the films' own word timings
   - Give it the names from the script and it spells them right, even when it heard them almost right
   - It looks at every shot and puts the words on the free side: off faces, off text that's already there. In a bright room the words turn near-black, so they can always be read. Tested on real films, wide and vertical, 23.976 and 59.94, and in quiet mode
+- Swap a take in one click: Take Finder (v26) has a **Use** button next to every take. It lands in your cut at the same place and length, picture and sound. From the same file about a second, with effects, framing and mic untouched; from another file a few seconds. On a real 10-minute cut 12 of 14 swaps went in, all in sync, and going back gave every clip its exact frame; the other two were refused because that camera didn't film the take. For Claude: `premiere_use_take`
+- Your main cut, picked once: a star in Take Finder, **Open** to get back to it, a red note when you're in a safety copy, and Claude knows it too (`premiere_main_sequence`; the editor: "I need my main sequences ... I know what the main sequence is later on")
 - Take Finder has a **Text** tab (v25): type, drag the words where you want them on a small frame, pick a style and white or black, press Add at playhead. About a second, no Claude needed (the editor: "I would like to see the middle, bottom or whatnot visually too")
 - Hands-on cutting: 11 tools for what Claude had to leave to the editor or script by hand. All checked before anything changes, tested live in Premiere and in quiet mode
   - `premiere_trim`: ripple, roll, slip, slide and single edges, with J and L cuts. It knows how much of the file is left
@@ -38,6 +40,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Voice clean-up and other effects on a whole track: about a third less time
 
 ### Fixed
+- `premiere_change_items` couldn't find an item by its id: Premiere's script engine reads a ? b : c ? d : e the wrong way round. The script check now catches that, and checks the bridge's scripts when no file is named
 - Captions from transcripts lost words where a second voice came in or two cuts overlapped by a few frames, and found nothing inside nested sequences, Premiere's own "(Enhanced)" voice clips included
 - The fade-out of soft words ended up to half a frame late on timelines that aren't 23.976
 - Transcripts can be a list of folders, not only of files
@@ -54,6 +57,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Adding effects or Lumetri to clips in a project that isn't in front puts the editor's project back afterwards, and switches once instead of once per clip
 
 ### Changed
+- Safety copies stay in their bin: they no longer open as extra tabs in your timeline, which is how a copy got edited by mistake
+- Safety copies no longer pile up: the newest five of each sequence stay, and the first of the day. Never removed: anything the editor made, renamed, opened or changed, and copies from before this
 - `premiere_fill_screen` (a recording on a filmed green screen), added earlier today, is out again: not proven on a hand-held phone or with motion blur
 - Quiet mode is no longer a trial: checked live in Premiere that it waits out a real playback without a stutter, waits while somebody uses the Mac, and stops at once with Stop
 - README, runbook and rules: install and update are that one line, and Claude never sends an editor to a terminal

@@ -5,6 +5,7 @@ import * as P from "../lib/premiere.mjs";
 import { withActivity } from "../lib/jobs.mjs";
 import { projectFile, settled } from "../lib/projectfile.mjs";
 import { stamp } from "../lib/files.mjs";
+import { mainOf, setMain } from "../lib/mains.mjs";
 import { seqClock, clipOut, layoutToken, when } from "../lib/common.mjs";
 
 // Premiere reads an unset In or Out as -400000 s.
@@ -49,6 +50,7 @@ export function register(def, ctx) {
       const start = a.start !== undefined ? clock.parse(a.start, "start") : 0;
       const end = a.end !== undefined ? clock.parse(a.end, "end") : Math.max(info.end, clock.frameTicks);
       const tl = await P.call("v2_timeline", { sequence_id: info.id, start: a.start !== undefined ? start : null, end: a.end !== undefined ? end : null, full: a.include_media !== false });
+      tl.main = !!(tl.project && (mainOf(tl.project) || {}).id === info.id);
       const token = await layoutToken(info.id, start, end);
       // A range read keeps only what is in the range: transitions overlapping it, and tracks with something there.
       const ranged = (a.start !== undefined || a.end !== undefined) && !a.include_empty;
@@ -57,7 +59,7 @@ export function register(def, ctx) {
       const keep = (t) => !ranged || t.clips.length || (t.transitions && t.transitions.length) || t.orphanTransitions || t.muted || t.locked || t.outOfOrder;
       const empty = ranged ? tracks.filter((t) => !keep(t)).map((t) => t.label) : [];
       return {
-        sequence: { id: info.id, name: info.name, rate: clock.rate, size: `${info.width}x${info.height}`, starts_at: clock.framesToTC(clock.zeroFrames), duration: when(clock, info.end), active: info.active },
+        sequence: { id: info.id, name: info.name, rate: clock.rate, size: `${info.width}x${info.height}`, starts_at: clock.framesToTC(clock.zeroFrames), duration: when(clock, info.end), active: info.active, ...(tl.main ? { main_cut: true } : {}), ...(tl.copy ? { safety_copy: "One of the bridge's safety copies, not the working sequence" } : {}) },
         playhead: when(clock, tl.playhead),
         in_out: tl.inPoint !== undefined ? { in: markOrUnset(clock, tl.inPoint), out: markOrUnset(clock, tl.outPoint) } : null,
         range: { start: when(clock, start), end: when(clock, end) },
@@ -85,6 +87,23 @@ export function register(def, ctx) {
     async (a) => {
       const r = await P.call("v2_snapshot", { sequence_id: a.sequence_id || null, label: a.label || "Claude edit" });
       return { saved: r.name, id: r.id, bin: "Claude snapshots", project: r.project, label: r.labelWarning || "Magenta" };
+    }
+  );
+
+  def(
+    "premiere_main_sequence",
+    "Which sequence is the editor's main cut in this project. Only the editor decides: never guess it, and pass set only when they told you which one it is (they can also pick it in Take Finder). Work on the main cut unless they say otherwise; the bridge's safety copies (\"... - before ...\") are never it.",
+    { project: S.Common.project, set: z.string().optional().describe("Sequence id or name the editor named as the main cut"), forget: z.boolean().optional() },
+    async (a) => {
+      const file = await projectFile(ctx, a);
+      if (a.set) {
+        const info = await P.inProject(file, () => P.call("v2_seq_info", { sequence_id: a.set }));
+        const copies = await P.inProject(file, () => P.call("v2_snapshots", {}));
+        if (copies.snapshots.some((s) => s.id === info.id)) throw new Error(`"${info.name}" is one of the bridge's safety copies. If the editor really works in it, they should rename it and move it out of "Claude snapshots" first, so it's clear which one is the main cut.`);
+        setMain(file, info);
+      } else if (a.forget) setMain(file, null);
+      const main = mainOf(file);
+      return { project: file, main: main || "not picked yet: ask the editor" };
     }
   );
 

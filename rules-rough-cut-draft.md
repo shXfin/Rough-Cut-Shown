@@ -861,7 +861,11 @@ A previz is a quick 3D render (example: headless Blender, EEVEE) used as the mot
 - **A new render gets a new file name, always.** Writing over a clip Premiere has open and then reloading it hung and
   crashed Premiere. Use `premiere_versioned_path`, then `premiere_replace_media`. `premiere_run_jsx` refuses
   `refreshMedia()` for this reason.
-- **Old snapshots are the editor's to remove.** When `premiere_clean_snapshots` lists more than 10, suggest removing all but
+- **Know the main cut, never guess it.** `premiere_main_sequence` says which sequence the editor picked; when none is, ask once and
+  set it. Never work in a "... - before ..." safety copy: one editor's real cut once ended up in one.
+- **Swap a take with `premiere_use_take`,** not by hand-placing clips: it keeps the place, length, effects and mic.
+- **Old snapshots are the editor's to remove.** New ones tidy themselves up (the newest five per sequence stay). When
+  `premiere_clean_snapshots` still lists more than 10, suggest removing all but
   the newest 3 per sequence. Remove only after their yes.
 - **"Dropped the connection" isn't "not reachable".** The script may have run: read the timeline before running it again.
 - **Judging exposure and walk-throughs by numbers doesn't work yet** (tried on a full shoot, two cameras). A face's

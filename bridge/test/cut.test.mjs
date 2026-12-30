@@ -20,7 +20,7 @@ test("amounts: seconds or frames, either way", () => {
 test("every cutting tool that edits waits for a longer pause in quiet mode, and its Premiere side exists", () => {
   const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : any), apply: () => any }), names = [];
   register((n) => names.push(n), { z: any, S: any });
-  assert.equal(names.length, 14);
+  assert.equal(names.length, 15);
   const quiet = fs.readFileSync(new URL("../v2/lib/quiet.mjs", import.meta.url), "utf8"), front = quiet.slice(quiet.indexOf("const FRONT"), quiet.indexOf("]);", quiet.indexOf("const FRONT")));
   for (const n of names) if (n !== "premiere_ease") assert.ok(front.includes(`"${n}"`), n);
   const jsx = fs.readFileSync(new URL("../host/ppro2.jsx", import.meta.url), "utf8"), src = fs.readFileSync(new URL("../v2/tools/cut.mjs", import.meta.url), "utf8");
