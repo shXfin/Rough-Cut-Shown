@@ -260,6 +260,11 @@ tests, and eyeline on 20 still frames. Coding, review and eyeline were ties; tak
 - Warn them once: Undo is shared, so Cmd+Z right after a change of yours takes yours back first.
 - When it's done: `premiere_quiet` stop, then say what changed and where.
 
+### Which kind of text (2026-12-30)
+- "Captions" alone can mean two things: normal captions (a caption track) or the soft word by word look. Ask once per project, then keep to it.
+- Soft words are for what a person says, beside them, on the empty side. Soft title is for one short strong line. Not both at once.
+- Always real text layers, never pictures. Look at one frame after placing: no text over a face.
+
 ### Captions that may change later (2026-12-17)
 - A caption on a caption track can only be changed by closing and reopening the project. A text graphic changes live.
 - Expect changes? Run `premiere_captions_to_graphics` once (try one first) and edit the graphics from then on.

@@ -16,7 +16,7 @@ const trackIndex = (label) => {
   return Number(m[1]) - 1;
 };
 
-async function sequenceWords(ctx, a) {
+export async function sequenceWords(ctx, a) {
   const { info, clock } = await seqClock(a.sequence_id);
   const transcripts = await loadTranscripts(a.transcripts, ctx.expandHome);
   const ac = await P.call("v2_audio_clips", { sequence_id: info.id }, { timeoutMs: 120000 });
@@ -31,19 +31,21 @@ async function sequenceWords(ctx, a) {
   return { info, clock, mapped, transcripts };
 }
 
+/** Where the spoken words come from and which tracks count. */
+export const speechSource = (z) => ({
+  transcripts: z
+    .union([z.string(), z.array(z.string()), z.record(z.string(), z.string())])
+    .describe('Word-level transcript JSON (WhisperX, or [{w|word, start, end}]): a folder, a list of files, or { "<media file or name>": "<transcript.json>" }. Matched to clips by media file name (proxy/original names both work).'),
+  tracks: z.array(z.string()).optional().describe('Only these audio tracks, e.g. ["A1"]'),
+  prefer_tracks: z.array(z.string()).optional().describe('When the same words are on several tracks (lav + camera), keep these first (default: lowest track)'),
+  include_muted_tracks: z.boolean().optional(),
+  include_disabled_clips: z.boolean().optional(),
+  speaker_map: z.record(z.string(), z.string()).optional().describe('Speaker names: keys match the transcript speaker label, clip name, media file name or track, * allowed. e.g. { "SPEAKER_00": "ANA", "A2": "HOST", "*Wireless*": "ANA" }')
+});
+
 export function register(def, ctx) {
   const { z, S } = ctx;
-  const source = {
-    ...S.Common,
-    transcripts: z
-      .union([z.string(), z.array(z.string()), z.record(z.string(), z.string())])
-      .describe('Word-level transcript JSON (WhisperX, or [{w|word, start, end}]): a folder, a list of files, or { "<media file or name>": "<transcript.json>" }. Matched to clips by media file name (proxy/original names both work).'),
-    tracks: z.array(z.string()).optional().describe('Only these audio tracks, e.g. ["A1"]'),
-    prefer_tracks: z.array(z.string()).optional().describe('When the same words are on several tracks (lav + camera), keep these first (default: lowest track)'),
-    include_muted_tracks: z.boolean().optional(),
-    include_disabled_clips: z.boolean().optional(),
-    speaker_map: z.record(z.string(), z.string()).optional().describe('Speaker names: keys match the transcript speaker label, clip name, media file name or track, * allowed. e.g. { "SPEAKER_00": "ANA", "A2": "HOST", "*Wireless*": "ANA" }')
-  };
+  const source = { ...S.Common, ...speechSource(z) };
 
   def(
     "premiere_captions_from_transcripts",

@@ -3858,7 +3858,7 @@ quickCloseAll(seq, tr, R);
                 var cl = t.track.clips;
                 for (k = 0; k < cl.numItems; k++) { busy[t.index].push({ s: tk(cl[k].start), e: tk(cl[k].end), k: k }); }
             }
-            plan.push({ n: i, t: t, start: it.start, end: it.end, mogrt: it.mogrt || a.mogrt, natural: num(it.natural, num(a.natural, 0)) });
+            plan.push({ n: i, t: t, start: it.start, end: it.end, mogrt: it.mogrt || a.mogrt, label: it.label, natural: num(it.natural, num(a.natural, 0)) });
         }
         plan.sort(function (x, y) { return x.start - y.start; });
         for (i = 0; i < plan.length; i++) {
@@ -3886,7 +3886,7 @@ quickCloseAll(seq, tr, R);
                     got = landedOn(Q.t.track, Q.start, busy[Q.t.index]);
                     tries++;
                 }
-                if (got) { made.push(got); }
+                if (got) { made.push(got); if (Q.label) { try { got.name = Q.label; } catch (e7) {} } }
                 var a1 = seq.audioTracks.numTracks ? seq.audioTracks[0].clips : null;
                 if (a1 && a1.numItems > a1n) {   // sound that came with the template
                     for (k = a1.numItems - 1; k >= 0; k--) { if (absf(tk(a1[k].start) - Q.start) < TPS / 200) { try { a1[k].remove(false, false); } catch (e2) {} } }

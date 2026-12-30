@@ -393,7 +393,13 @@ export function buildCloneMogrt(t, { src, item, ticks, frame, id, label = "the g
   }
   y += T.x.slice(at);
   const itemOld = T.x.slice(it.start, it.end);
-  const itemNew = itemOld.replace(`<Components ObjectRef="${tChain}"/>`, `<Components ObjectRef="${map.get(chainOf(S, item))}"/>`);
+  // a protected intro or outro (keyframes that stay at the clip's ends when it's trimmed) belongs to the clip, not to the chain
+  // (Premiere only reads them as a pair, but leaves a zero one out when it saves)
+  const sIt = S.idx.get(String(item)), own = S.x.slice(sIt.start, sIt.end), dur = (k) => (own.match(new RegExp(`<${k}Duration>(\\d+)<`)) || [])[1] || "0";
+  const keep = dur("Intro") !== "0" || dur("Outro") !== "0" ? `\n\t\t<IntroDuration>${dur("Intro")}</IntroDuration>\n\t\t<OutroDuration>${dur("Outro")}</OutroDuration>` : "";
+  const itemNew = itemOld.replace(/\s*<(?:Intro|Outro)Duration>\d+<\/(?:Intro|Outro)Duration>/g, "")
+    .replace(`<Components ObjectRef="${tChain}"/>`, `<Components ObjectRef="${map.get(chainOf(S, item))}"/>`)
+    .replace(/\n\t<\/VideoClipTrackItem>/, `${keep}$&`);
   if (itemNew === itemOld || y.split(itemOld).length !== 2) throw new Error(`Can't copy ${label} into ${t.label}: its clip wasn't found.`);
   let out = Buffer.from(y.replace(itemOld, itemNew), "latin1");
   for (const h of held) {

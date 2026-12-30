@@ -160,6 +160,13 @@ function styleOf(fb, ST) {
   return { fill: colourAt(fb, ST, 2) || [255, 255, 255], size: f32At(fb, ST, 1), stroke: colourAt(fb, ST, 4), stroke_on: u8At(fb, ST, 5), stroke_width: f32At(fb, ST, 6) };
 }
 
+/** Where the paragraph's alignment byte sits (0 left, 1 right, 2 centre), counted from the record's body. */
+export function alignmentAt(fb) {
+  const p = fieldPos(fb, paragraph(fb).T1, 4);
+  if (!p) throw new Error("the text record has no alignment");
+  return p;
+}
+
 /** Where a caption sits: its offset from its usual place as a share of the frame ([right, down]), and whether it is
  *  bottom centre (the only place whose pixels were measured). */
 export function placeOf(d) {

@@ -53,6 +53,9 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 - **Labels in plain words** ("HOOK 1 - LINE 3 - FOUNDER", "MAIN LINE", "ALT 1"), never internal tags or codes.
 - **Labels and on-screen text are editable text in Premiere,** never pictures: `ppro_labels.py` for scrub labels,
   `premiere_add_text_graphics` for anything else. A PNG only when the editor asks for a picture.
+- **Captions and titles have styles:** `premiere_animated_text` makes `soft words` (word by word, soft blur), `soft title` (one line
+  that sharpens left to right) and `plain`. If the editor didn't say which, and `STATUS.md` doesn't, ask once: "Normal captions, or
+  the soft word by word ones?" Write the answer in `STATUS.md` and use it from then on.
 - **Never delete a media bin after a swap** without checking that no sequence uses what's in it: importing an XML reuses
   media already in the project, so the new sequence can be playing from the old bin (one lost its sound and labels).
 - **No gaps in any sequence.** Scrubs and rough cuts run clip to clip; labels and markers show where a line starts. An older

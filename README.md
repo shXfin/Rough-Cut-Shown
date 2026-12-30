@@ -73,7 +73,7 @@ On a project that already has a work folder, read its `STATUS.md` first and keep
 `setup.sh` gets the latest version, plus Node.js and ffmpeg if the Mac has none (into `~/.shown`), runs `install.sh`, and
 adds the bridge to Claude. `install.sh` sets up:
 - **Claude Adobe bridge** (`bridge/`): the MCP server Claude calls (`server.mjs`) and the panel that runs the scripts inside Premiere Pro or After Effects. They share a secret token in `~/.claude-adobe-bridge/token`, made on first install and never committed. The panel only listens on 127.0.0.1.
-- **Take Finder** (`panel-takefinder/`): the Premiere panel for swapping takes.
+- **Take Finder** (`panel-takefinder/`): the Premiere panel for swapping takes and adding text.
 - **Debug mode** for unsigned panels (CSXS 9 to 12).
 
 A repo folder with somebody's own changes is left as it is, and a fresh copy goes to `~/Rough-Cut-Shown`.
@@ -91,6 +91,8 @@ Works on any project and any sequence, with nothing to set up or rebuild per pro
 - **Your cut:** whatever sequence you have open: a Best 3 scrub, the rough cut, a new sequence or a snapshot.
 - **Show all takes:** select a clip in your cut (or park the playhead on it). The panel matches it to the full scrub by media file and source time, so trims, slips and moves don't break it. It jumps the scrub to that exact spot and lists every take of that line; click one to jump to it. **Back to my cut** returns to where you were.
 - **Follow** (on by default): keeps up in real time as you play, scrub or switch sequences, and scrolls the list to the take playing. It stays light: the scrub is read once, and while you play the panel only asks Premiere where the playhead is (the clips under it are read again when the playhead reaches another clip).
+
+**Text tab:** puts text at the playhead without Claude. Pick a style from the moving previews (Soft words, Soft title, Plain, and any saved on this Mac), type the words, press **Add at playhead**. They are normal Premiere text layers: double-click to change them. It needs the Premiere Bridge panel open. For captions from what is said, ask Claude: "soft words captions on this part".
 
 The old project-data panel (flags, rebuild button) is kept in `panel-takefinder/legacy/`.
 

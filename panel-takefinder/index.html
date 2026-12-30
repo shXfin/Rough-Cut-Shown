@@ -40,11 +40,40 @@ button.on{color:var(--pick);border-color:var(--pick)}
 #list .it b{flex:1;font-weight:600}
 #list .it span{color:var(--ink3);font-variant-numeric:tabular-nums}
 #hint{padding:24px 16px;color:var(--ink3);text-align:center;line-height:1.6}
+#tabs{float:right;display:flex;gap:12px;font-size:11.5px;font-weight:600;color:var(--ink3)}
+#tabs span{cursor:pointer;padding-bottom:2px;border-bottom:2px solid transparent}
+#tabs span:hover{color:var(--ink)}
+#tabs span.on{color:#f2f2f2;border-color:var(--blue)}
+#text{display:none;flex:1;min-height:0;overflow-y:auto;padding:12px}
+body.text #text{display:block}
+body.text #takes,body.text #warn,body.text #scroll{display:none!important}
+#styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.st{border:1px solid #3b3b3b;border-radius:4px;overflow:hidden;cursor:pointer}
+.st:hover{border-color:#666}
+.st.on{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.st .pv{height:62px;padding:0 10px;display:flex;align-items:center;justify-content:center;background:#5d534b;color:#fff;font:500 13px/1.2 "Helvetica Neue",sans-serif;overflow:hidden;white-space:pre}
+.st .nm{padding:4px 8px;font-weight:600;color:var(--ink2)}
+.st.on .nm{color:#f2f2f2}
+.pv.title{font-size:17px}
+.pv.title b{font-weight:500;animation:grow 4s cubic-bezier(.16,.8,.3,1) infinite}
+.pv i{font-style:normal;display:inline-block;white-space:pre;opacity:0;animation:soft 4s ease-out infinite}
+.pv.title i{animation-name:letter}
+@keyframes soft{0%{opacity:0;filter:blur(1.6px);transform:translateY(4px)}7%{opacity:1}11%{filter:blur(0);transform:none}72%{opacity:1}76%,100%{opacity:0}}
+@keyframes letter{0%{opacity:0;filter:blur(4px)}8%{opacity:.85}14%{opacity:1;filter:blur(0)}72%{opacity:1}76%,100%{opacity:0}}
+@keyframes grow{0%{transform:scale(1.3)}40%,100%{transform:none}}
+#words{width:100%;height:62px;margin-top:10px;padding:7px 8px;resize:vertical;background:#161616;color:var(--ink);border:1px solid #3b3b3b;border-radius:3px;font:inherit;font-size:12.5px;user-select:text}
+#words:focus,#secs:focus{outline:none;border-color:var(--blue)}
+#where button{padding:0 2px}
+#secs{width:46px;height:26px;background:#161616;color:var(--ink);border:1px solid #3b3b3b;border-radius:3px;font:inherit;text-align:center}
+#tstat{margin-top:8px;color:var(--ink2);white-space:pre-wrap;user-select:text}
+#tstat.bad{color:#f0c4be}
 </style>
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v22</span></h1>
+  <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
+  <h1>Take Finder<span class="v">v23</span></h1>
+  <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
   <div class="src"><span class="k">Your cut</span><b id="cname" class="dim">the sequence you have open</b></div>
@@ -54,14 +83,22 @@ button.on{color:var(--pick);border-color:var(--pick)}
     <button id="follow">Follow</button>
   </div>
   <div id="status"></div>
+  </div>
 </header>
 <div id="warn"></div>
 <div id="scroll">
   <div id="here"><div id="hint">Open your cut (any sequence: a new one or a snapshot works too), park the playhead on a clip and press Show all takes.</div></div>
   <div id="list"></div>
 </div>
+<div id="text">
+  <div id="styles"></div>
+  <textarea id="words" placeholder="Type the words. Press Return for a new line."></textarea>
+  <div class="row" id="where"><button data-p="left">Left</button><button data-p="center">Middle</button><button data-p="right">Right</button><button data-p="bottom">Bottom</button><button data-p="top">Top</button></div>
+  <div class="row"><button id="add" class="main">Add at playhead</button><input id="secs" value="3" title="Seconds on screen"><span style="align-self:center;color:var(--ink3)">seconds</span></div>
+  <div id="tstat"></div>
+</div>
 <script>
-// Take Finder v22. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v23. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -271,11 +308,64 @@ async function follow(pos){
 // light polling, only while Follow is on: where the playhead is, 3 times a second (slower while the panel is hidden)
 async function tick(){
   if (!following) return;
+  if (document.body.classList.contains("text")) { setTimeout(tick, 1000); return; }   // nothing to follow while the Text tab is open
   let pos = {}; try { pos = JSON.parse(await jsx("tf_pos()") || "{}"); } catch (e) {}
   const sig = pos.id + ":" + (pos.t || 0).toFixed(2);
   if (pos.id && sig !== lastSig) { lastSig = sig; try { await follow(pos); } catch (e) {} }
   setTimeout(tick, document.hidden ? 2000 : 330);
 }
+// ---------- Text tab: puts animated or plain text at the playhead ----------
+// The same tool Claude uses (premiere_animated_text), run through the bridge's own launcher, so both make the same
+// normal Premiere text layers. Nothing here talks to the network or to Claude.
+const need = window.cep_node ? window.cep_node.require : window.require;
+const STY = [
+  {name: "soft words", title: "Soft words", kind: "words", place: "left", show: "Word by word,\nas you speak"},
+  {name: "soft title", title: "Soft title", kind: "title", place: "center", show: "One soft title"},
+  {name: "plain", title: "Plain", kind: "plain", place: "bottom", show: "Still text"}];
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem("tf.text." + k); localStorage.setItem("tf.text." + k, v); } catch (e) { return null; } };
+const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const bridgeDir = () => need("os").homedir() + "/.claude-adobe-bridge";
+let style = store("style") || "soft words", place = store("place") || "";
+function preview(s){
+  if (s.kind === "words") { let n = 0; return s.show.split("\n").map(l => l.split(" ").map(w => `<i style="animation-delay:${(n++ * 0.22).toFixed(2)}s">${esc(w)} </i>`).join("")).join("\n"); }
+  if (s.kind === "title") return "<b>" + [...s.show].map((c, i) => `<i style="animation-delay:${(i * 0.034).toFixed(3)}s">${esc(c)}</i>`).join("") + "</b>";
+  return esc(s.show);
+}
+function drawText(){
+  let mineToo = []; try { const own = JSON.parse(need("fs").readFileSync(bridgeDir() + "/text-styles.json", "utf8")); mineToo = Object.keys(own).map(k => ({name: k, title: k, kind: own[k].kind === "words" ? "words" : own[k].sweep ? "title" : "plain", place: own[k].place, show: k})); } catch (e) {}
+  const all = STY.concat(mineToo); if (!all.some(s => s.name === style)) style = STY[0].name;
+  const now = all.find(s => s.name === style), at = place || now.place;
+  $("styles").innerHTML = all.map(s => `<div class="st ${s.name === style ? "on" : ""}" data-s="${esc(s.name)}"><div class="pv ${s.kind}"><div>${preview(s)}</div></div><div class="nm">${esc(s.title)}</div></div>`).join("");
+  document.querySelectorAll(".st").forEach(el => el.onclick = () => { style = el.dataset.s; place = ""; store("style", style); store("place", ""); drawText(); });
+  document.querySelectorAll("#where button").forEach(el => { el.classList.toggle("on", el.dataset.p === at); el.onclick = () => { place = el.dataset.p; store("place", place); drawText(); }; });
+}
+function tstat(m, bad){ $("tstat").textContent = m; $("tstat").className = bad ? "bad" : ""; }
+function runBridge(args){ return new Promise((ok, no) => {
+  const fs = need("fs"), dir = bridgeDir(), exe = dir + "/bin/adobe-bridge";
+  if (!fs.existsSync(exe)) { no(new Error("The Premiere bridge isn't installed on this Mac.")); return; }
+  const f = need("os").tmpdir() + "/takefinder-text-" + Date.now() + ".json"; fs.writeFileSync(f, JSON.stringify(args));
+  need("child_process").execFile(exe, ["call", "premiere_animated_text", "--file", f], {timeout: 90000, maxBuffer: 4e6}, (e, out, err) => {
+    try { fs.unlinkSync(f); } catch (x) {}
+    if (e) no(new Error(e.killed ? "Premiere took too long to answer. Is a window or a dialog open?" : String(out || err || e.message).replace(/^Error:\s*/, "").trim().slice(0, 400))); else ok(out);
+  }); }); }
+$("add").onclick = async () => {
+  const words = $("words").value.trim(), secs = Number(String($("secs").value).replace(",", "."));
+  if (!words) { tstat("Type the words first.", true); $("words").focus(); return; }
+  if (!(secs >= 0.2 && secs <= 600)) { tstat("How many seconds should it stay? For example 3.", true); return; }
+  $("add").disabled = true; tstat("Adding...");
+  try {
+    const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first.");
+    const t = {text: words, start: pos.t, duration: secs}; if (place) t.place = place;
+    const r = JSON.parse(await runBridge({sequence_id: pos.id, style, texts: [t]}));
+    tstat("Added on " + r.on_track + ". Press play to see it come in. Double-click the text in the Program monitor to change it." + (r.font_warning ? "\n" + r.font_warning : ""));
+  } catch (e) { tstat(e.message, true); }
+  $("add").disabled = false;
+};
+$("words").value = store("draft") || ""; $("words").oninput = () => store("draft", $("words").value);
+$("secs").value = store("secs") || "3"; $("secs").oninput = () => store("secs", $("secs").value);
+function openTab(t){ document.body.classList.toggle("text", t === "text"); document.querySelectorAll("#tabs span").forEach(el => el.classList.toggle("on", el.dataset.t === t)); store("tab", t); if (t === "text") drawText(); }
+document.querySelectorAll("#tabs span").forEach(el => el.onclick = () => openTab(el.dataset.t));
+if (store("tab") === "text") openTab("text");
 // An update takes over by itself: the installed page is compared with this one every 20 s and loaded once it is complete.
 // The full scrub you picked and Follow are remembered, so nothing is lost.
 const ownPage = () => { try { const r = window.cep.fs.readFile(decodeURI(CEP.getSystemPath("extension")).replace(/^file:\/\//, "") + "/index.html"); return r.err === 0 && /<\/html>\s*$/.test(r.data) ? r.data : ""; } catch (e) { return ""; } };

@@ -568,6 +568,26 @@ Copies a caption track into text graphics on a video track, live, so the caption
 { "sequence_id": "Main cut", "track": "C1", "try_one": true }
 ```
 
+#### premiere_animated_text
+Animated captions and titles in a named style, as normal Premiere text graphics: text layers, blurs, masks and keyframes the editor can click and change. Nothing is rendered. Six captions with 37 words take about 2 seconds.
+
+| Style | Looks like | Built from |
+|---|---|---|
+| `soft words` | Each word fades up out of a slight blur as it's spoken and rises a little; the block fades out together | One text layer and one blur a word. Each word is pinned to the end of the one before |
+| `soft title` | One bigger line sharpens from left to right while it settles from 132% to 100% | One text layer; three blurs and the opacity each have a soft mask that sweeps across |
+| `plain` | Still text at the bottom | One text layer |
+
+The first two were measured frame by frame on a finished film and compared with Premiere's own render.
+- **Which one?** Called without `style`, it answers with the choices to ask the editor. A normal caption track is `premiere_captions_from_transcripts`.
+- **Words:** `texts` (your own, with times; `words` gives each word its own time), or `speech` (what is said in the sequence, from transcripts, on the exact times). Lines and blocks break where they read best: at a comma, before "and", never after "the".
+- **Place:** `left`, `right` (beside a person), `center`, `bottom`, `top`, or `position` in pixels. Look at a frame first, so it doesn't cover a face.
+- **Look:** `font`, `size`, `fill`, `stroke`, `blur`, `pace` (2 = twice as fast), `out`. `save_style` keeps it on this Mac under a name, in `~/.claude-adobe-bridge/text-styles.json`; it shows up in Take Finder too.
+- **By hand afterwards:** retype a word and the rest of its line moves along; retype a title and the sweep still fits. Trim the clip's end and the fade-out follows it. Words don't jump to another line by themselves: for a much longer text, place it again.
+- **Font:** Helvetica Neue Medium, which every Mac has.
+```json
+{ "sequence_id": "...", "style": "soft words", "speech": { "transcripts": "~/Project/transcripts", "start": "00:00:10:00", "end": "00:00:40:00" }, "place": "left" }
+```
+
 #### premiere_edit_captions
 To change captions without closing the project, turn them into text graphics first (`premiere_captions_to_graphics`).
 
@@ -663,6 +683,7 @@ No Premiere needed.
 - **setup.test.mjs:** `setup.sh` in throwaway home folders: new Mac, no git, old copy, own changes.
 - **live.test.mjs:** what clocks read on every frame, their keyframes inside the graphic, tracks after a move or trim, and the tracker and patch on a made-up shot (skipped without OpenCV).
 - **many.test.mjs** and **scratch-many.mjs:** the tools that do many things in one call, offline and live on the scratch project.
+- **animated-text.test.mjs** and **scratch-text.mjs:** the text styles, offline and live on a scratch project (`node test/scratch-text.mjs "<scratch .prproj>" <sequence id>`).
 - **cut.test.mjs** and **scratch-cut.mjs:** the hands-on cutting tools, offline and live on the scratch project (`node test/scratch-cut.mjs <scratch folder>`).
 - **jsx-mock.test.mjs:** runs `host/ppro2.jsx` against a small stand-in for Premiere's scripting objects, to check the batch ripple delete (where every clip and marker lands, no overlaps, clip order kept), the keyframe fades (key times and levels), speed changes (graphics and still pictures refused with nothing changed, normal clips as before, no unused snapshot left by a failed call), placing text graphics (one template for all, or each its own), live graphic edits (the copy takes the old clip's exact place, name and on/off state; keyframes kept, a transition at an edge added back, a locked track locked again; refusals for a speed of its own, a transition a script can't add, or a moved clip; a copy that doesn't match, or whose keyframes would land elsewhere, taken back with Undo), and that saving and closing for an edit reach only the project being edited.
 - **quiet.test.mjs:** quiet mode: off changes nothing; on, only the named sequence, waiting while the editor works or plays, the flip to the agent's sequence and back inside one script (also when it fails), Stop in the panel, and never starting without the editor's answer. Also the look of captions turned into graphics.
