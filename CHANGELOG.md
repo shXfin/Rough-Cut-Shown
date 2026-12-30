@@ -2,6 +2,15 @@
 
 Every change to the rough-cut agent gets an entry here, newest first, in the same commit as the change.
 
+## 2026-12-31
+
+### Fixed
+- Take Finder's color wheel (v30) did nothing when clicked inside Premiere, and the words on the small frame couldn't be dragged. Premiere can count the other mouse buttons as held down, and then the kind of press the panel listened for never arrives. It listens for plain mouse presses now. Tested with a real mouse in Premiere's own panel this time: click and drag on the wheel, and dragging the words
+- Quiet mode could start an edit in a very short gap while the editor was busy, because a tool that had only looked at the timeline counted as already halfway. Only a real change counts now: before the first one it waits for a real pause, or leaves it and says so. Stop in the panel also holds before the first change
+
+### Changed
+- Quiet mode waits less to look: quick looks go at once and reading a timeline takes the first short gap, instead of a pause of up to 8 seconds each time
+
 ## 2026-12-30
 
 ### Added

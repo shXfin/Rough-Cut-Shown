@@ -188,7 +188,7 @@ body.text #copy{margin-top:8px}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v29</span></h1>
+  <h1>Take Finder<span class="v">v30</span></h1>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
@@ -268,7 +268,7 @@ body.text #copy{margin-top:8px}
   </div>
 </div>
 <script>
-// Take Finder v29. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v30. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -693,11 +693,19 @@ const keepInk = () => { const c = colorOf(wheelFor); if (!["#FFFFFF", "#141414"]
 // the wheel: direction is the colour, distance from the middle how strong it is (full strength a bit before the edge).
 // A press on it after white, black, gray or a very dark colour gives the bright colour, not a nearly black one
 const FULL = .85;
-$("disc").onpointerdown = e => {
+// Mouse events, not pointer events: inside Premiere the other buttons can count as held down, and then a press never
+// arrives as "pointerdown". A release outside the panel is noticed at the next move.
+function follow(go, end){
+  const move = ev => ev.buttons & 1 ? go(ev) : end();
+  addEventListener("mousemove", move); addEventListener("mouseup", end);
+  return () => { removeEventListener("mousemove", move); removeEventListener("mouseup", end); };
+}
+$("disc").onmousedown = e => {
+  if (e.button) return;
   const box = $("disc").getBoundingClientRect(), R = box.width / 2; if (hsv[1] < .3 || hsv[2] < .35) hsv[2] = 1;
   const go = ev => { const x = ev.clientX - box.left - R, y = ev.clientY - box.top - R; hsv = [(360 - Math.atan2(y, x) * 180 / Math.PI) % 360, Math.min(1, Math.hypot(x, y) / R / FULL), hsv[2]]; setInk(hsvHex(...hsv), "wheel"); };
-  const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); keepInk(); };
-  addEventListener("pointermove", go); addEventListener("pointerup", end); go(e); e.preventDefault();
+  const end = () => { stopDrag(); keepInk(); };
+  const stopDrag = follow(go, end); go(e); e.preventDefault();
 };
 $("light").oninput = () => { hsv[2] = $("light").value / 100; setInk(hsvHex(...hsv), "wheel"); }; $("light").onchange = keepInk;
 $("hex").oninput = () => { const m = $("hex").value.trim().match(HEX); if (m) { const h = m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1]; if (m[1].length === 6) setInk("#" + h.toUpperCase()); } };
@@ -758,7 +766,8 @@ $("change").onclick = () => restyle({[which]: true, ...($("cfont").checked ? {fo
 $("undo").onclick = () => restyle({undo: true}, "Putting it back", r => { ostat(`Put ${r.put_back} text${r.put_back === 1 ? "" : "s"} back.` + extras(r)); $("undo").style.display = "none"; });
 async function fitFrame(){ try { const p = JSON.parse(await jsx("tf_pos()") || "{}"); if (p.w > 0 && p.h > 0 && (p.w !== seq.w || p.h !== seq.h)) { seq = {w: p.w, h: p.h}; drawFrame(false); } } catch (e) {} }
 // click a dot, click anywhere, or drag the words; near a dot or the middle they snap
-$("frame").onpointerdown = e => {
+$("frame").onmousedown = e => {
+  if (e.button) return;
   const f = $("frame"), dot = e.target.closest(".dot"), box = f.getBoundingClientRect(), say = $("say").getBoundingClientRect(), on = !!e.target.closest("#say");
   if (dot) { setWhere(dot.dataset.p); return; }
   const dx = on ? e.clientX - (say.left + say.width / 2) : 0, dy = on ? e.clientY - (say.top + say.height / 2) : 0, x0 = e.clientX, y0 = e.clientY; let moved = !on;
@@ -771,8 +780,8 @@ $("frame").onpointerdown = e => {
     const S = spots(), near = mx && ["top", "center", "bottom"].find(k => Math.abs(y - S[k][1]) * box.height < 6);
     store("where." + style, JSON.stringify(near || [Number(x.toFixed(4)), Number(y.toFixed(4))])); drawFrame(false);
   };
-  const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); f.classList.remove("drag", "midx", "midy"); };
-  addEventListener("pointermove", go); addEventListener("pointerup", end); go(e); e.preventDefault();
+  const end = () => { stopDrag(); f.classList.remove("drag", "midx", "midy"); };
+  const stopDrag = follow(go, end); go(e); e.preventDefault();
 };
 window.addEventListener("resize", () => { if (document.body.classList.contains("text")) drawFrame(false); });
 window.addEventListener("focus", () => { if (document.body.classList.contains("text")) fitFrame(); });

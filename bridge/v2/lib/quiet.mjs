@@ -24,6 +24,18 @@ const WAIT = { first: 90, later: 15, job: 600 };   // longest wait, seconds; aft
 // the first short gap will do, and only after `last` it goes ahead anyway.
 const GAP = 0.8, LAST = 120;
 const AWAY = 120;
+// Not every script of an editing tool edits. The first kind is over in a few milliseconds and goes at any time; the second
+// reads more, so not in the middle of a word, a drag or a playback, but a short gap is enough. A save changes nothing in
+// the sequence either, but holds Premiere, so it waits like an edit.
+const GLANCES = new Set(["v2_ping", "v2_info", "v2_seq_info", "v2_video_tracks", "v2_clip_edges"]);
+const LOOKS = new Set(["v2_timeline", "v2_layout", "v2_audio_clips", "v2_cameras", "v2_change_check", "v2_list_effects", "v2_media_users", "v2_ramp_info", "v2_snapshots", "v2_take_labels"]);
+const CHECKS = new Set(["v2_swap_many", "v2_swap_graphics", "v2_add_graphics", "v2_swap_clock"]);   // with check_only
+/** What a script does: "glance", "look", "save" or "edit" (anything it can't tell). */
+export function kindOf(script) {
+  const m = String(script).match(/\bB\.v2\.call\("(v2_\w+)"/g), fn = m && m.length === 1 ? m[0].slice(m[0].indexOf('"') + 1, -1) : null;
+  if (!fn) return "edit";
+  return GLANCES.has(fn) ? "glance" : LOOKS.has(fn) || (CHECKS.has(fn) && /"check_only":true/.test(script)) ? "look" : fn === "v2_save_project" ? "save" : "edit";
+}
 
 const READS = new Set(["adobe_status", "premiere_get_project", "premiere_get_sequence", "premiere_read_timeline", "premiere_read_captions", "premiere_read_graphics",
   "premiere_find_words", "premiere_list_effects", "premiere_job_status", "premiere_job_cancel", "premiere_timecode", "premiere_versioned_path", "premiere_quiet"]);
@@ -43,8 +55,8 @@ export const ASK = 'Ask the editor first, every time, in plain words: which sequ
 
 const ctx = new AsyncLocalStorage();
 let deps = { request: null, BridgeError: Error, signals: null, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
-let lastClear = 0;
-export function init(d) { deps = { ...deps, ...d }; lastClear = 0; }
+let lastClear = 0, lastLook = 0;   // when all was checked for an edit, and for a look (which doesn't ask whether the agent's sequence is in front)
+export function init(d) { deps = { ...deps, ...d }; lastClear = lastLook = 0; }
 const stop = (msg) => new deps.BridgeError(msg);
 
 // ------------------------------------------------------------------ state
@@ -115,7 +127,7 @@ export async function tool(name, args, handler) {
   const a = check(name, args ?? {}, s);
   const mine = s.jobs.filter((j) => a.sequence_id === undefined || a.sequence_id === j.sequence_id), where = new Set(mine.map((j) => j.project));
   const own = !reads(name, a) && where.size === 1 ? mine[0].project || null : null;
-  const c = { name, own, edits: !reads(name, a), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };
+  const c = { name, own, edits: !reads(name, a), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, edited: 0, waited: 0, longest: 0 };
   const r = await ctx.run(c, () => handler(a));
   if (c.calls && r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `quiet: waited ${(c.waited / 1000).toFixed(1)} s for a free moment; Premiere was held at most ${(c.longest / 1000).toFixed(1)} s at a time` }] };
   return r;
@@ -149,26 +161,27 @@ async function probe() {
 }
 
 /** Waits for a moment the editor won't notice. Throws when none comes before the first script of a tool ran. */
-async function moment(c) {
-  const t0 = deps.now(), full = c.front ? IDLE.front : IDLE.edit, signals = deps.signals || macSignals;
-  const limit = (c.job ? WAIT.job : c.calls ? WAIT.later : WAIT.first) * 1000;
+async function moment(c, kind) {
+  const t0 = deps.now(), full = kind === "look" ? GAP : c.front ? IDLE.front : IDLE.edit, signals = deps.signals || macSignals;
+  const editing = c.edits && kind !== "look";
+  const limit = (c.job ? WAIT.job : c.edited ? WAIT.later : WAIT.first) * 1000;
   for (let why; ;) {
-    const gone = deps.now() - t0, halfway = c.calls && !c.job, need = halfway && gone > limit ? GAP : gone > limit / 2 ? full / 2 : full;
+    const gone = deps.now() - t0, halfway = c.edited && !c.job, need = halfway && gone > limit ? GAP : gone > limit / 2 ? Math.max(GAP, full / 2) : full;
     why = notNow(await signals(), need);
-    if (!why && deps.now() - lastClear > 1500) {
+    if (!why && deps.now() - (editing ? lastClear : Math.max(lastClear, lastLook)) > 1500) {
       const p = await probe();
       await deps.sleep(250);
       const q = await probe();
-      why = notNow(await signals(), need, { still: p.at === q.at && p.seq === q.seq, here: c.edits && c.seqs.includes(q.seq) });
+      why = notNow(await signals(), need, { still: p.at === q.at && p.seq === q.seq, here: editing && c.seqs.includes(q.seq) });
     }
-    if (!why) { lastClear = deps.now(); break; }
+    if (!why) { if (editing) lastClear = deps.now(); else lastLook = deps.now(); break; }
     if (deps.now() - t0 > limit) {
       if (halfway) {   // finish it rather than leave the sequence half done
         if (why.includes("in front") || deps.now() - t0 > LAST * 1000) break;
         await deps.sleep(200);
         continue;
       }
-      throw stop(`Nothing was ${c.calls ? "changed by this step" : "changed"}: ${why}, and no free moment came in ${Math.round(limit / 1000)} s. ${why.includes("in front") ? "Ask them which sequence they want to work in." : "Try again in a minute or two; don't ask them to stop."}`);
+      throw stop(`Nothing was ${c.edited ? "changed by this step" : "changed"}: ${why}, and no free moment came in ${Math.round(limit / 1000)} s. ${why.includes("in front") ? "Ask them which sequence they want to work in." : "Try again in a minute or two; don't ask them to stop."}`);
     }
     await deps.sleep(500);
   }
@@ -202,10 +215,12 @@ export async function before(body) {
   if (body.quiet === false) return null;
   let c = ctx.getStore();
   const s = state(), on = !!(s && s.jobs.length);
-  if (!on && s && s.stopped && (!c || (c.seqs && c.job))) throw stop(STOPPED);
+  if (!on && s && s.stopped && (!c || (c.seqs && (c.job || (c.edits && !c.edited))))) throw stop(STOPPED);   // Stop before the first change: nothing gets changed
   if (!on && !(c && c.seqs && c.calls)) return null;   // off; a tool that was halfway when it ended still puts the editor's sequence back
-  if (!c) c = { name: "script", edits: true, front: true, job: false, seqs: s.jobs.map((j) => j.sequence_id), calls: 0, waited: 0, longest: 0 };   // a repo tool from the command line
-  await moment(c);
+  if (!c) c = { name: "script", edits: true, front: true, job: false, seqs: s.jobs.map((j) => j.sequence_id), calls: 0, edited: 0, waited: 0, longest: 0 };   // a repo tool from the command line
+  const kind = kindOf(body.script);
+  if (kind !== "glance") await moment(c, kind);
   c.calls++;
+  if (kind === "edit") c.edited++;
   return { body: { ...body, script: wrapScript(body.script, c.seqs, c.front, /\bB\.v2\.call\(/.test(body.script) ? null : c.own) }, done: (ms) => { c.longest = Math.max(c.longest, ms); } };
 }

@@ -151,6 +151,45 @@ test("halfway through a tool it still never lands in the middle of typing or pla
   Q.end();
 });
 
+const v2 = (fn, args = {}) => `(function(){var B=__claudeBridge;return B.v2.call(${JSON.stringify(fn)},${JSON.stringify(args)},null);})()`;
+test("a script that only looks is told apart from one that edits; anything unknown counts as an edit", () => {
+  assert.deepEqual(["v2_info", "v2_timeline", "v2_save_project", "v2_trim", "v2_place_check", "v2_text_keys"].map((f) => Q.kindOf(v2(f))), ["glance", "look", "save", "edit", "edit", "edit"]);
+  assert.equal(Q.kindOf(v2("v2_swap_many", { check_only: true, items: [] })), "look"); assert.equal(Q.kindOf(v2("v2_swap_many", { items: [] })), "edit");
+  assert.equal(Q.kindOf(v2("v2_swap_many", { items: [{ text: '"check_only":true' }] })), "edit", "words in a caption don't make it a look");
+  assert.equal(Q.kindOf("app.project.save()"), "edit"); assert.equal(Q.kindOf(v2("v2_info") + ";" + v2("v2_trim")), "edit");
+  assert.equal(Q.kindOf(`x();${v2("v2_seq_info")}`), "glance");
+});
+
+test("looking first doesn't count as having started: an editor who keeps working is never interrupted, and nothing is changed", async () => {
+  on();
+  const w = world(), sig = { idle: 0.1, premiere: true }, c = wire(w, sig); let edited = false;
+  sig.tick = (t) => { sig.idle = (t / 1000) % 5 < 1.5 ? 1 : 0.1; };   // short gaps all the time, never a real pause
+  await assert.rejects(Q.tool("premiere_restyle_text", {}, async () => { await c.eval(v2("v2_ping")); await c.eval(v2("v2_layout", { sequence_id: "id-agent" })); await c.eval("app.project.openSequence('id-agent')"); edited = true; return ok; }), /Nothing was changed: they're working in Premiere/);
+  assert.equal(edited, false); assert.deepEqual(w.log, []);
+});
+
+test("glances go at once and looks take a short gap, so a tool only waits long for its edits", async () => {
+  on();
+  const w = world(), sig = { idle: 1, premiere: true }, c = wire(w, sig), t0 = c.clock(), took = [];
+  await Q.tool("premiere_trim", {}, async () => { await c.eval(v2("v2_ping")); took.push(c.clock() - t0); await c.eval(v2("v2_layout", { sequence_id: "id-agent" })); took.push(c.clock() - t0); sig.idle = 20; await c.eval("1"); return ok; });
+  assert.equal(took[0], 0); assert.ok(took[1] <= 500, String(took));
+});
+
+test("an edit right after a look still checks whether the editor has the agent's sequence open", async () => {
+  on();
+  const w = world(), c = wire(w, { idle: 20, premiere: true });
+  w.front = w.seqs[1]; let edited = false;
+  await assert.rejects(Q.tool("premiere_trim", {}, async () => { await c.eval(v2("v2_layout", { sequence_id: "id-agent" })); await c.eval("1"); edited = true; return ok; }), /open in front/);
+  assert.equal(edited, false);
+});
+
+test("Stop after only looking: the first edit isn't made", async () => {
+  on();
+  const w = world(), c = wire(w, free);
+  await assert.rejects(Q.tool("premiere_trim", {}, async () => { await c.eval(v2("v2_ping")); fs.writeFileSync(Q.QUIET_FILE, JSON.stringify({ jobs: [], stopped: { at: new Date().toISOString(), names: ["x"] } })); await c.eval("app.project.openSequence('id-agent')"); return ok; }), /pressed Stop/);
+  assert.deepEqual(w.log, []); Q.end();
+});
+
 test("if the editor opens the agent's sequence, edits stop and it says to ask", async () => {
   on();
   const w = world(), c = wire(w, { idle: 20, premiere: true });
