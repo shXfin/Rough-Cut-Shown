@@ -10,6 +10,8 @@
 //   run style: field 1 = font size (float), field 2 = fill colour, field 4 = stroke colour (both tables of three
 //   bytes: field 0 red, 1 green, 2 blue; a missing channel is 255; no fill table = white), field 5 = stroke on,
 //   field 6 = stroke width (float). Line breaks in text graphics are "\r".
+// Every other setting (RUN and PARA below) was mapped by placing templates in Premiere's older text form, where each
+// setting has a name, letting Premiere rewrite them, and comparing the records; the box fields by rendering.
 // Edits never move existing bytes: new runs, styles, colours and strings are appended at the end, the paragraph's
 // pointers are moved to them, and the old ones stay behind unreferenced (Premiere drops them on its next save).
 // Every edit is checked by reading the whole structure back: everything not asked for must be byte-identical.
@@ -53,6 +55,16 @@ function isString(fb, s) {
   const n = u32(fb, s);
   return n < 65536 && s + 4 + n < fb.length && fb[s + 4 + n] === 0;
 }
+/** The settings of a run's style and of the whole text: field, kind of value, and the value Premiere takes when it's absent. */
+export const RUN = { fill_on: [3, "u8", 1], stroke_on: [5, "u8", 0], tracking: [8, "f32", 0], baseline: [10, "f32", 0], caps: [12, "u8", 0], script: [13, "u8", 0], bold: [14, "u8", 0], italic: [15, "u8", 0] };
+export const PARA = {
+  align: [4, "u8", 0], leading: [6, "f32", 0],
+  shadow_color: [10, "rgb"], shadow_on: [11, "u8", 0], shadow_opacity: [12, "f32", 100], shadow_angle: [13, "f32", 135], shadow_distance: [14, "f32", 10], shadow_size: [15, "f32", 0], shadow_blur: [16, "f32", 0],
+  box_color: [17, "rgb"], box_on: [18, "u8", 0], box_opacity: [19, "f32", 75], box_size: [20, "f32", 10], box_radius: [34, "f32", 0]
+};
+// whole-text fields that hold a plain value; anything else that looks like a pointer to something unknown stops an edit
+const PLAIN = new Set([4, 5, 6, 11, 12, 13, 14, 15, 16, 18, 19, 20, 34, 38, 43, 44]);
+
 const isText = (b) => {
   const t = b.toString("utf8");
   return Buffer.byteLength(t) === b.length && !/[\x00-\x08\x0b\x0c\x0e-\x1f�]/.test(t);
@@ -62,12 +74,16 @@ function classify(fb, p, width) {
   if (p % 4 || width < 4) return null;
   const tgt = p + u32(fb, p);
   if (tgt <= p || tgt >= fb.length) return null;
-  if (isString(fb, tgt) && u32(fb, tgt) > 0 && isText(fb.subarray(tgt + 4, tgt + 4 + u32(fb, tgt)))) return { kind: "string", at: tgt };
-  if (isTable(fb, tgt)) return { kind: "table", at: tgt };
-  const n = u32(fb, tgt);
+  const n = u32(fb, tgt), one = tgt % 4 === 0 && tgt + 8 <= fb.length ? tgt + 4 + u32(fb, tgt + 4) : 0;
+  // a list of one thing can pass for a word of one letter
+  const listOfOne = n === 1 && one > tgt + 4 && one < fb.length && (isTable(fb, one) || (isString(fb, one) && isText(fb.subarray(one + 4, one + 4 + u32(fb, one)))));
+  if (!listOfOne && isString(fb, tgt) && n > 0 && isText(fb.subarray(tgt + 4, tgt + 4 + n))) return { kind: "string", at: tgt };
+  if (!listOfOne && isTable(fb, tgt)) return { kind: "table", at: tgt };
   if (n >= 1 && n <= 512 && tgt % 4 === 0 && tgt + 4 + 4 * n <= fb.length) {
     const els = [];
     for (let e = 0; e < n; e++) els.push(tgt + 4 + 4 * e + u32(fb, tgt + 4 + 4 * e));
+    // words first: the bytes of a font's name can pass for a table
+    if (els.every((x) => x < fb.length && isString(fb, x) && u32(fb, x) > 0 && isText(fb.subarray(x + 4, x + 4 + u32(fb, x))))) return { kind: "strings", at: tgt, els };
     if (els.every((x) => x < fb.length && isTable(fb, x))) return { kind: "tables", at: tgt, els };
     if (els.every((x) => x < fb.length && isString(fb, x))) return { kind: "strings", at: tgt, els };
   }
@@ -176,6 +192,18 @@ export function placeOf(d) {
   return { offset: [f(1), f(2)], bottom_centre: u8At(fb, T1, 4) === 2 && u8At(fb, T1, 5) === 2 };
 }
 
+function settings(fb, t, map) {
+  const out = {};
+  for (const [k, [i, kind, none]] of Object.entries(map)) out[k] = kind === "rgb" ? colourAt(fb, t, i) || [0, 0, 0] : (kind === "f32" ? f32At : u8At)(fb, t, i) ?? none;
+  return out;
+}
+/** Every setting of the text: { run: [RUN values per run], para: PARA values }. */
+export function readLook(d) {
+  checkHead(d);
+  const fb = d.subarray(FBH), p = paragraph(fb);
+  return { run: p.runs.map((r) => settings(fb, r.ST, RUN)), para: settings(fb, p.T1, PARA) };
+}
+
 /** { text, runs: [{ text, fill, size, stroke, stroke_on, stroke_width }], fonts } */
 export function readRecord(d) {
   checkHead(d);
@@ -191,7 +219,8 @@ export function readRecord(d) {
  * New record from `d`:
  *   spec.runs: [{ text, fill? }] replaces the runs (each a copy of the first run's style, with its own fill);
  *   spec.text: one run with this text (refused if the caption has several runs with different styles);
- *   spec.fill / size / stroke / stroke_width: applied to every run; spec.font: replaces the font name(s).
+ *   spec.fill / size / stroke / stroke_width: applied to every run; spec.font: replaces the font name(s);
+ *   spec.run (RUN names) on every run, spec.para (PARA names) on the whole text.
  */
 export function restyle(d, spec) {
   checkHead(d);
@@ -256,6 +285,7 @@ export function restyle(d, spec) {
     c.els.forEach((x, e) => ptr(vec.pos + 4 + 4 * e, copyAny({ kind: c.kind === "tables" ? "table" : "string", at: x })));
     return vec.pos;
   };
+  const values = (map, want = {}) => Object.fromEntries(Object.entries(want).map(([k, v]) => { const [i, kind] = map[k]; return [i, kind === "rgb" ? { ptr: () => colourTable(v) } : { [kind]: Number(v) }]; }));
   const styleOv = (fill) => {
     const ov = {};
     const f = fill || spec.fill;
@@ -264,7 +294,7 @@ export function restyle(d, spec) {
     if (spec.size !== undefined) ov[1] = { f32: spec.size };
     if (spec.stroke_width !== undefined) ov[6] = { f32: spec.stroke_width };
     if (spec.stroke || spec.stroke_width) ov[5] = { u8: 1 };
-    return ov;
+    return Object.assign(ov, values(RUN, spec.run));
   };
 
   let runs;
@@ -282,16 +312,28 @@ export function restyle(d, spec) {
   if (!runs.length || runs.some((r) => !r.text)) throw new Error("every run needs some text");
 
   // new runs vector: each run = copy of its source run with new text and a styled copy of its style
-  const vec = alloc(4 + 4 * runs.length);
-  vec.b.writeUInt32LE(runs.length, 0);
-  runs.forEach((r, e) => {
-    const rt = copyTable(r.from.R, { 0: { ptr: () => newString(r.text) }, 1: { ptr: () => copyTable(r.from.ST, styleOv(r.fill)) } });
-    ptr(vec.pos + 4 + 4 * e, rt);
-  });
-  ptr(para.pv, vec.pos);
-  if (spec.font) {
-    if (!para.fontSlots.length) throw new Error("record has no font list");
-    for (const f of para.fontSlots) ptr(f.slot, newString(spec.font));
+  const newRuns = () => {
+    const vec = alloc(4 + 4 * runs.length);
+    vec.b.writeUInt32LE(runs.length, 0);
+    runs.forEach((r, e) => {
+      const rt = copyTable(r.from.R, { 0: { ptr: () => newString(r.text) }, 1: { ptr: () => copyTable(r.from.ST, styleOv(r.fill)) } });
+      ptr(vec.pos + 4 + 4 * e, rt);
+    });
+    return vec.pos;
+  };
+  if (spec.font && !para.fontSlots.length) throw new Error("record has no font list");
+  const paraOv = values(PARA, spec.para);
+  if (Object.keys(paraOv).length) {
+    // settings of the whole text: the table that holds them is copied to the end as well, with everything under it
+    for (const f of fieldsOf(fb, para.T1)) {
+      const to = f.width >= 4 ? f.p + u32(fb, f.p) : 0;
+      if (!PLAIN.has(f.i) && to > f.p && to < fb.length && to % 4 === 0 && !classify(fb, f.p, f.width)) throw new Error("this text holds something this tool doesn't know; change it in Premiere");
+    }
+    const fonts = () => { const v = alloc(4 + 4 * para.fontSlots.length); v.b.writeUInt32LE(para.fontSlots.length, 0); para.fontSlots.forEach((_, e) => ptr(v.pos + 4 + 4 * e, newString(spec.font || para.fontSlots[e].name))); return v.pos; };
+    ptr(fieldPos(fb, para.T0, 0), copyTable(para.T1, { ...paraOv, 0: { ptr: newRuns }, ...(para.fontSlots.length ? { 1: { ptr: fonts } } : {}) }));
+  } else {
+    ptr(para.pv, newRuns());
+    if (spec.font) for (const f of para.fontSlots) ptr(f.slot, newString(spec.font));
   }
   const out = Buffer.concat([d.subarray(0, FBH), fb, ...tail]);
   out.writeBigUInt64LE(BigInt(out.length - FBH), 0);
@@ -300,7 +342,7 @@ export function restyle(d, spec) {
   const got = readRecord(out);
   const want = runs.map((r) => r.text);
   if (JSON.stringify(got.runs.map((r) => r.text)) !== JSON.stringify(want)) throw new Error("internal check: text didn't come out as asked");
-  const isRunsOrFonts = (k) => k === "root.0.0" || (spec.font && k === "root.0.1");
+  const isRunsOrFonts = (k) => k === "root.0.0" || (spec.font && k === "root.0.1") || Object.keys(paraOv).some((i) => k === `root.0.${i}`);
   const d1 = firstDiff(structure(d, isRunsOrFonts), structure(out, isRunsOrFonts));
   if (d1) throw new Error(`internal check: something outside the runs changed (${d1})`);
   const ofb = out.subarray(FBH), opara = paragraph(ofb);
@@ -320,6 +362,9 @@ export function restyle(d, spec) {
     if (spec.stroke && (!st.stroke || st.stroke.join() !== spec.stroke.join())) throw new Error("internal check: stroke colour didn't take");
     if (spec.stroke_width !== undefined && Math.abs(st.stroke_width - spec.stroke_width) > 0.01) throw new Error("internal check: stroke width didn't take");
   });
+  const look = readLook(out), near = (a, b) => (Array.isArray(b) ? a.join() === b.join() : Math.abs(a - Number(b)) < 0.01);
+  for (const [k, v] of Object.entries(spec.para || {})) if (!near(look.para[k], v)) throw new Error(`internal check: ${k} didn't take`);
+  for (const [k, v] of Object.entries(spec.run || {})) if (!look.run.every((r) => near(r[k], v))) throw new Error(`internal check: ${k} didn't take`);
   if (spec.font && got.fonts.some((n) => n !== spec.font)) throw new Error("internal check: font didn't take");
   if (!spec.font && JSON.stringify(got.fonts) !== JSON.stringify(before.fonts)) throw new Error("internal check: fonts changed");
   return out;

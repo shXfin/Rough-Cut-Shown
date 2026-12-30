@@ -18,7 +18,8 @@
 // bytes and later ones (any tag) are empty references. Checked on real projects: the holder always comes first.
 import crypto from "node:crypto";
 import { topLevel, loadProjectFile } from "./prcaptions.mjs";
-import { readRecord, restyle, highlightRuns, overRuns, parseColour, hex, makeHash, structure } from "./prtext.mjs";
+import { readRecord, readLook, restyle, highlightRuns, overRuns, parseColour, hex, makeHash, structure } from "./prtext.mjs";
+import { lookValues } from "./textlook.mjs";
 
 const VIDEO_MEDIA_TYPE = "228cda18-3625-4d2d-951e-348879e4ed93";
 const TEXT_MATCH = Buffer.from("<MatchName>AE.ADBE Text</MatchName>");
@@ -289,13 +290,15 @@ export function describeLayer(seq, L) {
 
 // ------------------------------------------------------------------ planning edits
 
-const STYLE_KEYS = ["fill", "font", "size", "stroke", "stroke_width"];
+const STYLE_KEYS = ["fill", "font", "size", "stroke", "stroke_width"], SETTINGS = ["run", "para"];
 
-/** Style fields of an edit, parsed: { fill: [r,g,b], font, size, stroke: [r,g,b], stroke_width }. */
+/** Style fields of an edit, parsed: { fill: [r,g,b], font, size, stroke: [r,g,b], stroke_width, run?, para? (textlook.mjs) }. */
 export function styleOf(e, where) {
   const st = {};
-  if (e.fill !== undefined) st.fill = parseColour(e.fill);
-  if (e.stroke !== undefined) st.stroke = parseColour(e.stroke);
+  if (e.fill !== undefined && e.fill !== "none") st.fill = parseColour(e.fill);
+  if (e.stroke !== undefined && e.stroke !== "none") st.stroke = parseColour(e.stroke);
+  const more = lookValues(e, where);
+  for (const k of SETTINGS) if (Object.keys(more[k]).length) st[k] = more[k];
   if (e.font !== undefined) { if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,80}$/.test(e.font)) throw new Error(`${where}: font must be the PostScript name, like Montserrat-Bold or Helvetica-Bold`); st.font = e.font; }
   if (e.size !== undefined) { if (!(e.size > 1 && e.size < 2000)) throw new Error(`${where}: size ${e.size} is out of range`); st.size = Number(e.size); }
   if (e.stroke_width !== undefined) { if (!(e.stroke_width >= 0 && e.stroke_width < 500)) throw new Error(`${where}: stroke_width ${e.stroke_width} is out of range`); st.stroke_width = Number(e.stroke_width); }
@@ -340,11 +343,12 @@ function applyHighlight(s, h, where) {
 }
 function applyStyle(s, sty) {
   for (const k of STYLE_KEYS) if (sty[k] !== undefined) s.style[k] = sty[k];
+  for (const k of SETTINGS) if (sty[k]) s.style[k] = { ...s.style[k], ...sty[k] };
   if (sty.fill && s.runs.length > 1) { s.runs.forEach((r) => (r.fill = sty.fill)); s.runsChanged = true; }
 }
 
 /** restyle() spec + readable notes for a layer whose record is `rec` and wanted state is `s`. */
-function specFor(rec, s) {
+function specFor(rec, s, bytes) {
   const look = lookOf(rec);
   const spec = {};
   const notes = [];
@@ -361,6 +365,14 @@ function specFor(rec, s) {
   if (s.style.size !== undefined && s.style.size !== look.size) { spec.size = s.style.size; notes.push(`size ${look.size === null ? "default" : look.size} -> ${s.style.size}`); }
   if (s.style.stroke && !(look.stroke && look.stroke.colour.join() === s.style.stroke.join())) { spec.stroke = s.style.stroke; notes.push(`outline colour ${look.stroke ? hex(look.stroke.colour) : "none"} -> ${hex(s.style.stroke)}`); }
   if (s.style.stroke_width !== undefined && !(look.stroke && look.stroke.width === s.style.stroke_width)) { spec.stroke_width = s.style.stroke_width; notes.push(`outline width ${look.stroke ? look.stroke.width : "none"} -> ${s.style.stroke_width}`); }
+  if (s.style.run || s.style.para || s.style.fill) {
+    // only what really changes; a new colour also shows a fill that was switched off
+    const now = bytes ? readLook(bytes) : null, same = (a, b) => String(a) === String(b);
+    const run = Object.fromEntries(Object.entries({ ...(s.style.fill && now?.run.some((r) => !r.fill_on) ? { fill_on: 1 } : {}), ...s.style.run }).filter(([k, v]) => !now || now.run.some((r) => !same(r[k], v))));
+    const para = Object.fromEntries(Object.entries(s.style.para || {}).filter(([k, v]) => !now || !same(now.para[k], v)));
+    if (Object.keys(run).length) { spec.run = run; notes.push(Object.entries(run).map(([k, v]) => `${k} ${v}`).join(", ")); }
+    if (Object.keys(para).length) { spec.para = para; notes.push(Object.entries(para).map(([k, v]) => `${k} ${v}`).join(", ")); }
+  }
   return { spec, notes, after };
 }
 
@@ -467,7 +479,7 @@ export function planGraphicEdits(seq, edits) {
     const where = `graphic ${g.n}${g.layers.length > 1 ? ` layer ${L.layer}` : ""}`;
     if (!stateText(s).trim()) throw new Error(`${where}: new text is empty. Delete graphics in Premiere.`);
     let planned;
-    try { planned = specFor(L.rec, s); } catch (e) { throw new Error(`${where}: ${e.message}`); }
+    try { planned = specFor(L.rec, s, L.bytes); } catch (e) { throw new Error(`${where}: ${e.message}`); }
     const { spec, notes, after } = planned;
     const setParams = {};
     if (s.position) {

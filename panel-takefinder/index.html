@@ -59,7 +59,7 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 .st.on .nm{color:#fff}
 .st .pv.title{font-size:12.5px}
 .title b{font-weight:500;display:inline-block;animation:grow 4s cubic-bezier(.16,.8,.3,1) infinite}
-.pv i,#say i{font-style:normal;display:inline-block;white-space:pre;opacity:0;animation:soft 4s ease-out infinite}
+.pv i,#say i{font-style:inherit;display:inline-block;white-space:pre;opacity:0;animation:soft 4s ease-out infinite}
 .pv.title i,#say.title i{animation-name:letter}
 #say i,#say.title b{animation-iteration-count:1;animation-fill-mode:both}
 #say.words i{animation-name:softin}
@@ -95,15 +95,45 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 #fpick b{flex:1;font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fpick:after{content:"";width:7px;height:7px;border:solid #999;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}
 #fstyle{flex:none;width:92px;height:30px;padding:0 6px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:6px;font:inherit;font-size:12px}
-#fonts{display:none;margin-top:6px;border:1px solid #444;border-radius:6px;background:#1a1a1a;overflow:hidden}
-#fonts input{width:100%;height:32px;padding:0 10px;background:#141414;color:#f2f2f2;border:0;border-bottom:1px solid #333;font:inherit;font-size:13px;user-select:text}
-#fonts input:focus{outline:none}
-#flist{height:216px;overflow-y:auto}
-.fo{height:34px;padding:0 10px;display:flex;align-items:center;gap:10px;cursor:pointer;content-visibility:auto;contain-intrinsic-size:34px}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:#191919}
+::-webkit-scrollbar-thumb{min-height:44px;background:#6b6b6b;border:3px solid #191919;border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:#9a9a9a}
+#fpage{display:none;flex:1;min-height:0;flex-direction:column}
+#text.fonts #fpage{display:flex}
+#text.fonts #tbody,#text.fonts #tfoot{display:none}
+#ftop{flex:none;display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+#ftop button{flex:none;height:32px;padding:0 12px;border-radius:6px}
+#fsearch{flex:1;min-width:0;height:32px;padding:0 10px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:6px;font:inherit;font-size:13px;user-select:text}
+#fsearch:focus{outline:none;border-color:var(--blue)}
+#flist{flex:1;min-height:0;overflow-y:scroll}
+.fo{height:56px;padding:7px 12px 0;cursor:pointer;border-bottom:1px solid #2b2b2b;content-visibility:auto;contain-intrinsic-size:56px;overflow:hidden}
 .fo:hover{background:#2a2a2a}.fo.on{background:#24384f}
-.fo span{flex:none;width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:12px}
-.fo i{flex:1;font-style:normal;font-size:16px;line-height:34px;color:#fff;overflow:hidden;white-space:nowrap}
-.fh{padding:7px 10px 3px;color:var(--ink3);font-size:11px}
+.fo span{display:flex;gap:8px;height:16px;line-height:16px;color:var(--ink2);font-size:11.5px;white-space:nowrap}
+.fo span em{margin-left:auto;font-style:normal;color:var(--ink3)}
+.fo i{display:block;font-style:normal;font-size:21px;line-height:30px;height:30px;color:#fff;overflow:hidden;white-space:nowrap}
+.fh{padding:12px 12px 5px;color:var(--ink3);font-size:11.5px}
+.sec{margin:16px -12px 0;padding:12px 12px 0;border-top:1px solid var(--line)}
+.sec h2{display:flex;margin:0;font-size:12.5px;font-weight:600;color:#f2f2f2}
+.sec h2 a{margin-left:auto;font-weight:400;color:#7db8f0;cursor:pointer}
+.seg{display:flex;border:1px solid #444;border-radius:5px;overflow:hidden}
+.seg span{flex:1;min-width:30px;height:26px;line-height:26px;text-align:center;color:#ddd;cursor:pointer;font-size:12.5px}
+.seg span+span{border-left:1px solid #3a3a3a}
+.seg span:hover{background:#333}.seg span.on{background:var(--blue);color:#fff}
+.seg svg{width:14px;height:12px;vertical-align:-1px;stroke:currentColor;stroke-width:1.6;fill:none}
+.sl{display:flex;align-items:center;gap:8px;margin-top:7px;color:var(--ink2);font-size:12px}
+.sl label{flex:none;width:86px;margin:0;font-size:12px;font-weight:400;color:var(--ink2)}
+.sl input[type=range]{flex:1;min-width:0;margin:0;accent-color:#bbb}
+.sl input[type=number],.ap input[type=number]{flex:none;width:50px;height:24px;padding:0 6px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:5px;font:inherit;font-size:12px;text-align:right;-webkit-appearance:none;user-select:text}
+input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.sl input:focus{outline:none;border-color:var(--blue)}
+.ap{display:flex;align-items:center;gap:9px;margin-top:11px;color:#f2f2f2;font-size:12.5px}
+.ap>label{display:flex;align-items:center;gap:7px;width:104px;margin:0;font-size:12.5px;font-weight:400;color:#f2f2f2;cursor:pointer}
+.ap input[type=checkbox]{margin:0;accent-color:var(--blue)}
+.sw{width:30px;height:20px;border-radius:4px;border:1px solid #777;cursor:pointer}
+.sw.on{box-shadow:0 0 0 2px var(--blue)}
+.sub{display:none;padding-left:22px}.sub.on{display:block}
+#blend{flex:1;min-width:0;height:28px;padding:0 6px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:6px;font:inherit;font-size:12px}
 #inks{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
 #wheelb{width:24px;height:24px;border-radius:50%;border:1px solid #666;cursor:pointer;background:conic-gradient(red,#ff0,lime,aqua,blue,#f0f,red)}
 #wheelb.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #999}
@@ -156,7 +186,7 @@ body.text #copy{margin-top:8px}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v27</span></h1>
+  <h1>Take Finder<span class="v">v28</span></h1>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
@@ -184,23 +214,50 @@ body.text #copy{margin-top:8px}
     <div id="frame"><div class="line v"></div><div class="line h"></div><div id="dots"></div><div id="say"></div></div>
     <div id="wname"></div>
     <div id="styles"></div>
-    <div class="row"><label>Font</label><div id="fpick"><b></b></div><select id="fstyle" title="Weight"></select></div>
-    <div id="fonts"><input id="fsearch" placeholder="Search fonts"><div id="flist"></div></div>
-    <div class="row"><label>Color</label><div id="inks"></div></div>
-    <div id="wheel"><div id="disc"><div id="dshade"></div><div id="dpin"></div></div><div id="wside"><span>Brightness</span><input id="light" type="range" min="0" max="100"><span>Color code</span><input id="hex" maxlength="7" spellcheck="false"></div></div>
-    <div class="row"><label>Size</label><div class="step" id="nsize"><span data-d="-5">&minus;</span><b></b><span data-d="5">+</span></div></div>
+    <div class="sec"><h2>Text<a id="reset">Reset</a></h2>
+      <div class="row"><label>Font</label><div id="fpick"><b></b></div><select id="fstyle" title="Weight"></select></div>
+      <div class="row"><label>Size</label><div class="step" id="nsize"><span data-d="-5">&minus;</span><b></b><span data-d="5">+</span></div><span style="flex:1"></span>
+        <div class="seg" id="align"><span data-v="left" title="Left align"><svg viewBox="0 0 14 12"><path d="M0 1h14M0 6h9M0 11h12"/></svg></span><span data-v="center" title="Center align"><svg viewBox="0 0 14 12"><path d="M0 1h14M2.500 6h9M1 11h12"/></svg></span><span data-v="right" title="Right align"><svg viewBox="0 0 14 12"><path d="M0 1h14M5 6h9M2 11h12"/></svg></span></div></div>
+      <div class="row"><div class="seg" id="faux" style="flex:1"><span data-k="bold" title="Faux Bold"><b>B</b></span><span data-k="italic" title="Faux Italic"><i>I</i></span><span data-k="caps" data-v="all" title="All Caps">TT</span><span data-k="caps" data-v="small" title="Small Caps">T<small>T</small></span><span data-k="script" data-v="super" title="Superscript">T<sup style="font-size:8px;line-height:0">1</sup></span><span data-k="script" data-v="sub" title="Subscript">T<sub style="font-size:8px;line-height:0">1</sub></span></div></div>
+      <div data-sl="tracking" data-n="Tracking" data-min="-100" data-max="400"></div>
+      <div data-sl="leading" data-n="Leading" data-min="-100" data-max="200"></div>
+      <div data-sl="baseline" data-n="Baseline Shift" data-min="-100" data-max="100"></div>
+    </div>
+    <div class="sec"><h2>Appearance</h2>
+      <div class="ap"><label><input type="checkbox" data-on="fill">Fill</label><div id="inks"></div></div>
+      <div id="wheel"><div id="disc"><div id="dshade"></div><div id="dpin"></div></div><div id="wside"><span>Brightness</span><input id="light" type="range" min="0" max="100"><span>Color code</span><input id="hex" maxlength="7" spellcheck="false"></div></div>
+      <div class="ap"><label><input type="checkbox" data-on="stroke">Stroke</label><div class="sw" data-sw="stroke"></div></div>
+      <div class="sub" data-sub="stroke"><div data-sl="stroke.width" data-n="Width" data-min="1" data-max="60"></div></div>
+      <div class="ap"><label><input type="checkbox" data-on="background">Background</label><div class="sw" data-sw="background"></div></div>
+      <div class="sub" data-sub="background"><div data-sl="background.opacity" data-n="Opacity" data-min="0" data-max="100"></div><div data-sl="background.size" data-n="Size" data-min="0" data-max="150"></div><div data-sl="background.radius" data-n="Corner Radius" data-min="0" data-max="150"></div></div>
+      <div class="ap"><label><input type="checkbox" data-on="shadow">Shadow</label><div class="sw" data-sw="shadow"></div></div>
+      <div class="sub" data-sub="shadow"><div data-sl="shadow.opacity" data-n="Opacity" data-min="0" data-max="100"></div><div data-sl="shadow.angle" data-n="Angle" data-min="0" data-max="360"></div><div data-sl="shadow.distance" data-n="Distance" data-min="0" data-max="100"></div><div data-sl="shadow.size" data-n="Size" data-min="0" data-max="50"></div><div data-sl="shadow.blur" data-n="Blur" data-min="0" data-max="200"></div></div>
+    </div>
+    <div class="sec"><h2>Opacity</h2>
+      <div data-sl="opacity" data-n="Opacity" data-min="0" data-max="100"></div>
+      <div class="sl"><label>Blend Mode</label><select id="blend"></select></div>
+    </div>
     <div id="old">
       <h2>Change text already in the timeline</h2>
       <div id="which"><span data-w="all">All in this sequence</span><span data-w="selected">Only selected</span></div>
       <div id="what">
         <label><input type="checkbox" id="cfont">Font <em id="cfname"></em></label>
-        <label><input type="checkbox" id="ccolor">Color <span id="cdot"></span></label>
+        <label><input type="checkbox" id="cfill">Fill <span id="cdot"></span></label>
+        <label><input type="checkbox" id="cletters">Style and spacing</label>
+        <label><input type="checkbox" id="cstroke">Stroke</label>
+        <label><input type="checkbox" id="cbackground">Background</label>
+        <label><input type="checkbox" id="cshadow">Shadow</label>
+        <label><input type="checkbox" id="copacity">Opacity and blend</label>
         <label><input type="checkbox" id="csize">Size</label><div class="step" id="osize"><span data-d="-5">&minus;</span><b></b><span data-d="5">+</span></div>
       </div>
       <button id="change" class="main">Change</button>
       <button id="undo">Put the old look back</button>
       <div id="ostat"></div>
     </div>
+  </div>
+  <div id="fpage">
+    <div id="ftop"><button id="fback">Back</button><input id="fsearch" placeholder="Search fonts"></div>
+    <div id="flist"></div>
   </div>
   <div id="tfoot">
     <div id="opts"><span id="toold">Change existing text</span><span style="flex:1"></span><span>Stays for</span><input id="secs" value="3" title="Seconds on screen"><span>seconds</span></div>
@@ -209,7 +266,7 @@ body.text #copy{margin-top:8px}
   </div>
 </div>
 <script>
-// Take Finder v27. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v28. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -515,16 +572,45 @@ function drawFrame(replay = true){
   $("dots").innerHTML = Object.keys(S).filter(k => !(seq.w < seq.h && k === "right")).map(k => `<div class="dot ${k === w ? "on" : ""}" data-p="${k}" title="${S[k][4]}" style="left:${(S[k][2] ? S[k][0] : S[k][0] + (k === "right" ? .16 : .12)) * W}px;top:${S[k][1] * H}px"></div>`).join("");
   const text = $("words").value.trim() || "Your words", html = preview(now.kind, text);
   say.className = now.kind + (replay ? "" : " still"); say.style.fontSize = Math.max(7, now.size * grow / 100 * Math.min(W, H)) + "px"; say.style.fontFamily = face(font || now.font || "HelveticaNeue-Medium"); say.style.fontWeight = "normal";
-  say.style.color = own ? now.fill : ink;
+  say.style.color = own ? now.fill : ink; dress(say, W / seq.w, own ? now.fill : ink, now);
   if (replay || say.dataset.h !== html) { say.innerHTML = html; say.dataset.h = html; }
   const spot = Array.isArray(w) ? [w[0], w[1], 1, .84] : S[w];
-  say.style.width = "auto"; say.style.maxWidth = spot[3] * W + 10 + "px"; say.style.left = "0"; say.style.top = "0"; say.style.textAlign = spot[2] ? "center" : "left";
-  const bw = say.offsetWidth, bh = say.offsetHeight, x = spot[0] * W - (spot[2] ? bw / 2 : 5), y = spot[1] * H - bh / 2;
+  say.style.width = "auto"; say.style.maxWidth = spot[3] * W + 10 + "px"; say.style.left = "0"; say.style.top = "0"; say.style.textAlign = L.align || (spot[2] ? "center" : "left");
+  const bw = say.offsetWidth, bh = say.offsetHeight, x = spot[0] * W - (spot[2] ? bw / 2 : 5), y = spot[1] * H - bh / 2 - (L.baseline * W / seq.w);
   say.style.left = Math.max(0, Math.min(W - bw, x)) + "px"; say.style.top = Math.max(0, Math.min(H - bh, y)) + "px";
   $("wname").textContent = Array.isArray(w) ? "Your own spot" : S[w][4];
   drawLook(own ? now.fill : ink);
 }
-// ---------- font, colour and size: for new text, and for text that is already there ----------
+// ---------- Premiere's own text options, by Premiere's names, for new text and for text that is already there ----------
+const NORMAL = {bold: false, italic: false, caps: "none", script: "normal", tracking: 0, leading: 0, baseline: 0, align: "", fill: true, opacity: 100, blend: "normal",
+  stroke: {on: false, color: "#000000", width: 6}, background: {on: false, color: "#000000", opacity: 75, size: 20, radius: 0}, shadow: {on: false, color: "#000000", opacity: 75, angle: 135, distance: 10, size: 0, blur: 40}};
+const BLENDS = [["Normal", "Dissolve"], ["Darken", "Multiply", "Color Burn", "Linear Burn", "Darker Color"], ["Lighten", "Screen", "Color Dodge", "Linear Dodge (Add)", "Lighter Color"], ["Overlay", "Soft Light", "Hard Light", "Vivid Light", "Linear Light", "Pin Light", "Hard Mix"], ["Difference", "Exclusion", "Subtract", "Divide"], ["Hue", "Saturation", "Color", "Luminosity"]];
+const copyOf = o => JSON.parse(JSON.stringify(o));
+let L = copyOf(NORMAL); try { const was = JSON.parse(store("look")) || {}; for (const k in L) if (k in was) L[k] = typeof L[k] === "object" ? {...L[k], ...was[k]} : was[k]; } catch (e) {}
+const at = path => path.split(".").reduce((o, k) => o[k], L), groupOf = path => ({tracking: "letters", leading: "letters", baseline: "letters", bold: "letters", italic: "letters", caps: "letters", script: "letters", align: "letters", blend: "opacity"})[path.split(".")[0]] || path.split(".")[0];
+function put(path, v){ const k = path.split("."), o = k.length > 1 ? L[k[0]] : L; o[k[k.length - 1]] = v; store("look", JSON.stringify(L)); $("c" + groupOf(path)).checked = true; drawFrame(false); }
+/** The options as the bridge takes them; only: these groups in full, else just what isn't normal. */
+function lookArgs(only){
+  const o = {}, g = k => (only ? only.includes(k) : true), put1 = (k, v, none) => { if (only || v !== none) o[k] = v; };
+  if (g("letters")) { for (const k of ["bold", "italic", "caps", "script", "tracking", "leading", "baseline"]) put1(k, L[k], NORMAL[k]); if (L.align) o.align = L.align; }
+  if (g("stroke")) { if (L.stroke.on) { o.stroke = L.stroke.color; o.stroke_width = L.stroke.width; } else if (only) o.stroke = "none"; }
+  for (const k of ["background", "shadow"]) if (g(k)) { const {on, ...v} = L[k]; if (on) o[k] = v; else if (only) o[k] = "none"; }
+  if (g("opacity")) { put1("opacity", L.opacity, 100); put1("blend", L.blend, "normal"); }
+  return o;
+}
+const rgba = (x, o) => `rgba(${[1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)).join(",")},${o / 100})`;
+// the same look on the little frame, as near as a web page can draw it
+function dress(say, k, color, now){
+  const s = say.style, B = L.background, S = L.shadow, O = L.stroke, sh = [];
+  s.fontWeight = L.bold ? "bold" : "normal"; s.fontStyle = L.italic ? "italic" : "normal"; s.textTransform = L.caps === "all" ? "uppercase" : "none"; s.fontVariantCaps = L.caps === "small" ? "small-caps" : "normal";
+  s.letterSpacing = L.tracking / 1000 + "em"; s.lineHeight = `calc(${now.kind === "words" ? 1.15 : 1.2}em + ${L.leading * k}px)`;
+  if (L.script !== "normal") s.fontSize = parseFloat(s.fontSize) * .583 + "px";
+  s.webkitTextStroke = !L.fill && O.on ? `${Math.max(.6, O.width * k)}px ${O.color}` : "0"; s.color = L.fill ? color : "transparent";
+  if (O.on && L.fill) for (let i = 0; i < 16; i++) { const r = Math.max(.6, O.width * k), a = i * Math.PI / 8; sh.push(`${(r * Math.cos(a)).toFixed(2)}px ${(r * Math.sin(a)).toFixed(2)}px 0 ${O.color}`); }
+  if (S.on) { const a = S.angle * Math.PI / 180; sh.push(`${(Math.sin(a) * S.distance * k).toFixed(2)}px ${(-Math.cos(a) * S.distance * k).toFixed(2)}px ${(S.blur * k / 2).toFixed(2)}px ${rgba(S.color, S.opacity)}`); }
+  s.textShadow = sh.join(",") || "none"; s.background = B.on ? rgba(B.color, B.opacity) : "none"; s.borderRadius = B.on ? B.radius * k + "px" : ""; s.boxShadow = B.on ? `0 0 0 ${B.size * k}px ${rgba(B.color, B.opacity)}` : "";
+  s.opacity = L.opacity / 100; s.mixBlendMode = /^(multiply|screen|overlay|darken|lighten|color dodge|color burn|hard light|soft light|difference|exclusion|hue|saturation|color|luminosity)$/.test(L.blend) ? L.blend.replace(" ", "-") : "normal"; s.top = L.baseline * -k + "px";
+}
 let font = store("font") || "", grow = Number(store("grow")) || 100, regrow = 100, FONTS = null, which = store("which") || "all";
 const faces = {}, stock = "HelveticaNeue-Medium";
 // a font by its PostScript name, exactly the one Premiere gets
@@ -532,14 +618,16 @@ function face(ps){ if (!faces[ps]) { faces[ps] = "tf" + Object.keys(faces).lengt
 // The fonts Premiere itself offers, from the list it keeps: the Mac knows more, and for those Premiere would show another
 // font without a word. One installed after Premiere wrote its list is added; without a list, the Mac's own is used.
 const heavy = kind => { const b = [[/thin|hair/i, 1], [/(extra|ultra) ?light/i, 2], [/light/i, 3], [/medium/i, 5], [/(semi|demi) ?bold/i, 6], [/(extra|ultra) ?bold|heavy/i, 8], [/bold/i, 7], [/black/i, 9]].find(x => x[0].test(kind)); return b ? b[1] + 1 : 5; };
+let others = new Set();   // fonts for other alphabets, and symbols: at the end of the list
 function premiereList(){
   const fs = need("fs"), top = need("os").homedir() + "/Library/Caches/Adobe/", inside = d => { try { return fs.readdirSync(d).map(n => d + n + "/"); } catch (e) { return []; } };
   const all = inside(top).filter(d => /Premiere Pro/.test(d)).flatMap(inside).map(d => d + "Typesupport/AdobeFnt_OSFonts.lst").map(f => { try { return {f, at: fs.statSync(f).mtimeMs}; } catch (e) { return null; } }).filter(Boolean).sort((a, b) => b.at - a.at)[0];
   if (!all) return null;
   let not = new Set(), also = []; try { const c = JSON.parse(fs.readFileSync(bridgeDir() + "/fonts-checked.json", "utf8")); not = new Set(c.not_shown); also = c.also_shown; } catch (e) {}   // rendered once to see (bridge/test/scratch-fonts.mjs)
-  const fam = {}, get = (r, k) => (r.match(new RegExp("^" + k + ":(.*?)\\r?$", "m")) || [])[1] || "";
+  const fam = {}, latin = new Set(), get = (r, k) => (r.match(new RegExp("^" + k + ":(.*?)\\r?$", "m")) || [])[1] || "";
   for (const r of fs.readFileSync(all.f, "utf8").split("%BeginFont").slice(1)) {
     const file = get(r, "OutlineFileName"), own = get(r, "FontName"), each = (file.match(/#postscript-name=(\S+)/) || [])[1], ps = each && !each.startsWith(own + "_") ? each : own, n = get(r, "FamilyName"); if (!ps || !n || /^\./.test(n) || /\.app\/Contents\//.test(file)) continue;
+    if (/WritingScript:Roman/.test(r) && !/symbol|emoji|dings|dingbat|ornament/i.test(n)) latin.add(n);
     if (not.has(ps)) continue; const l = fam[n] = fam[n] || []; if (l.some(m => m[0] === ps)) continue;
     // the weights inside a variable font all call themselves the same; their name tells them apart
     let kind = ps === own ? get(r, "StyleName") || "Regular" : ps.split("-").pop().replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -548,13 +636,15 @@ function premiereList(){
   }
   for (const [n, ps, kind] of also) { const l = fam[n] = fam[n] || []; if (!l.some(m => m[0] === ps)) l.push([ps, kind, heavy(kind), /italic|oblique/i.test(kind) ? 1 : 0]); }
   const list = Object.keys(fam).map(n => [n, fam[n].sort((a, b) => a[2] - b[2] || a[3] - b[3])]);
+  for (const [n] of also) latin.add(n);
+  others = new Set(list.map(f => f[0]).filter(n => !latin.has(n)));
   return list.length ? {list, at: all.at, not} : null;
 }
 const newerFonts = at => { const fs = need("fs"), h = need("os").homedir(); return [h + "/Library/Fonts", "/Library/Fonts", h + "/Library/Application Support/Adobe/CoreSync/plugins/livetype/.r"].some(d => { try { return fs.statSync(d).mtimeMs > at; } catch (e) { return false; } }); };
 let fontsAt = 0;
 function loadFonts(){
   let mine = null; try { mine = premiereList(); } catch (e) {}
-  const more = !!mine && newerFonts(mine.at), sorted = l => l.filter(f => f[1].length).sort((a, b) => a[0].localeCompare(b[0]));
+  const more = !!mine && newerFonts(mine.at), sorted = l => l.filter(f => f[1].length).sort((a, b) => others.has(a[0]) - others.has(b[0]) || a[0].localeCompare(b[0]));
   if (mine && !more) { if (!FONTS || fontsAt !== mine.at) { FONTS = sorted(mine.list); fontsAt = mine.at; } return Promise.resolve(FONTS); }
   return new Promise((ok, no) => {
     const js = 'ObjC.import("AppKit"); var m = $.NSFontManager.sharedFontManager, o = []; ObjC.deepUnwrap(m.availableFontFamilies).forEach(function (n) { if (n.charAt(0) !== ".") o.push([n, (ObjC.deepUnwrap(m.availableMembersOfFontFamily(n)) || []).map(function (x) { var f = $.NSFont.fontWithNameSize(x[0], 12), u = f.isNil() ? f : f.fontDescriptor.objectForKey("NSCTFontFileURLAttribute"); return [x[0], x[1], x[2], 0, u.isNil() ? "" : ObjC.unwrap(u.path)]; })]); }); JSON.stringify(o)';
@@ -571,26 +661,33 @@ const nameOf = ps => { const f = familyOf(ps), m = f && f[1].find(x => x[0] === 
 function recent(key, v, most){ let l = []; try { l = JSON.parse(store(key)) || []; } catch (e) {} if (v) { l = [v, ...l.filter(x => x !== v)].slice(0, most); store(key, JSON.stringify(l)); } return l; }
 function setFont(ps, touch = true){ font = ps; store("font", ps); if (touch) $("cfont").checked = true; drawFrame(false); }
 function drawFonts(){
-  const q = $("fsearch").value.trim().toLowerCase(), now = familyOf(font || nowStyle().font || stock), show = ($("words").value.trim().split("\n")[0] || "The quick fox").slice(0, 24);
-  const line = f => `<div class="fo ${f === now ? "on" : ""}" data-f="${esc(f[0])}"><span title="${esc(f[0])}">${esc(f[0])}</span><i style="font-family:'${esc(f[0]).replace(/'/g, "\\'")}'">${esc(show)}</i></div>`;
-  const hit = (FONTS || []).filter(f => !q || f[0].toLowerCase().includes(q)), used = q ? [] : recent("fonts").map(n => (FONTS || []).find(f => f[0] === n)).filter(Boolean);
-  $("flist").innerHTML = !FONTS ? '<div class="fh">Reading your fonts...</div>' : (used.length ? '<div class="fh">Used before</div>' + used.map(line).join("") + '<div class="fh">All fonts</div>' : "") + (hit.map(line).join("") || '<div class="fh">No font with that name on this Mac.</div>');
+  const q = $("fsearch").value.trim().toLowerCase(), now = familyOf(font || nowStyle().font || stock), show = ($("words").value.trim().split("\n")[0] || "The quick fox").slice(0, 40);
+  const line = f => `<div class="fo ${f === now ? "on" : ""}" data-f="${esc(f[0])}"><span>${esc(f[0])}<em>${f[1].length > 1 ? f[1].length + " weights" : ""}</em></span><i style="font-family:'${esc(f[0]).replace(/'/g, "\\'")}'">${esc(show)}</i></div>`;
+  const hit = (FONTS || []).filter(f => !q || f[0].toLowerCase().includes(q)), used = q ? [] : recent("fonts").map(n => (FONTS || []).find(f => f[0] === n)).filter(Boolean), part = (name, l) => l.length ? `<div class="fh">${name}</div>` + l.map(line).join("") : "";
+  $("flist").innerHTML = !FONTS ? '<div class="fh">Reading your fonts...</div>' : hit.length ? part("Used before", used) + part(q ? "Found" : "All fonts", hit.filter(f => !others.has(f[0]))) + part("Other alphabets and symbols", hit.filter(f => others.has(f[0]))) : '<div class="fh">Premiere has no font with that name.</div>';
 }
 $("flist").onclick = e => { const el = e.target.closest(".fo"); if (!el) return; const f = FONTS.find(x => x[0] === el.dataset.f), old = familyOf(font), was = old && old[1].find(m => m[0] === font);
   // the same weight as before when the new font has it, else the plainest one
   const pick = (was && f[1].find(m => m[1] === was[1])) || f[1].find(m => /^(regular|roman|book|medium)$/i.test(m[1])) || f[1].slice().sort((a, b) => Math.abs(a[2] - 5) - Math.abs(b[2] - 5))[0];
   recent("fonts", f[0], 5); showFonts(false); setFont(pick[0]); };
-function showFonts(on){ $("fonts").style.display = on ? "block" : "none"; $("fpick").classList.toggle("on", on); if (!on) return; $("fsearch").value = ""; drawFonts(); $("flist").scrollTop = 0; $("fsearch").focus(); loadFonts().then(drawFonts, e => { $("flist").textContent = e.message; }); }
-$("fpick").onclick = () => showFonts($("fonts").style.display !== "block");
-$("fsearch").oninput = drawFonts; $("fsearch").onkeydown = e => { if (e.key === "Escape") showFonts(false); if (e.key === "Enter") { const f = $("flist").querySelector(".fo"); if (f) f.click(); } };
+function showFonts(on){
+  $("text").classList.toggle("fonts", on); if (!on) { drawFrame(false); return; }
+  const go = () => { drawFonts(); const el = $("flist").querySelector(".fo.on"); if (el && !recent("fonts").length) el.scrollIntoView({block: "center"}); };
+  $("fsearch").value = ""; drawFonts(); $("flist").scrollTop = 0; $("fsearch").focus(); loadFonts().then(go, e => { $("flist").textContent = e.message; });
+}
+$("fpick").onclick = () => showFonts(true); $("fback").onclick = () => showFonts(false);
+$("fsearch").oninput = () => { drawFonts(); $("flist").scrollTop = 0; }; $("fsearch").onkeydown = e => { if (e.key === "Escape") showFonts(false); if (e.key === "Enter") { const f = $("flist").querySelector(".fo"); if (f) f.click(); } };
 $("fstyle").onchange = () => setFont($("fstyle").value);
 
 const HEX = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i, toHex = (r, g, b) => "#" + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase();
 function hsvHex(h, s, v){ const f = n => { const k = (n + h / 60) % 6; return 255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))); }; return toHex(f(5), f(3), f(1)); }
 function hexHsv(x){ const [r, g, b] = [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), c = v - Math.min(r, g, b); return [c ? (60 * (v === r ? (g - b) / c : v === g ? 2 + (b - r) / c : 4 + (r - g) / c) + 360) % 360 : 0, v ? c / v : 0, v]; }
 let hsv = hexHsv(ink);
-function setInk(c, from){ ink = c; store("ink", c); $("ccolor").checked = true; if (from !== "wheel") hsv = hexHsv(c); drawFrame(false); }
-const keepInk = () => { if (!["#FFFFFF", "#141414"].includes(ink)) recent("inks", ink, 5); drawLook(ink); };
+let wheelFor = "";   // which color the wheel is changing: fill, stroke, background or shadow
+const colorOf = k => (k === "fill" || !k ? ink : L[k].color);
+function setInk(c, from){ if (from !== "wheel") hsv = hexHsv(c); if (wheelFor && wheelFor !== "fill" && from !== "fill") { put(wheelFor + ".color", c); return; } ink = c; store("ink", c); $("cfill").checked = true; drawFrame(false); }
+function openWheel(k, row){ wheelFor = wheelFor === k ? "" : k; if (wheelFor) { row.after($("wheel")); hsv = hexHsv(colorOf(k)); } $("wheel").style.display = wheelFor ? "flex" : "none"; drawFrame(false); }
+const keepInk = () => { const c = colorOf(wheelFor); if (!["#FFFFFF", "#141414"].includes(c)) recent("inks", c, 5); drawFrame(false); };
 // the wheel: direction is the colour, distance from the middle how strong it is
 $("disc").onpointerdown = e => {
   const box = $("disc").getBoundingClientRect(), R = box.width / 2;
@@ -600,8 +697,21 @@ $("disc").onpointerdown = e => {
 };
 $("light").oninput = () => { hsv[2] = $("light").value / 100; setInk(hsvHex(...hsv), "wheel"); }; $("light").onchange = keepInk;
 $("hex").oninput = () => { const m = $("hex").value.trim().match(HEX); if (m) { const h = m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1]; if (m[1].length === 6) setInk("#" + h.toUpperCase()); } };
-$("hex").onchange = () => { const m = $("hex").value.trim().match(HEX); if (m) { setInk("#" + (m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1]).toUpperCase()); keepInk(); } $("hex").value = ink; };
-$("inks").onclick = e => { if (e.target.id === "wheelb") { const on = $("wheel").style.display !== "flex"; $("wheel").style.display = on ? "flex" : "none"; drawLook(ink); } else if (e.target.dataset.c) setInk(e.target.dataset.c); };
+$("hex").onchange = () => { const m = $("hex").value.trim().match(HEX); if (m) { setInk("#" + (m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1]).toUpperCase()); keepInk(); } $("hex").value = colorOf(wheelFor); };
+$("inks").onclick = e => { if (e.target.id === "wheelb") openWheel("fill", $("inks").parentNode); else if (e.target.dataset.c) { if (wheelFor === "fill") hsv = hexHsv(e.target.dataset.c); setInk(e.target.dataset.c, "fill"); } };
+
+document.querySelectorAll("[data-sl]").forEach(el => {
+  const k = el.dataset.sl; el.className = "sl"; el.innerHTML = `<label>${el.dataset.n}</label><input type="range" min="${el.dataset.min}" max="${el.dataset.max}" value="0"><input type="number" value="0">`;
+  const [, r, n] = el.children; r.oninput = () => put(k, Number(r.value)); n.oninput = () => { const v = Number(n.value); if (n.value !== "" && Number.isFinite(v)) put(k, Math.max(k === "tracking" || k === "leading" || k === "baseline" ? -500 : 0, Math.min(/opacity$/.test(k) ? 100 : 1000, v))); }; n.onblur = () => drawFrame(false);
+  r.ondblclick = () => put(k, k.split(".").reduce((o, x) => o[x], NORMAL));   // double-click: back to normal
+});
+document.querySelectorAll("[data-on]").forEach(el => el.onchange = () => { const k = el.dataset.on; if (k === "fill") put("fill", el.checked); else put(k + ".on", el.checked); });
+document.querySelectorAll("[data-sw]").forEach(el => el.onclick = () => { const k = el.dataset.sw; if (!L[k].on) put(k + ".on", true); openWheel(k, el.parentNode); });
+$("align").onclick = e => { const el = e.target.closest("[data-v]"); if (el) put("align", L.align === el.dataset.v ? "" : el.dataset.v); };
+$("faux").onclick = e => { const el = e.target.closest("[data-k]"); if (!el) return; const {k, v} = el.dataset; put(k, v ? (L[k] === v ? NORMAL[k] : v) : !L[k]); };
+$("blend").innerHTML = BLENDS.map(g => `<optgroup label="${"\u2500".repeat(8)}">${g.map(b => `<option value="${b.toLowerCase().replace(" (add)", "")}">${b}</option>`).join("")}</optgroup>`).join(""); $("blend").onchange = () => put("blend", $("blend").value);
+const GROUPS = ["font", "fill", "letters", "stroke", "background", "shadow", "opacity", "size"];
+$("reset").onclick = () => { L = copyOf(NORMAL); store("look", ""); font = ""; store("font", ""); ink = "#FFFFFF"; store("ink", ""); grow = 100; store("grow", "100"); hsv = hexHsv(ink); GROUPS.forEach(g => $("c" + g).checked = false); if (wheelFor) openWheel(wheelFor); else drawFrame(false); };
 
 function stepper(id, get, set){ $(id).querySelectorAll("span").forEach(el => el.onclick = () => { set(Math.max(30, Math.min(300, get() + Number(el.dataset.d)))); drawFrame(false); }); }
 stepper("nsize", () => grow, v => { grow = v; store("grow", v); });
@@ -610,19 +720,26 @@ function drawLook(shown){
   const ps = font || nowStyle().font || stock, f = familyOf(ps);
   $("fpick").querySelector("b").textContent = f ? f[0] : nameOf(ps); $("fpick").querySelector("b").style.fontFamily = face(ps);
   const list = f ? f[1] : [[ps, "..."]], sig = ps + list.length; if ($("fstyle").dataset.s !== sig) { $("fstyle").dataset.s = sig; $("fstyle").innerHTML = list.map(m => `<option value="${esc(m[0])}" ${m[0] === ps ? "selected" : ""}>${esc(m[1])}</option>`).join(""); }
-  const open = $("wheel").style.display === "flex";
+  document.querySelectorAll("[data-sl]").forEach(el => { const v = at(el.dataset.sl), [, r, n] = el.children; r.value = v; if (document.activeElement !== n) n.value = Math.round(v * 10) / 10; });
+  document.querySelectorAll("[data-on]").forEach(el => { const k = el.dataset.on; el.checked = k === "fill" ? L.fill : L[k].on; });
+  document.querySelectorAll("[data-sub]").forEach(el => el.classList.toggle("on", L[el.dataset.sub].on));
+  document.querySelectorAll("[data-sw]").forEach(el => { el.style.background = L[el.dataset.sw].color; el.classList.toggle("on", wheelFor === el.dataset.sw); });
+  document.querySelectorAll("#align span").forEach(el => el.classList.toggle("on", L.align === el.dataset.v));
+  document.querySelectorAll("#faux span").forEach(el => el.classList.toggle("on", el.dataset.v ? L[el.dataset.k] === el.dataset.v : !!L[el.dataset.k]));
+  $("blend").value = L.blend;
+  const open = wheelFor === "fill", picked = wheelFor && wheelFor !== "fill" ? L[wheelFor].color : shown;
   $("inks").innerHTML = ["#FFFFFF", "#141414", ...recent("inks")].map(c => `<span class="ink ${c === shown ? "on" : ""}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></span>`).join("") + `<span id="wheelb" class="${open ? "on" : ""}" title="Pick any color"></span>`;
-  const a = hsv[0] * Math.PI / 180, r = hsv[1] * 66; $("dpin").style.left = 66 + r * Math.cos(a) + "px"; $("dpin").style.top = 66 - r * Math.sin(a) + "px"; $("dpin").style.background = shown; $("dshade").style.opacity = (1 - hsv[2]) * .85;
-  if (document.activeElement !== $("light")) $("light").value = Math.round(hsv[2] * 100); if (document.activeElement !== $("hex")) $("hex").value = shown;
+  const a = hsv[0] * Math.PI / 180, r = hsv[1] * 66; $("dpin").style.left = 66 + r * Math.cos(a) + "px"; $("dpin").style.top = 66 - r * Math.sin(a) + "px"; $("dpin").style.background = picked; $("dshade").style.opacity = (1 - hsv[2]) * .85;
+  if (document.activeElement !== $("light")) $("light").value = Math.round(hsv[2] * 100); if (document.activeElement !== $("hex")) $("hex").value = picked;
   $("nsize").querySelector("b").textContent = grow + "%"; $("osize").querySelector("b").textContent = regrow + "%";
   $("cfname").textContent = nameOf(ps); $("cdot").style.background = shown;
   document.querySelectorAll("#which span").forEach(el => el.classList.toggle("on", el.dataset.w === which));
-  $("change").textContent = which === "all" ? "Change all text in this sequence" : "Change selected text"; $("change").disabled = busyText || !(["cfont", "ccolor", "csize"].some(i => $(i).checked));
+  $("change").textContent = which === "all" ? "Change all text in this sequence" : "Change selected text"; $("change").disabled = busyText || !GROUPS.some(g => $("c" + g).checked);
 }
 let busyText = false;
 $("toold").onclick = () => $("old").scrollIntoView({behavior: "smooth", block: "end"});
 document.querySelectorAll("#which span").forEach(el => el.onclick = () => { which = el.dataset.w; store("which", which); drawFrame(false); });
-["cfont", "ccolor", "csize"].forEach(i => $(i).onchange = () => drawFrame(false));
+GROUPS.forEach(g => $("c" + g).onchange = () => drawFrame(false));
 function ostat(m, bad){ $("ostat").textContent = m; $("ostat").className = bad ? "bad" : ""; }
 async function restyle(args, doing, said){
   if (busyText) return; busyText = true; $("undo").disabled = true; drawFrame(false);
@@ -630,8 +747,8 @@ async function restyle(args, doing, said){
   try { const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first."); const r = JSON.parse(await runBridge("premiere_restyle_text", {sequence_id: pos.id, ...args}, 900000)); clearInterval(t); said(r); } catch (e) { clearInterval(t); ostat(e.message, true); }
   busyText = false; $("undo").disabled = false; drawFrame(false);
 }
-const extras = r => ["made_smaller", "size_kept", "locked", "not_found", "by_hand", "left_alone"].filter(k => r[k]).map(k => "\n" + r[k][0].toUpperCase() + r[k].slice(1) + ".").join("");
-$("change").onclick = () => restyle({[which]: true, ...($("cfont").checked ? {font: font || nowStyle().font || stock} : {}), ...($("ccolor").checked ? {fill: ink} : {}), ...($("csize").checked && regrow !== 100 ? {scale: regrow / 100} : {})}, "Changing the text", r => {
+const extras = r => ["made_smaller", "size_kept", "locked", "not_found", "by_hand", "background", "left_alone"].filter(k => r[k]).map(k => "\n" + r[k][0].toUpperCase() + r[k].slice(1) + ".").join("");
+$("change").onclick = () => restyle({[which]: true, ...($("cfont").checked ? {font: font || nowStyle().font || stock} : {}), ...($("cfill").checked ? {fill: L.fill ? ink : "none"} : {}), ...lookArgs(["letters", "stroke", "background", "shadow", "opacity"].filter(g => $("c" + g).checked)), ...($("csize").checked && regrow !== 100 ? {scale: regrow / 100} : {})}, "Changing the text", r => {
   ostat((r.changed ? `Changed ${r.changed} text${r.changed === 1 ? "" : "s"}.` : "It already looks like that.") + extras(r)); if (r.changed) { $("undo").style.display = "block"; regrow = 100; $("csize").checked = false; }
 });
 $("undo").onclick = () => restyle({undo: true}, "Putting it back", r => { ostat(`Put ${r.put_back} text${r.put_back === 1 ? "" : "s"} back.` + extras(r)); $("undo").style.display = "none"; });
@@ -673,7 +790,7 @@ $("add").onclick = async () => {
     const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first.");
     // always a fixed spot, never "auto": that one takes a picture of the frame first, which is for Claude, not for a button
     const w = where(), t = {text: words, start: pos.t, duration: secs, ...(Array.isArray(w) ? {place: "center", position: [Math.round(w[0] * pos.w), Math.round(w[1] * pos.h)]} : {place: w})};
-    const r = JSON.parse(await runBridge("premiere_animated_text", {sequence_id: pos.id, style, ...(nowStyle().fill && !store("ink") ? {} : {fill: ink}), ...(font ? {font} : {}), ...(grow !== 100 ? {size: Math.round(nowStyle().size * grow / 100 * Math.min(pos.w, pos.h))} : {}), texts: [t]}));
+    const r = JSON.parse(await runBridge("premiere_animated_text", {sequence_id: pos.id, style, ...(!L.fill ? {fill: "none"} : nowStyle().fill && !store("ink") ? {} : {fill: ink}), ...lookArgs(), ...(font ? {font} : {}), ...(grow !== 100 ? {size: Math.round(nowStyle().size * grow / 100 * Math.min(pos.w, pos.h))} : {}), texts: [t]}));
     tstat("Added on " + r.on_track + ". Double-click it in the Program monitor to change the words." + (r.font_warning ? "\n" + r.font_warning : ""));
   } catch (e) { tstat(e.message, true); }
   $("add").disabled = false;

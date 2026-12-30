@@ -4362,11 +4362,13 @@ quickCloseAll(seq, tr, R);
         if (!mk.text) { return "the copy has no text layer"; }
         if (mk.comps.join("|") !== was.comps.join("|")) { return "the copy is made of " + mk.comps.join(", ") + " but the original of " + was.comps.join(", "); }
         for (key in was.values) {
+            if (it.faded && key.indexOf("Opacity") === 0) { continue; } // putting back an opacity or blend mode
             if (was.values.hasOwnProperty(key) && mk.values[key] !== was.values[key]) { return "the copy's " + key + " is " + mk.values[key] + ", the original's " + was.values[key]; }
         }
         if (mk.keyframed.join("|") !== was.keyframed.join("|")) { return "the copy has keyframes on " + (mk.keyframed.join(", ") || "nothing") + ", the original on " + (was.keyframed.join(", ") || "nothing"); }
         for (key in was.keys) {
             // words that move along with a new font: their position's keys must still be at the same times
+            if (it.faded && key.indexOf("Opacity") === 0 && keyTimes(mk.keys[key]) === keyTimes(was.keys[key])) { continue; }
             if (it.moved && key.indexOf("> Position") > 0 && keyTimes(mk.keys[key]) === keyTimes(was.keys[key])) { continue; }
             if (was.keys.hasOwnProperty(key) && mk.keys[key] !== was.keys[key]) { return "the copy's keyframes on " + key + " are at " + mk.keys[key] + " (ms from its In point = value), the original's at " + was.keys[key]; }
         }
@@ -4397,6 +4399,32 @@ quickCloseAll(seq, tr, R);
         for (var i = 0; cs && i < cs.numItems; i++) { o.push(String(cs[i].matchName)); }
         return o.join("|");
     }
+
+    // Opacity (%) and blend mode (a number, lib/textlook.mjs) of graphics on the timeline. Opacity that fades keeps its
+    // keyframes: they are all raised or lowered so that the brightest one gets the new value.
+    F.v2_clip_opacity = function (a) {
+        var seq = getSeq(a.sequence_id), items = a.items || [], done = [], began = new Date().getTime(), i, k, tr = {};
+        for (i = 0; i < items.length; i++) {
+            if (i && a.budget_ms && new Date().getTime() - began > a.budget_ms) { break; }
+            var it = items[i], t = tr[it.track] || (tr[it.track] = getTrack(seq, it.track)), cl = t.track.clips, clip = null, op = null;
+            for (k = clipFrom(cl, it.start - 1); k < cl.numItems; k++) { if (tk(cl[k].start) === it.start && tk(cl[k].end) === it.end) { clip = cl[k]; break; } }
+            if (!clip) { fail("Graphic " + it.n + " isn't where it was any more."); }
+            for (k = 0; k < clip.components.numItems; k++) { if (String(clip.components[k].matchName) === "AE.ADBE Opacity") { op = clip.components[k]; } }
+            if (!op) { fail("Graphic " + it.n + " has no Opacity effect."); }
+            var last = i === items.length - 1, p = op.properties[0], b = op.properties[1];
+            if (a.opacity !== undefined && a.opacity !== null) {
+                if (p.isTimeVarying()) {
+                    var keys = p.getKeys(), vals = [], top = 0;
+                    for (k = 0; k < keys.length; k++) { vals.push(Number(p.getValueAtKey(keys[k]))); if (vals[k] > top) { top = vals[k]; } }
+                    for (k = 0; k < keys.length; k++) { p.setValueAtKey(keys[k], top > 0 ? vals[k] * a.opacity / top : a.opacity, last && k === keys.length - 1); }
+                } else { p.setValue(a.opacity, last); }
+            }
+            if (a.blend !== undefined && a.blend !== null) { b.setValue(a.blend, last); if (Number(b.getValue()) !== a.blend) { fail("Graphic " + it.n + ": Premiere didn't take the blend mode."); } }
+            done.push({ n: it.n });
+        }
+        did("changed the opacity or blend mode of " + done.length + " text graphic(s) in '" + seq.name + "'");
+        return { set: done };
+    };
 
     // Many text graphics at once (a new font or colour on every caption). As v2_swap_graphics, but each one only looks
     // at its own clip and its two neighbours instead of the whole timeline, and the first of every round gets the full

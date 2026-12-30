@@ -8,7 +8,9 @@ import { missingFonts, premiereFonts } from "../v2/lib/projectfile.mjs";
 import { basicTitle, templateParts, templateText, applySplices, cloneSource, buildCloneMogrt } from "../v2/lib/mogrt.mjs";
 import * as G from "../v2/lib/prgraphics.mjs";
 import { STYLES, softTitle, softWords } from "../v2/lib/textstyles.mjs";
-import { planRestyle, textsToMeasure, wordLines } from "../v2/lib/restyle.mjs";
+import { boxLayer, planRestyle, textsToMeasure, wordLines } from "../v2/lib/restyle.mjs";
+import { readLook } from "../v2/lib/prtext.mjs";
+import { BLENDS, blendNumber, lookValues, widthWith } from "../v2/lib/textlook.mjs";
 
 const F = 10594584000, TPS = 254016000000, frame = [1920, 1080], WIDE = { "HelveticaNeue-Medium": 50, "Wide-Font": 75, "Thin-Font": 40 };
 const width = (f, t) => t.length * WIDE[f], near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
@@ -20,7 +22,7 @@ const made = (make, about) => {
 };
 const words = (t) => t.split(" ").map((x, i) => ({ text: x.replace("/", ""), line: x[0] === "/", at: 0.1 + i * 0.2 }));
 function restyled(m, want) {
-  const { changes, notes } = planRestyle(m.seq, m.seq.graphics, want, width), src = cloneSource(applySplices(m.xml, G.buildGraphicSplices(m.xml, changes)));
+  const { changes, notes } = planRestyle(m.seq, m.seq.graphics, want, (f, t, r) => widthWith(t, r, (p) => width(f, p))), src = cloneSource(applySplices(m.xml, G.buildGraphicSplices(m.xml, changes)));
   G.checkGraphics(src.buf, src.model, m.xml, m.model, changes);
   const g = src.model.sequences.find((q) => q.graphics.length).graphics[0];
   buildCloneMogrt(m.tpl, { src, item: g.item, ticks: 3 * TPS, frame });
@@ -57,6 +59,40 @@ test("colour alone moves nothing; a title gets its font and stays put; mixed siz
   assert.equal(r.g.layers[0].rec.fonts[0], "Thin-Font"); assert.deepEqual(G.positionOf(r.g.layers[0]), G.positionOf(t.seq.graphics[0].layers[0]));
   assert.deepEqual(Object.keys(textsToMeasure(t.seq.graphics, () => ({ font: "Thin-Font" }))), ["HelveticaNeue-Medium", "Thin-Font"]);
   assert.equal(planRestyle(m.seq, m.seq.graphics, { fill: "#FFFFFF" }, width).changes.length, 0, "already that colour");
+});
+
+test("Premiere's other text settings: names, blend modes and widths", () => {
+  assert.deepEqual(lookValues({ bold: true, caps: "small", script: "sub", tracking: 50, leading: 10, align: "right", fill: "none", stroke: "none", shadow: { color: "#0000FF", opacity: 40 }, background: "none" }),
+    { run: { fill_on: 0, stroke_on: 0, bold: 1, caps: 1, script: 2, tracking: 50 }, para: { leading: 10, align: 1, shadow_on: 1, shadow_color: [0, 0, 255], shadow_opacity: 40, box_on: 0 } });
+  assert.throws(() => lookValues({ caps: "tiny" }), /caps is one of/); assert.throws(() => lookValues({ shadow: { glow: 1 } }), /shadow has no "glow"/);
+  assert.equal(BLENDS.length, 27); assert.equal(blendNumber("Normal"), 18); assert.equal(blendNumber("Linear Dodge (Add)"), 14); assert.throws(() => blendNumber("glow"), /use color/);
+  const w = (t) => t.length * 50;
+  near(widthWith("Ab c", undefined, w), 200); near(widthWith("Ab c", { tracking: 100 }, w), 240); near(widthWith("Ab c", { bold: 1 }, w), 210.8); near(widthWith("Ab c", { caps: 2 }, w), 200);
+  near(widthWith("Abc", { caps: 1 }, w), 120); near(widthWith("abc", { script: 1 }, w), 87.45); assert.equal(widthWith("abc", {}, () => undefined), undefined);
+});
+
+test("every setting gets into the text and back out, and the words of a caption stay where they belong", { skip }, () => {
+  const m = made(softWords, { words: words("two short /lines here"), place: "center" }), more = { bold: true, italic: true, tracking: 80, baseline: 6, caps: "all", shadow: { color: "#102030", opacity: 60, angle: 90, distance: 12, size: 3, blur: 20 } };
+  const { g } = restyled(m, more), { run, para } = readLook(g.layers[0].bytes);
+  assert.deepEqual([run[0].bold, run[0].italic, run[0].tracking, run[0].baseline, run[0].caps], [1, 1, 80, 6, 2]);
+  assert.deepEqual([para.shadow_on, para.shadow_color, para.shadow_opacity, para.shadow_angle, para.shadow_distance, para.shadow_size, para.shadow_blur], [1, [16, 32, 48], 60, 90, 12, 3, 20]);
+  const line1 = wordLines(g)[0]; near(G.positionOf(line1[1])[0], ((50 + 8 + 2.7) * line1[0].rec.runs[0].size) / 100 / 1920);
+  const title = made(softTitle, { text: "Soft title", style: STYLES["soft title"], place: "center" }), t = readLook(restyled(title, { background: { color: "#FF0000", opacity: 50, size: 9, radius: 4 }, fill: "none" }).g.layers[0].bytes);
+  assert.deepEqual([t.para.box_on, t.para.box_color, t.para.box_opacity, t.para.box_size, t.para.box_radius, t.run[0].fill_on], [1, [255, 0, 0], 50, 9, 4, 0]);
+});
+
+test("an outline is part of a word for the next one: the gaps get smaller by it, on new and on placed captions", { skip }, () => {
+  const gap = (g) => G.positionOf(wordLines(g)[0][1])[0] * 1920, about = { words: words("two short /lines here"), place: "center" }, plain = made(softWords, about), was = gap(plain.seq.graphics[0]);
+  const m = made(softWords, { ...about, style: { ...STYLES["soft words"], stroke: "#000000", stroke_width: 6 } }); near(gap(m.seq.graphics[0]), was - 12);
+  near(gap(restyled(plain, { stroke: "#000000", stroke_width: 20 }).g), was - 40); near(gap(restyled(m, { stroke: "none" }).g), was); near(gap(restyled(m, { fill: "#FF0000" }).g), was - 12);
+});
+
+test("a background is one box behind the whole caption, and follows it", { skip }, () => {
+  const m = made(softWords, { words: words("two short /lines here"), place: "center", style: { ...STYLES["soft words"], background: { color: "#000000", opacity: 60, size: 12 } } }), g = m.seq.graphics[0], box = boxLayer(g);
+  assert.equal(box, g.layers[g.layers.length - 1]); assert.equal(box.rec.text, "two short\rlines here"); assert.equal(readLook(g.layers[0].bytes).para.box_on, 0); near(G.positionOf(box)[0], 0.5);
+  const r = restyled(m, { font: "Wide-Font", fill: "#FF0000", background: { color: "#00FF00", opacity: 90 } }), b = boxLayer(r.g), look = readLook(b.bytes);
+  assert.equal(b.rec.fonts[0], "Wide-Font"); assert.deepEqual([look.para.box_color, look.para.box_opacity, look.run[0].fill_on], [[0, 255, 0], 90, 0]); near(G.positionOf(b)[0], 0.5); near(G.positionOf(b)[1], G.positionOf(wordLines(r.g)[0][0])[1]);
+  assert.equal(r.notes.noBox, 0); assert.equal(planRestyle(made(softWords, { words: words("hi there"), place: "center" }).seq, made(softWords, { words: words("hi there"), place: "center" }).seq.graphics, { background: { size: 3 } }, width).notes.noBox, 1);
 });
 
 test("fonts: Premiere's own list decides, the newest one; without a list only what the Mac lacks is missing", async () => {

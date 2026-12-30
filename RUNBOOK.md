@@ -53,7 +53,7 @@ Premiere Bridge), and the Take Finder panel for swaps. No sequence needs to be o
 - **Labels in plain words** ("HOOK 1 - LINE 3 - FOUNDER", "MAIN LINE", "ALT 1"), never internal tags or codes.
 - **Labels and on-screen text are editable text in Premiere,** never pictures: `ppro_labels.py` for scrub labels,
   `premiere_add_text_graphics` for anything else. A PNG only when the editor asks for a picture.
-- **Another font, color or size on captions that are already there:** `premiere_restyle_text` (all, a track or the selected ones), or the Text tab in Take Finder. Don't place them again.
+- **Another look (font, color, size, outline, shadow, background, opacity ...) on captions that are already there:** `premiere_restyle_text` (all, a track or the selected ones), or the Text tab in Take Finder. Don't place them again.
 - **Captions and titles have styles:** `premiere_animated_text` makes `soft words` (word by word, soft blur), `soft title` (one line
   that sharpens left to right) and `plain`. If the editor didn't say which, and `STATUS.md` doesn't, ask once: "Normal captions, or
   the soft word by word ones?" Write the answer in `STATUS.md` and use it from then on.

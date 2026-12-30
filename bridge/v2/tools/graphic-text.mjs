@@ -7,6 +7,7 @@
 // copied into a one-off template (keyframes too) and placed over the old clip, with a locked track locked again and
 // a transition at an edge added back; Undo takes a copy back if its checks fail. Nothing is closed or reopened. The old route (save, close, patch, reopen) is left only for when the editor asks for it
 // (reopen: true); a closed project's file is patched directly.
+import { lookFields } from "../lib/textlook.mjs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -211,6 +212,7 @@ export function register(def, ctx) {
     size: z.number().optional().describe("Font size in points"),
     stroke: z.string().optional().describe("Outline colour as hex (turns the outline on)"),
     stroke_width: z.number().optional().describe("Outline width (turns the outline on)"),
+    ...lookFields(z),
     runs: z.array(z.object({ text: z.string(), fill: z.string().optional().describe("Hex; default: the layer's main colour") })).optional().describe('The text as parts with their own colour, e.g. [{text:"BIG "},{text:"NEWS",fill:"#FDDA3A"}]'),
     highlight: z.object({ words: z.union([z.string(), z.array(z.string())]), fill: z.string(), rest: z.string().optional().describe("Colour for the other words; default unchanged") }).optional().describe("Colour these whole words (case-insensitive)"),
     position: z.array(z.number()).length(2).optional().describe("Where the text layer sits, [x, y] in pixels of the sequence frame (premiere_read_graphics shows the current one)")

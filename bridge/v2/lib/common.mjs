@@ -175,6 +175,13 @@ export async function swapGraphics(sequence_id, items, label = "changing the gra
   return done.map((g) => g.x);
 }
 
+/** Opacity and blend mode of many placed graphics (v2_clip_opacity). */
+export async function setMany(sequence_id, items, { opacity, blend }, label = "changing the opacity") {
+  const done = [];
+  try { await inPieces("v2_clip_opacity", "set", sequence_id, items, label, (_, k) => k, done, { opacity, blend }); } catch (e) { e.done = done.length; throw e; }
+  return done.length;
+}
+
 /** The same for many at once (v2_swap_many). */
 export async function swapMany(sequence_id, items, { selected, label = "changing the text" } = {}) {
   const done = [];

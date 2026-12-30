@@ -100,8 +100,8 @@ class Chain {
       this.num("slider", "start", 13, 1, { lo: -100000, hi: 100000 }), this.num("slider", "end", 14, 1, { lo: -100000, hi: 100000 }), ...edges.map((e, i) => flag(15 + i, " ", 0, String(!!e))), box(19, "Parent Width"), box(20, "Parent Height"), box(21, "Parent Rotation")
     ], { id, instance: words, priv: EMPTY, pin });
   }
-  opacity(v = 100, masks = []) {
-    return this.comp("AE.ADBE Opacity", "Opacity", [this.num("real", "Opacity", 1, v, { lo: 0, hi: 100 }), this.num("list", "Blend Mode", 2, 18, { lo: 0, hi: 27, control: 10 }), this.num("list", "Blend Mode", 3, 0, { lo: 0, hi: 31 })], { intrinsic: true, masks: masks.map((m, i) => this.mask(m, i + 1)) });
+  opacity(v = 100, masks = [], blend = 18) {
+    return this.comp("AE.ADBE Opacity", "Opacity", [this.num("real", "Opacity", 1, v, { lo: 0, hi: 100 }), this.num("list", "Blend Mode", 2, blend, { lo: 0, hi: 27, control: 10 }), this.num("list", "Blend Mode", 3, 0, { lo: 0, hi: 31 })], { intrinsic: true, masks: masks.map((m, i) => this.mask(m, i + 1)) });
   }
   motion({ scale = 100, at = [0.5, 0.5], vector = false } = {}) {
     const P = [this.point("Position", 1, at), this.num("real", "Scale", 2, scale, { lo: 0, hi: 10000, ui: 200 }), this.num("real", "Scale Width", 3, 100, { lo: 0, hi: 10000, ui: 200 }), this.num("flag", " ", 4, "true"), this.num("real", "Rotation", 5, 0, { lo: -32768, hi: 32767, control: 3 }), this.point("Anchor Point", 6, at)];
@@ -141,7 +141,7 @@ export function buildFx(tpl, own, { name, frame, ticks, frameTicks, look, draw, 
       // the template starts on a 23.976 frame; on any other timeline Premiere would move the clip, not its keyframes
       const base = frameTicks ? Math.ceil(from / frameTicks) * frameTicks : from;
       if (base !== from) x = x.replace(`<InPoint>${from}</InPoint>`, `<InPoint>${base}</InPoint>`).replace(/<OutPoint>(\d+)<\/OutPoint>/g, (m, o) => (Number(o) > from && Number(o) - from <= ticks + frameTicks ? `<OutPoint>${Number(o) + base - from}</OutPoint>` : m));
-      const c = new Chain(Math.max(...ids) + 1, base), { parts, pins } = draw(c, record), chain = c.finish(parts, pins);
+      const c = new Chain(Math.max(...ids) + 1, base), { parts, pins } = draw(c, record, (words, align, more) => { const { spec } = G.newTextSpec(L.rec, { text: words, ...look, ...more }, `"${words}"`); return aligned(X.restyle(L.bytes, spec), align); }), chain = c.finish(parts, pins);
       const item = tpl.g.item, i = x.search(new RegExp(`\\n\\t<VideoClipTrackItem ObjectID="${item}"`)), j = x.indexOf("\n\t</VideoClipTrackItem>", i);
       if (i < 0 || j < 0 || !Number.isFinite(base)) throw new Error("The template isn't built as expected.");
       const old = x.slice(i, j), now = old.replace(/<Components ObjectRef="\d+"\/>/, `<Components ObjectRef="${chain}"/>`) + (intro || outro ? `\n\t\t<IntroDuration>${Math.round(intro)}</IntroDuration>\n\t\t<OutroDuration>${Math.round(outro)}</OutroDuration>` : "");

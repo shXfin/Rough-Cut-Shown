@@ -28,6 +28,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Take Finder has a **Text** tab (v25): type, drag the words where you want them on a small frame, pick a style and white or black, press Add at playhead. About a second, no Claude needed (the editor: "I would like to see the middle, bottom or whatnot visually too")
 - Fonts and colors in Take Finder's Text tab (v27): every font Premiere offers (its own list, Adobe Fonts included) shown in its own look, a color wheel, and a size (the editor: "I need a button or just like anything ... to change the fonts", "give me a color wheel")
 - Change all your subtitles at once: font, color or size on every text in the sequence, or only the selected ones, and one button to put the old look back. 60 captions in about 13 seconds, was 30 by the old way. They stay in place and keep their animation; Claude has it too (`premiere_restyle_text`; the editor: "that's not possible like me doing it manually")
+- All of Premiere's text options in Take Finder (v28), by Premiere's own names, for new text and for text that's already there: Tracking, Leading, Baseline Shift, alignment, Faux Bold and Italic, caps, super and subscript, Stroke, Background, Shadow, Opacity and all 27 blend modes (the editor: "i want all of the premiere options"). Each one checked on rendered frames. Claude has them too. Not included: underline, gradients, several strokes or shadows, Mask with Text
 - Hands-on cutting: 11 tools for what Claude had to leave to the editor or script by hand. All checked before anything changes, tested live in Premiere and in quiet mode
   - `premiere_trim`: ripple, roll, slip, slide and single edges, with J and L cuts. It knows how much of the file is left
   - `premiere_split`, `premiere_remove_clips`, `premiere_nest`, `premiere_link`, `premiere_tracks` (mute, lock, rename)
@@ -42,6 +43,8 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Voice clean-up and other effects on a whole track: about a third less time
 
 ### Fixed
+- Take Finder's font list was squeezed into a small strip without a scroll bar. It has a page of its own now, with a search, big samples and a scroll bar that's always there; fonts for other alphabets and symbols come last
+- Word by word captions with an outline had gaps between the words that were too wide (Premiere counts the outline as part of each word). Changing the look of old ones puts the gaps right too
 - Font checks go by Premiere's own font list: for a font it doesn't offer, Premiere shows another one without saying so (seen with Inter Black). Some fonts from its own list turn into Myriad too, so `bridge/test/scratch-fonts.mjs` can render every font on a Mac once and the font list leaves those out
 - Texts placed right after each other no longer refuse to go in because of a one-frame overlap
 - `premiere_change_items` couldn't find an item by its id: Premiere's script engine reads a ? b : c ? d : e the wrong way round. The script check now catches that, and checks the bridge's scripts when no file is named

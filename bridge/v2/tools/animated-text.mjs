@@ -10,6 +10,7 @@ import { DARK, clearSpots } from "../lib/place.mjs";
 import { STYLES, blocks, untangle, linesIn, breakLines, placeFor, placeNames, softTitle, softWords } from "../lib/textstyles.mjs";
 import { seqClock, durationTicks, placeGraphics } from "../lib/common.mjs";
 import { BRIDGE_HOME } from "../lib/files.mjs";
+import { LETTERS, lookFields, clipFields, blendNumber, lookValues, measured, widthWith } from "../lib/textlook.mjs";
 import { withActivity } from "../lib/jobs.mjs";
 import { premiereState, projectFile, missingFonts, textWidths } from "../lib/projectfile.mjs";
 import { freeTrack } from "./caption-graphics.mjs";
@@ -63,7 +64,7 @@ export function register(def, ctx) {
       font: z.string().optional().describe("PostScript name, e.g. HelveticaNeue-Medium"),
       size: z.number().positive().optional().describe("Text size in pixels"),
       fill: z.string().optional().describe("#RRGGBB"),
-      stroke: z.string().optional(), stroke_width: z.number().optional(),
+      stroke: z.string().optional().describe("Outline: #RRGGBB, or none"), stroke_width: z.number().optional(), ...lookFields(z), ...clipFields(z),
       max_lines: z.number().int().min(1).max(4).optional(),
       blur: z.number().min(0).max(1).optional().describe("How blurred it starts, as a share of the text size (0 = no blur)"),
       pace: z.number().min(0.25).max(4).optional().describe("Speed of the animation: 2 = twice as fast, 0.5 = half"),
@@ -72,7 +73,10 @@ export function register(def, ctx) {
       dry_run: z.boolean().optional().describe("Only show the blocks and times")
     },
     async (a) => {
-      const picked = pickStyle(a.style, { font: a.font, fill: a.fill, stroke: a.stroke, stroke_width: a.stroke_width, max_lines: a.max_lines, blur: a.blur, out: a.out, place: a.place }), s = picked.style;
+      const picked = pickStyle(a.style, { font: a.font, fill: a.fill, stroke: a.stroke, stroke_width: a.stroke_width, max_lines: a.max_lines, blur: a.blur, out: a.out, place: a.place, opacity: a.opacity, blend: a.blend, ...Object.fromEntries(LETTERS.map((k) => [k, a[k]])) }), s = picked.style;
+      // styles saved before letter settings existed call the line pitch "leading"
+      if (!s.pitch) { s.pitch = s.leading > 0 && s.leading < 5 ? s.leading : 1.15; if (a.leading === undefined) delete s.leading; }
+      const { run } = lookValues(s, "the text"); if (s.blend) blendNumber(s.blend);
       if (a.pace) for (const k of ["move", "fade", "settle", "sweep", "clear"]) if (s[k]) s[k] /= a.pace;
       if (!a.texts?.length && !a.speech) throw new Error("Give texts (words with times), or speech (captions from what is said).");
       const file = await projectFile(ctx, a), st = await premiereState(file);
@@ -83,8 +87,8 @@ export function register(def, ctx) {
         if (a.size) s.size = a.size / Math.min(...frame);
         const px = Math.round(s.size * Math.min(...frame)), missing = await missingFonts([s.font]);
         // widths of every word, asked for once
-        const known = new Map(), measure = async (list) => { const need = [...new Set(list)].filter((t) => !known.has(t)); if (!need.length) return; const got = (await textWidths({ [s.font]: need }))[s.font] || (await textWidths({ "HelveticaNeue-Medium": need }))["HelveticaNeue-Medium"] || {}; need.forEach((t) => known.set(t, got[t] ?? t.length * 52)); };
-        const wordSum = (t) => known.get(t) ?? t.split(" ").reduce((n, w, i) => n + (known.get(w) ?? w.length * 52) + (i ? known.get(" ") : 0), 0);
+        const known = new Map(), measure = async (list) => { const need = [...new Set(list.flatMap((t) => measured(t, run)))].filter((t) => !known.has(t)); if (!need.length) return; const got = (await textWidths({ [s.font]: need }))[s.font] || (await textWidths({ "HelveticaNeue-Medium": need }))["HelveticaNeue-Medium"] || {}; need.forEach((t) => known.set(t, got[t] ?? t.length * 52)); };
+        const wide = (t) => widthWith(t, run, (p) => known.get(p)), wordSum = (t) => wide(t) ?? t.split(" ").reduce((n, w, i) => n + (wide(w) ?? w.length * 52) + (i ? wide(" ") : 0), 0);
         const jobs = [];
         let skipped, listened, left, fixed, clear = null, placing;
         // where people are, looked up once per shot; a fixed place or position needs no looking
@@ -138,7 +142,7 @@ export function register(def, ctx) {
         // kerned widths of the finished lines, so centred lines sit exactly in the middle
         jobs.forEach((j) => (j.built = make(j)));
         const lines = jobs.flatMap((j) => j.built.lines);
-        if (lines.some((l) => !known.has(l))) { await measure(lines); jobs.forEach((j) => (j.built = make(j))); }
+        if (lines.some((l) => wide(l) === undefined)) { await measure(lines); jobs.forEach((j) => (j.built = make(j))); }
 
         let track = freeTrack((await P.call("v2_video_tracks", { sequence_id: info.id })).tracks, a.to_track);
         const shown = jobs.map((j) => `${clock.tc(j.start)} - ${clock.tc(j.end)}  ${j.built.lines.join(" / ")}`);
