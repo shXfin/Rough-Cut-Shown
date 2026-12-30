@@ -23,7 +23,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
   - Say "caption this" and it's done: no transcript needed, it listens to the sequence itself, also inside nested clips. On two real films: 115 captions on 4 minutes in about a minute, 254 on 10 minutes in under two (a little longer the first time, to listen), typically 13 to 50 ms from the films' own word timings
   - Give it the names from the script and it spells them right, even when it heard them almost right
   - It looks at every shot and puts the words on the free side: off faces, off text that's already there. In a bright room the words turn near-black, so they can always be read. Tested on real films, wide and vertical, 23.976 and 59.94, and in quiet mode
-- Take Finder has a **Text** tab (v24): pick a style from moving previews, type, press Add at playhead. No Claude needed
+- Take Finder has a **Text** tab (v25): type, drag the words where you want them on a small frame, pick a style and white or black, press Add at playhead. About a second, no Claude needed (the editor: "I would like to see the middle, bottom or whatnot visually too")
 - Hands-on cutting: 11 tools for what Claude had to leave to the editor or script by hand. All checked before anything changes, tested live in Premiere and in quiet mode
   - `premiere_trim`: ripple, roll, slip, slide and single edges, with J and L cuts. It knows how much of the file is left
   - `premiere_split`, `premiere_remove_clips`, `premiere_nest`, `premiere_link`, `premiere_tracks` (mute, lock, rename)

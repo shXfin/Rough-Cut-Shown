@@ -40,39 +40,65 @@ button.on{color:var(--pick);border-color:var(--pick)}
 #list .it b{flex:1;font-weight:600}
 #list .it span{color:var(--ink3);font-variant-numeric:tabular-nums}
 #hint{padding:24px 16px;color:var(--ink3);text-align:center;line-height:1.6}
-#tabs{float:right;display:flex;gap:12px;font-size:11.5px;font-weight:600;color:var(--ink3)}
-#tabs span{cursor:pointer;padding-bottom:2px;border-bottom:2px solid transparent}
-#tabs span:hover{color:var(--ink)}
-#tabs span.on{color:#f2f2f2;border-color:var(--blue)}
-#text{display:none;flex:1;min-height:0;overflow-y:auto;padding:12px}
-body.text #text{display:block}
+#tabs{display:flex;gap:2px;margin:0 0 10px;padding:2px;background:#141414;border-radius:7px}
+#tabs span{flex:1;padding:6px 0;text-align:center;font-size:12.5px;font-weight:600;color:var(--ink2);border-radius:5px;cursor:pointer}
+#tabs span:hover{color:#fff}
+#tabs span.on{color:#fff;background:#3a3a3a}
+body.text #tabs{margin-bottom:0}
+#text{display:none;flex:1;min-height:0;flex-direction:column}
+body.text #text{display:flex}
+#tbody{flex:1;min-height:0;overflow-y:auto;padding:12px}
+#tfoot{flex:none;padding:10px 12px 12px;border-top:1px solid var(--line);background:var(--bg)}
 body.text #takes,body.text #warn,body.text #scroll{display:none!important}
-#styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
-.st{border:1px solid #3b3b3b;border-radius:4px;overflow:hidden;cursor:pointer}
+#styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin-top:12px}
+.st{border:1px solid #3b3b3b;border-radius:6px;overflow:hidden;cursor:pointer;background:#222}
 .st:hover{border-color:#666}
 .st.on{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
-.st .pv{height:62px;padding:0 10px;display:flex;align-items:center;justify-content:center;background:#5d534b;color:#fff;font:500 13px/1.2 "Helvetica Neue",sans-serif;overflow:hidden;white-space:pre}
-.st .nm{padding:4px 8px;font-weight:600;color:var(--ink2)}
-.st.on .nm{color:#f2f2f2}
-.pv.title{font-size:17px}
-.pv.title b{font-weight:500;animation:grow 4s cubic-bezier(.16,.8,.3,1) infinite}
-.pv i{font-style:normal;display:inline-block;white-space:pre;opacity:0;animation:soft 4s ease-out infinite}
-.pv.title i{animation-name:letter}
+.st .pv{height:46px;padding:0 6px;display:flex;align-items:center;justify-content:center;background:#5d534b;color:#fff;font:500 11px/1.2 "Helvetica Neue",sans-serif;overflow:hidden;white-space:pre}
+.st .nm{padding:5px 6px;font-size:12px;font-weight:600;text-align:center;color:var(--ink2)}
+.st.on .nm{color:#fff}
+.st .pv.title{font-size:12.5px}
+.title b{font-weight:500;display:inline-block;animation:grow 4s cubic-bezier(.16,.8,.3,1) infinite}
+.pv i,#say i{font-style:normal;display:inline-block;white-space:pre;opacity:0;animation:soft 4s ease-out infinite}
+.pv.title i,#say.title i{animation-name:letter}
+#say i,#say.title b{animation-iteration-count:1;animation-fill-mode:both}
+#say.words i{animation-name:softin}
+#say.title i{animation-name:letterin}
+#say.still i,#say.still b{animation:none!important;opacity:1}
 @keyframes soft{0%{opacity:0;filter:blur(1.6px);transform:translateY(4px)}7%{opacity:1}11%{filter:blur(0);transform:none}72%{opacity:1}76%,100%{opacity:0}}
 @keyframes letter{0%{opacity:0;filter:blur(4px)}8%{opacity:.85}14%{opacity:1;filter:blur(0)}72%{opacity:1}76%,100%{opacity:0}}
+@keyframes softin{0%{opacity:0;filter:blur(1.6px);transform:translateY(4px)}11%,100%{opacity:1;filter:blur(0);transform:none}}
+@keyframes letterin{0%{opacity:0;filter:blur(4px)}14%,100%{opacity:1;filter:blur(0)}}
 @keyframes grow{0%{transform:scale(1.3)}40%,100%{transform:none}}
-#words{width:100%;height:62px;margin-top:10px;padding:7px 8px;resize:vertical;background:#161616;color:var(--ink);border:1px solid #3b3b3b;border-radius:3px;font:inherit;font-size:12.5px;user-select:text}
+#words{display:block;width:100%;height:58px;padding:9px 10px;resize:vertical;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:6px;font:inherit;font-size:14px;line-height:1.35;user-select:text}
 #words:focus,#secs:focus{outline:none;border-color:var(--blue)}
-#where button{padding:0 2px}
-#secs{width:46px;height:26px;background:#161616;color:var(--ink);border:1px solid #3b3b3b;border-radius:3px;font:inherit;text-align:center}
+#frame{position:relative;margin:10px auto 0;max-width:100%;border-radius:6px;overflow:hidden;background:linear-gradient(160deg,#9b8d82,#74685f);cursor:crosshair;touch-action:none}
+#frame .dot{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%}
+#frame .dot:after{content:"";position:absolute;left:7px;top:7px;width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.38)}
+#frame .dot:hover:after{background:#fff;transform:scale(1.5)}
+#frame .dot.on:after{background:var(--blue)}
+#frame .line{position:absolute;display:none;background:rgba(255,255,255,.55)}
+#frame .line.v{left:50%;top:0;bottom:0;width:1px}
+#frame .line.h{top:50%;left:0;right:0;height:1px}
+#frame.midx .line.v,#frame.midy .line.h{display:block}
+#say{position:absolute;padding:3px 5px;border-radius:4px;box-shadow:0 0 0 1px rgba(255,255,255,.35);font:500 14px/1.15 "Helvetica Neue",sans-serif;cursor:grab;white-space:pre-wrap;text-wrap:balance}
+#say:hover,#frame.drag #say{box-shadow:0 0 0 1.5px #fff}
+#frame.drag #say,#frame.drag{cursor:grabbing}
+#wname{margin-top:6px;color:var(--ink3);text-align:center}
+#opts{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--ink2);font-size:12px}
+.ink{width:24px;height:24px;border-radius:50%;border:1px solid #666;cursor:pointer}
+.ink.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--blue)}
+#secs{width:44px;height:26px;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:5px;font:inherit;text-align:center}
+#add{display:block;width:100%;height:38px;border-radius:7px;font-size:13.5px}
+#add:disabled{opacity:.6}
 #tstat{margin-top:8px;color:var(--ink2);white-space:pre-wrap;user-select:text}
 #tstat.bad{color:#f0c4be}
 </style>
 </head>
 <body>
 <header>
+  <h1>Take Finder<span class="v">v25</span></h1>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
-  <h1>Take Finder<span class="v">v24</span></h1>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
   <div id="plist"></div>
@@ -91,14 +117,20 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
   <div id="list"></div>
 </div>
 <div id="text">
-  <div id="styles"></div>
-  <textarea id="words" placeholder="Type the words. Press Return for a new line."></textarea>
-  <div class="row" id="where"><button data-p="auto" title="Looks at the picture and keeps clear of people">Auto</button><button data-p="left">Left</button><button data-p="center">Middle</button><button data-p="right">Right</button><button data-p="bottom">Bottom</button><button data-p="top">Top</button></div>
-  <div class="row"><button id="add" class="main">Add at playhead</button><input id="secs" value="3" title="Seconds on screen"><span style="align-self:center;color:var(--ink3)">seconds</span></div>
-  <div id="tstat"></div>
+  <div id="tbody">
+    <textarea id="words" placeholder="Type your words here"></textarea>
+    <div id="frame"><div class="line v"></div><div class="line h"></div><div id="dots"></div><div id="say"></div></div>
+    <div id="wname"></div>
+    <div id="styles"></div>
+  </div>
+  <div id="tfoot">
+    <div id="opts"><span class="ink" data-c="#FFFFFF" style="background:#fff" title="White"></span><span class="ink" data-c="#141414" style="background:#141414" title="Black"></span><span style="flex:1"></span><span>Stays for</span><input id="secs" value="3" title="Seconds on screen"><span>seconds</span></div>
+    <button id="add" class="main">Add at playhead</button>
+    <div id="tstat"></div>
+  </div>
 </div>
 <script>
-// Take Finder v24. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v25. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -179,7 +211,7 @@ function tf_match(pid){
 function tf_go(id, sec){ var s=tf_seq(id); if(!s) return "no seq"; app.project.openSequence(id); var tk=Math.round(sec*254016000000); s.setPlayerPosition(String(tk)); return "ok"; }
 function tf_list(){ var p=app.project, o=[]; for(var i=0;i<p.sequences.numSequences;i++) o.push({id:p.sequences[i].sequenceID, name:p.sequences[i].name});
   var a=p.activeSequence; return tf_json({proj:p.path, seqs:o, active:a?a.sequenceID:"", activeName:a?a.name:""}); }
-function tf_pos(){ var a=app.project.activeSequence; return a? tf_json({id:a.sequenceID, name:a.name, t:a.getPlayerPosition().seconds}) : "{}"; }
+function tf_pos(){ var a=app.project.activeSequence; return a? tf_json({id:a.sequenceID, name:a.name, t:a.getPlayerPosition().seconds, w:Number(a.frameSizeHorizontal), h:Number(a.frameSizeVertical)}) : "{}"; }
 // the scrub once, for following in the panel: every clip's media, source range and place, and the take labels
 function tf_index(pid){ var P=tf_seq(pid); if(!P) return "{}"; var clips=[], labels=[], g=[P.videoTracks,P.audioTracks];
   for(var k=0;k<2;k++) for(var i=0;i<g[k].numTracks;i++){ var tr=g[k][i];
@@ -319,26 +351,70 @@ async function tick(){
 // normal Premiere text layers. Nothing here talks to the network or to Claude.
 const need = window.cep_node ? window.cep_node.require : window.require;
 const STY = [
-  {name: "soft words", title: "Soft words", kind: "words", place: "auto", show: "Word by word,\nas you speak"},
-  {name: "soft title", title: "Soft title", kind: "title", place: "center", show: "One soft title"},
-  {name: "plain", title: "Plain", kind: "plain", place: "bottom", show: "Still text"}];
+  {name: "soft words", title: "Soft words", kind: "words", place: "left", size: 0.066, show: "Word by\nword"},
+  {name: "soft title", title: "Soft title", kind: "title", place: "center", size: 0.113, show: "Soft title"},
+  {name: "plain", title: "Plain", kind: "plain", place: "bottom", size: 0.05, show: "Still text"}];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem("tf.text." + k); localStorage.setItem("tf.text." + k, v); } catch (e) { return null; } };
 const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const bridgeDir = () => need("os").homedir() + "/.claude-adobe-bridge";
-let style = store("style") || "soft words", place = store("place") || "";
-function preview(s){
-  if (s.kind === "words") { let n = 0; return s.show.split("\n").map(l => l.split(" ").map(w => `<i style="animation-delay:${(n++ * 0.22).toFixed(2)}s">${esc(w)} </i>`).join("")).join("\n"); }
-  if (s.kind === "title") return "<b>" + [...s.show].map((c, i) => `<i style="animation-delay:${(i * 0.034).toFixed(3)}s">${esc(c)}</i>`).join("") + "</b>";
-  return esc(s.show);
+let style = store("style") || "soft words", ink = store("ink") || "#FFFFFF", seq = {w: 1920, h: 1080}, styles = STY;
+// the bridge's own spots (PLACES in v2/lib/textstyles.mjs): x of the left edge or the middle, y of the middle, centred or not, widest line
+const spots = () => { const tall = seq.w < seq.h; return {
+  left: [tall ? .08 : .07, .37, 0, tall ? .6 : .36, "Left"], right: [tall ? .08 : .62, .37, 0, tall ? .6 : .33, "Right"], center: [.5, .5, 1, .84, "Middle"],
+  bottom: [.5, tall ? .72 : .84, 1, .75, "Bottom"], top: [.5, .14, 1, .75, "Top"]}; };
+const nowStyle = () => styles.find(s => s.name === style) || STY[0];
+// where the words go, remembered per style: one of the spots, or [x, y] (the middle of the words, as shares of the frame) when dragged
+function where(){ let w = null; try { w = JSON.parse(store("where." + style)); } catch (e) {} const S = spots(); return Array.isArray(w) ? w : S[w] ? w : S[nowStyle().place] ? nowStyle().place : "center"; }
+function setWhere(w){ store("where." + style, JSON.stringify(w)); drawFrame(); }
+function preview(kind, text){
+  if (kind === "words") { let n = 0; return text.split("\n").map(l => l.split(" ").map(w => `<i style="animation-delay:${(n++ * 0.22).toFixed(2)}s">${esc(w)}</i>`).join(" ")).join("\n"); }
+  if (kind === "title") { let n = 0; return "<b>" + text.split(" ").map(w => `<span style="white-space:nowrap">${[...w].map(c => c === "\n" ? "<br>" : `<i style="animation-delay:${(n++ * 0.034).toFixed(3)}s">${esc(c)}</i>`).join("")}</span>`).join(" ") + "</b>"; }
+  return esc(text);
 }
 function drawText(){
-  let mineToo = []; try { const own = JSON.parse(need("fs").readFileSync(bridgeDir() + "/text-styles.json", "utf8")); mineToo = Object.keys(own).map(k => ({name: k, title: k, kind: own[k].kind === "words" ? "words" : own[k].sweep ? "title" : "plain", place: own[k].place, show: k})); } catch (e) {}
-  const all = STY.concat(mineToo); if (!all.some(s => s.name === style)) style = STY[0].name;
-  const now = all.find(s => s.name === style), at = place || now.place;
-  $("styles").innerHTML = all.map(s => `<div class="st ${s.name === style ? "on" : ""}" data-s="${esc(s.name)}"><div class="pv ${s.kind}"><div>${preview(s)}</div></div><div class="nm">${esc(s.title)}</div></div>`).join("");
-  document.querySelectorAll(".st").forEach(el => el.onclick = () => { style = el.dataset.s; place = ""; store("style", style); store("place", ""); drawText(); });
-  document.querySelectorAll("#where button").forEach(el => { el.classList.toggle("on", el.dataset.p === at); el.onclick = () => { place = el.dataset.p; store("place", place); drawText(); }; });
+  let own = []; try { const o = JSON.parse(need("fs").readFileSync(bridgeDir() + "/text-styles.json", "utf8")); own = Object.keys(o).map(k => ({name: k, title: k, kind: o[k].kind === "words" ? "words" : o[k].sweep ? "title" : "plain", place: o[k].place === "auto" ? "left" : o[k].place, size: o[k].size, fill: o[k].fill, font: o[k].font, show: k})); } catch (e) {}
+  styles = STY.concat(own); style = nowStyle().name;
+  $("styles").innerHTML = styles.map(s => `<div class="st ${s.name === style ? "on" : ""}" data-s="${esc(s.name)}"><div class="pv ${s.kind}"><div>${preview(s.kind, s.show)}</div></div><div class="nm">${esc(s.title)}</div></div>`).join("");
+  document.querySelectorAll(".st").forEach(el => el.onclick = () => { style = el.dataset.s; store("style", style); drawText(); });
+  drawFrame(); fitFrame();
 }
+// The little frame: your words at the size and place they get in Premiere. Drawn here, nothing is asked of Premiere.
+function drawFrame(replay = true){
+  const f = $("frame"), room = Math.max(120, $("tbody").clientWidth - 24), W = seq.w >= seq.h ? room : Math.min(room, 230 * seq.w / seq.h), H = W * seq.h / seq.w, S = spots(), w = where(), now = nowStyle(), say = $("say"), own = now.fill && !store("ink");
+  f.style.width = W + "px"; f.style.height = H + "px";
+  $("dots").innerHTML = Object.keys(S).filter(k => !(seq.w < seq.h && k === "right")).map(k => `<div class="dot ${k === w ? "on" : ""}" data-p="${k}" title="${S[k][4]}" style="left:${(S[k][2] ? S[k][0] : S[k][0] + (k === "right" ? .16 : .12)) * W}px;top:${S[k][1] * H}px"></div>`).join("");
+  const text = $("words").value.trim() || "Your words", html = preview(now.kind, text);
+  say.className = now.kind + (replay ? "" : " still"); say.style.fontSize = Math.max(7, now.size * Math.min(W, H)) + "px"; say.style.fontFamily = now.font ? `"${now.font.split("-")[0].replace(/([a-z])([A-Z])/g, "$1 $2")}","Helvetica Neue",sans-serif` : "";
+  say.style.color = own ? now.fill : ink;
+  if (replay || say.dataset.h !== html) { say.innerHTML = html; say.dataset.h = html; }
+  const spot = Array.isArray(w) ? [w[0], w[1], 1, .84] : S[w];
+  say.style.width = "auto"; say.style.maxWidth = spot[3] * W + 10 + "px"; say.style.left = "0"; say.style.top = "0"; say.style.textAlign = spot[2] ? "center" : "left";
+  const bw = say.offsetWidth, bh = say.offsetHeight, x = spot[0] * W - (spot[2] ? bw / 2 : 5), y = spot[1] * H - bh / 2;
+  say.style.left = Math.max(0, Math.min(W - bw, x)) + "px"; say.style.top = Math.max(0, Math.min(H - bh, y)) + "px";
+  $("wname").textContent = Array.isArray(w) ? "Your own spot" : S[w][4];
+  document.querySelectorAll(".ink").forEach(el => { el.classList.toggle("on", el.dataset.c === ink && !own); });
+}
+async function fitFrame(){ try { const p = JSON.parse(await jsx("tf_pos()") || "{}"); if (p.w > 0 && p.h > 0 && (p.w !== seq.w || p.h !== seq.h)) { seq = {w: p.w, h: p.h}; drawFrame(false); } } catch (e) {} }
+// click a dot, click anywhere, or drag the words; near a dot or the middle they snap
+$("frame").onpointerdown = e => {
+  const f = $("frame"), dot = e.target.closest(".dot"), box = f.getBoundingClientRect(), say = $("say").getBoundingClientRect(), on = !!e.target.closest("#say");
+  if (dot) { setWhere(dot.dataset.p); return; }
+  const dx = on ? e.clientX - (say.left + say.width / 2) : 0, dy = on ? e.clientY - (say.top + say.height / 2) : 0, x0 = e.clientX, y0 = e.clientY; let moved = !on;
+  const go = ev => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return; moved = true;
+    const hw = say.width / 2 / box.width, hh = say.height / 2 / box.height, keep = (v, h) => h >= .5 ? .5 : Math.max(h, Math.min(1 - h, v));
+    let x = keep((ev.clientX - dx - box.left) / box.width, hw), y = keep((ev.clientY - dy - box.top) / box.height, hh);
+    const mx = Math.abs(x - .5) * box.width < 6, my = Math.abs(y - .5) * box.height < 6; if (mx) x = .5; if (my) y = .5;
+    f.classList.toggle("midx", mx); f.classList.toggle("midy", my); f.classList.add("drag");
+    const S = spots(), near = mx && ["top", "center", "bottom"].find(k => Math.abs(y - S[k][1]) * box.height < 6);
+    store("where." + style, JSON.stringify(near || [Number(x.toFixed(4)), Number(y.toFixed(4))])); drawFrame(false);
+  };
+  const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); f.classList.remove("drag", "midx", "midy"); };
+  addEventListener("pointermove", go); addEventListener("pointerup", end); go(e); e.preventDefault();
+};
+document.querySelectorAll(".ink").forEach(el => el.onclick = () => { ink = el.dataset.c; store("ink", ink); drawFrame(false); });
+window.addEventListener("resize", () => { if (document.body.classList.contains("text")) drawFrame(false); });
+window.addEventListener("focus", () => { if (document.body.classList.contains("text")) fitFrame(); });
 function tstat(m, bad){ $("tstat").textContent = m; $("tstat").className = bad ? "bad" : ""; }
 function runBridge(args){ return new Promise((ok, no) => {
   const fs = need("fs"), dir = bridgeDir(), exe = dir + "/bin/adobe-bridge";
@@ -355,13 +431,15 @@ $("add").onclick = async () => {
   $("add").disabled = true; tstat("Adding...");
   try {
     const pos = JSON.parse(await jsx("tf_pos()") || "{}"); if (!pos.id) throw new Error("Open a sequence first.");
-    const t = {text: words, start: pos.t, duration: secs}; if (place) t.place = place;
-    const r = JSON.parse(await runBridge({sequence_id: pos.id, style, texts: [t]}));
-    tstat("Added on " + r.on_track + ". Press play to see it come in. Double-click the text in the Program monitor to change it." + (r.font_warning ? "\n" + r.font_warning : ""));
+    // always a fixed spot, never "auto": that one takes a picture of the frame first, which is for Claude, not for a button
+    const w = where(), t = {text: words, start: pos.t, duration: secs, ...(Array.isArray(w) ? {place: "center", position: [Math.round(w[0] * pos.w), Math.round(w[1] * pos.h)]} : {place: w})};
+    const r = JSON.parse(await runBridge({sequence_id: pos.id, style, ...(nowStyle().fill && !store("ink") ? {} : {fill: ink}), texts: [t]}));
+    tstat("Added on " + r.on_track + ". Double-click it in the Program monitor to change the words." + (r.font_warning ? "\n" + r.font_warning : ""));
   } catch (e) { tstat(e.message, true); }
   $("add").disabled = false;
 };
-$("words").value = store("draft") || ""; $("words").oninput = () => store("draft", $("words").value);
+$("words").value = store("draft") || ""; $("words").oninput = () => { store("draft", $("words").value); drawFrame(false); };
+$("words").onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("add").click(); } };
 $("secs").value = store("secs") || "3"; $("secs").oninput = () => store("secs", $("secs").value);
 function openTab(t){ document.body.classList.toggle("text", t === "text"); document.querySelectorAll("#tabs span").forEach(el => el.classList.toggle("on", el.dataset.t === t)); store("tab", t); if (t === "text") drawText(); }
 document.querySelectorAll("#tabs span").forEach(el => el.onclick = () => openTab(el.dataset.t));
