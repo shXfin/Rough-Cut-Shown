@@ -12,6 +12,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Quiet mode could start an edit in a very short gap while the editor was busy, because a tool that had only looked at the timeline counted as already halfway. Only a real change counts now: before the first one it waits for a real pause, or leaves it and says so. Stop in the panel also holds before the first change
 
 ### Changed
+- README: installing is three short steps at the top, the same for a new Mac and an old version, with a button to copy the line
 - `tools/check_setup.sh` says when the install is still getting things, and its fixes are one: run `setup.sh`. Git is no longer listed as missing (nothing needs it). Google Drive needs one sign-in in the browser, only when a project's footage is there, and read-only
 - The bridge can listen to clips with Whisper on a Mac without Cohere, from the Python the install made
 - The tools' own Python is used for the shared feedback notes too, so a Mac without Apple's developer tools doesn't get an install window

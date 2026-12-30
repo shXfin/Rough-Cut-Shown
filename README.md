@@ -4,19 +4,27 @@ Tools that turn a Shown launch shoot (camera proxies, recorder audio, shooting s
 
 ## Install or update
 
-In the Claude app, open the **Code** tab, paste this and say yes when Claude asks:
+The same three steps for a new Mac, an old version, or just to update. Nothing has to be installed or deleted first.
 
-> Set up the Premiere bridge on this Mac: run `curl -fsSL https://raw.githubusercontent.com/shXfin/Rough-Cut-Shown/main/setup.sh | bash`, then tell me in plain words what is left for me to do.
+**1.** Open the Claude app, go to the **Code** tab, paste this and say yes when it asks:
 
-It is the same for a new Mac, an old version, or just to update. It needs nothing installed first and never asks for a
-password. The bridge is ready in about a minute; what rough cuts need on top (Python, the Google Drive downloader, the
-transcriber, up to 4 GB) keeps downloading by itself in the background, also when Claude is closed. The first time, one or two things are left for you: quit Claude and open it again, and open the panel in Premiere
-(**Window > Extensions > Premiere Bridge**).
+```text
+Set up the Premiere bridge on this Mac: run `curl -fsSL https://raw.githubusercontent.com/shXfin/Rough-Cut-Shown/main/setup.sh | bash`, then tell me in plain words what is left for me to do.
+```
+
+**2.** When it's done, save your project, then quit Claude and Premiere and open both again.
+
+**3.** In Premiere, open **Window > Extensions > Premiere Bridge**.
+
+That's it. To start, type "make a rough cut" in Claude.
+
+- **Time:** the bridge is ready in about a minute. What rough cuts need on top (up to 4 GB) keeps downloading by itself in
+  the background, also when Claude is closed. It never asks for a password.
+- **It stopped?** Tell Claude "it stopped", or paste the same thing again: it carries on where it was.
+- **Updates:** nothing to paste. Claude says when there is a new version, you say yes, and it loads by itself.
 
 If the ChatGPT app is on the Mac and Codex has been used in it, the same install adds the bridge there too, so either one can
 work in Premiere.
-
-After that there is nothing to paste: Claude says when there is a new version, you say yes, and it loads by itself.
 
 Rather use Terminal? The part from `curl` to `bash` is the whole install.
 

@@ -511,7 +511,7 @@ for L in order:
     ln = LINES[L]
     if not ts and not (FO_DIR and os.path.exists(os.path.join(FO_DIR, f"FO_{L}.wav"))): continue
     fo_wav = os.path.join(FO_DIR, f"FO_{L}.wav") if FO_DIR else ""
-    if fo_wav and os.path.exists(fo_wav):   # Fo is an AI voice: play the generated line, picture = Trevor reacting on set
+    if fo_wav and os.path.exists(fo_wav):   # Fo is an AI voice: play the generated line, picture = the actor reacting on set
         fl = fr(dur(fo_wav)); have = {}
         if ts:
             ref = ts[0]

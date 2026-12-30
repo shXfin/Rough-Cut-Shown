@@ -81,7 +81,7 @@ def names(s):   # capitalised words that don't start a sentence
         w = re.findall(r"(?<![\d\w])[^\W\d_]+(?:['’][^\W\d_]+)*", sent)
         out += [re.sub(r"['’]s$", "", x) for x in w[1:] if x[0].isupper() and not re.match(r"I(['’]|$)", x)]
     return [x for x in out if len(x) > 1 and low(x) not in STOP and x not in ("God", "Jesus", "Christ")]
-def spoken(name, text):   # "BigBank" = "Big Bank", "Anna" = "Anna's"
+def spoken(name, text):   # "BigBank" = "Big Bank", "Jane" = "Jane's"
     n, t = low(name), re.sub(r"['’]", "", text.lower())
     return bool(re.search(rf"\b{re.escape(n)}(s|es)?\b", t)) or (len(n) >= 6 and n in re.sub(r"[^\w]", "", t))
 def claims(s):   # what a number counts: the two content words right after it ("20,000 customers", "5 million monthly users")
