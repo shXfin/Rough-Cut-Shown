@@ -900,6 +900,7 @@ function withCopies(w) {
     const n = makeWorld().seq;
     n.sequenceID = "copy-" + (copies.length + 1);
     n.name = w.seq.name + " Copy";
+    Object.defineProperty(n, "end", { value: w.seq.end });   // a copy keeps its own length
     for (const [from, to] of [[w.seq._v, n._v], [w.seq._a, n._a]]) {
       for (const t of from) to.push({ ...t, isLocked: () => false, isMuted: () => false, clips: t.clips && coll(t._clips.map((c) => ({ name: c.name, nodeId: "c" + c.nodeId, disabled: c.disabled, start: T(c._s), end: T(c._e), inPoint: c.inPoint, outPoint: c.outPoint, getSpeed: () => 1 }))), transitions: coll(t._trans.map((x) => ({ name: x.name, start: T(x._s), end: T(x._e) }))) });
     }
@@ -933,6 +934,23 @@ test("speed: a graphic or a still picture is refused by name before a snapshot o
     assert.equal(whole(w), before);
   }
   assert.equal(copies.length, 0, "no copy of the sequence was made at all");
+});
+
+test("quiet mode: one fresh, untouched safety copy serves the next edits; else a new one is made, and it's never thrown away by a failed edit", () => {
+  const w = makeWorld(), v1 = w.track(w.seq, "video");
+  w.clip(w.seq, v1, "shot A", F(0), F(48), 0, "/m/a.mov", null, "Video");
+  const copies = withCopies(w); w.ctx.File = undefined;   // the list of copies stays in memory
+  let clock = 1e12; w.ctx.Date = class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } };
+  const go = (speed, more = {}) => w.call("v2_set_speed", { sequence_id: w.seq.sequenceID, clip: { track: "V1", at: F(1) }, speed, ripple: "none", ...more });
+  const quiet = (on) => { w.ctx.__claudeBridge.quiet = on ? { seqs: [w.seq.sequenceID], front: true } : null; };
+  let r = go(2); assert.equal(r.ok, true, JSON.stringify(r)); go(1);
+  assert.equal(copies.length, 2, "without quiet mode every edit has its own, as before");
+  quiet(true); clock += 60000;
+  r = go(2); assert.equal(copies.length, 2); assert.equal(r.result.snapshot.id, "copy-2"); assert.equal(r.result.snapshot.minutes_old, 1);
+  go(1, { snapshot: true }); assert.equal(copies.length, 3, "asked for: a new one");
+  const left = w.seqs.length; assert.equal(go(1, { clip: { track: "V1", at: F(900) } }).ok, false); assert.equal(w.seqs.length, left, "a failed edit leaves the shared copy alone");
+  copies[2]._v[0].clips = coll([]); go(2); assert.equal(copies.length, 4, "somebody worked in the copy: a new one");
+  clock += 6 * 60000; go(1); assert.equal(copies.length, 5, "older than 5 minutes: a new one");
 });
 
 test("speed: a clip linked to a graphic changes nothing unless the linked clips are left out", () => {

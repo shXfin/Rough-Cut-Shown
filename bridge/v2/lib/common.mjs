@@ -126,6 +126,7 @@ export async function expectFor(seqInfo, clock, token, needs) {
 export function snapshotNote(r) {
   if (r && r.in_a_copy) return r.in_a_copy;
   if (!r || !r.snapshot) return null;
+  if (r.snapshot.minutes_old !== undefined) return `The safety copy from ${r.snapshot.minutes_old} minutes ago covers this edit too: "${r.snapshot.name}" in the "Claude snapshots" bin (quiet mode makes a new one every 5 minutes; snapshot: true makes one now).`;
   return `A copy from before the edit is in the "Claude snapshots" bin: "${r.snapshot.name}".` + (r.snapshot.labelWarning ? ` ${r.snapshot.labelWarning}` : "");
 }
 
@@ -136,7 +137,7 @@ export function durationTicks(clock, v, what) {
 }
 
 /** How long one script may hold Premiere before it stops and the next one carries on: short while the editor works beside the agent. */
-export const holdMs = () => { const q = quietState(); return q && q.jobs.length ? 1500 : 8000; };
+export const holdMs = () => { const q = quietState(); return q && q.jobs.length ? 600 : 8000; };
 
 /** Runs `fn` (a script that stops after budget_ms and returns what it did in r[key]) until every item is done. */
 async function inPieces(fn, key, sequence_id, items, label, sameItem, done, more = {}) {

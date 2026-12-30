@@ -1190,20 +1190,39 @@ function __claudeBridgeEval2(__claudeSrc) { return eval(__claudeSrc); }
 
     // Run an edit: check the layout, snapshot the sequence, then edit. tidy: when it fails with nothing changed,
     // take the snapshot away again.
+    // Quiet mode: the copy is what holds Premiere longest (about 0.7 s, the edit itself 0.1), while the editor works beside
+    // it. So one the bridge made of this sequence in the last minutes, untouched since, serves the next edits too.
+    var COPY_FRESH = 5 * 60000;
+    function freshCopy(seq) {
+        try {
+            var l = copyList(), id = String(seq.sequenceID), now = new Date().getTime(), i, q;
+            for (i = l.length - 1; i >= 0; i--) {
+                if (l[i].of !== id) { continue; }
+                if (now - l[i].at > COPY_FRESH || now < l[i].at) { return null; }
+                q = seqById(l[i].id);
+                return q && String(q.name).replace(/[\t\n\r]/g, " ") === l[i].name && fingerprint(q) === l[i].print ? { id: l[i].id, name: String(q.name), minutes_old: Math.round((now - l[i].at) / 6000) / 10 } : null;
+            }
+        } catch (e) {}
+        return null;
+    }
+
     function edit(a, seq, what, fn, tidy) {
         checkExpect(seq, a.expect);
-        var snap = null, mark = journal.length;
-        if (a.snapshot !== false) { snap = snapshot(seq, what); }
+        var snap = null, mark = journal.length, old = false;
+        if (a.snapshot !== false) {
+            snap = B.quiet && a.snapshot !== true ? freshCopy(seq) : null; old = !!snap;
+            if (!old) { snap = snapshot(seq, what); }
+        }
         V.tlog = newTLog();
         try {
             var r = guarded(a, fn);
-            if (snap) { r.snapshot = snap; tidyCopies(seq); }
+            if (snap) { r.snapshot = snap; if (!old) { tidyCopies(seq); } }
             if (isCopy(seq)) { r.in_a_copy = "'" + seq.name + "' is one of the bridge's safety copies, not the working sequence. Check with the editor that this is where the change should go."; }
             var L = V.tlog;
             if (L.moved || L.removed.length || L.readded.length || L.failed.length) { r.transitions = L; }
             return r;
         } catch (e) {
-            if (snap && tidy && dropUnusedSnapshot(seq, snap)) { journal.length = mark; snap = null; }
+            if (snap && !old && tidy && dropUnusedSnapshot(seq, snap)) { journal.length = mark; snap = null; }
             if (snap) { e.snapshot = snap.name; }
             throw e;
         } finally {

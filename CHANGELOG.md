@@ -9,6 +9,7 @@ Every change to the rough-cut agent gets an entry here, newest first, in the sam
 - Quiet mode could start an edit in a very short gap while the editor was busy, because a tool that had only looked at the timeline counted as already halfway. Only a real change counts now: before the first one it waits for a real pause, or leaves it and says so. Stop in the panel also holds before the first change
 
 ### Changed
+- Quiet mode holds Premiere much shorter: a cut, trim or color change 0.1 to 0.3 seconds, was 0.6 to 1.7. The edit itself was always quick; the safety copy before each one wasn't, so a fresh one now covers 5 minutes of edits. Text changes run in pieces of about 0.6 seconds, was 1.5. The result names the slowest step
 - Quiet mode waits less to look: quick looks go at once and reading a timeline takes the first short gap, instead of a pause of up to 8 seconds each time
 
 ## 2026-12-30

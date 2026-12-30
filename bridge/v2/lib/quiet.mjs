@@ -129,7 +129,7 @@ export async function tool(name, args, handler) {
   const own = !reads(name, a) && where.size === 1 ? mine[0].project || null : null;
   const c = { name, own, edits: !reads(name, a), front: FRONT.has(name), job: name === "premiere_job_start", seqs: s.jobs.map((j) => j.sequence_id), calls: 0, edited: 0, waited: 0, longest: 0 };
   const r = await ctx.run(c, () => handler(a));
-  if (c.calls && r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `quiet: waited ${(c.waited / 1000).toFixed(1)} s for a free moment; Premiere was held at most ${(c.longest / 1000).toFixed(1)} s at a time` }] };
+  if (c.calls && r && Array.isArray(r.content)) return { ...r, content: [...r.content, { type: "text", text: `quiet: waited ${(c.waited / 1000).toFixed(1)} s for a free moment; Premiere was held at most ${(c.longest / 1000).toFixed(1)} s at a time${c.slowest && c.longest > 500 ? ` (${c.slowest})` : ""}` }] };
   return r;
 }
 
@@ -222,5 +222,5 @@ export async function before(body) {
   if (kind !== "glance") await moment(c, kind);
   c.calls++;
   if (kind === "edit") c.edited++;
-  return { body: { ...body, script: wrapScript(body.script, c.seqs, c.front, /\bB\.v2\.call\(/.test(body.script) ? null : c.own) }, done: (ms) => { c.longest = Math.max(c.longest, ms); } };
+  return { body: { ...body, script: wrapScript(body.script, c.seqs, c.front, /\bB\.v2\.call\(/.test(body.script) ? null : c.own) }, done: (ms) => { if (ms > c.longest) { c.longest = ms; c.slowest = body.label || null; } } };
 }
