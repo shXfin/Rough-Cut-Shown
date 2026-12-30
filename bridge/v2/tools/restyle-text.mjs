@@ -19,8 +19,10 @@ const words = (g) => g.layers.map((L) => (L.rec ? L.rec.text : "?")).join("|"), 
 const many = (n) => `${n} text${n === 1 ? "" : "s"}`;
 
 async function saved(file) {
+  const time = async () => (await fsp.stat(file).catch(() => null))?.mtimeMs, was = await time();
   await P.inProject(null, () => P.call("v2_save_project", { path: file }, { timeoutMs: 300000, label: "saving the project" }));
-  await settled(file);
+  // the new file is there already: a short look that it stays the same is enough (half a file wouldn't even unpack)
+  await settled(file, (await time()) !== was ? 100 : 600);
   const { buf } = await loadProjectFile(file);
   return { buf, model: G.parseGraphics(buf) };
 }

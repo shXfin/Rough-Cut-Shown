@@ -98,7 +98,7 @@ Works on any project and any sequence, with nothing to set up or rebuild per pro
 
 **All of Premiere's text options** are there under Premiere's own names, and the small frame shows them right away: font and weight, size, alignment, Faux Bold and Italic, All Caps, Small Caps, Superscript, Subscript, Tracking, Leading, Baseline Shift, Fill, Stroke, Background and Shadow with their colors and values, Opacity and every Blend Mode. Double-click a slider to put it back to normal, or press Reset for everything. Click the font to open the full list. Not in it: underline, gradients, more than one stroke or shadow, and Mask with Text.
 
-**Change text already in the timeline** (same tab): change any option above (it gets ticked by itself), then **All in this sequence** or **Only selected**, and press Change. 60 captions take about 13 seconds. They keep their place, words, timing and animation; centered ones stay centered, and one that gets too wide becomes a little smaller. **Put the old look back** undoes it in one go. It saves the project first, leaves locked tracks alone, and changes text layers only, not Premiere's own caption track.
+**Change text already in the timeline** (same tab): change any option above (it gets ticked by itself), then **All in this sequence** or **Only selected**, and press Change. 60 captions take about 5 seconds. They keep their place, words, timing and animation; centered ones stay centered, and one that gets too wide becomes a little smaller. **Put the old look back** undoes it in one go. It saves the project first, leaves locked tracks alone, and changes text layers only, not Premiere's own caption track.
 
 The old project-data panel (flags, rebuild button) is kept in `panel-takefinder/legacy/`.
 

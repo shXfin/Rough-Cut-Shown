@@ -600,7 +600,7 @@ The first two were measured frame by frame on a finished film and compared with 
 - Not there: underline, gradients, more than one outline or shadow, Mask with Text.
 
 #### premiere_restyle_text
-A new look on many placed text graphics at once: `all: true`, a `track`, or `selected: true` (what the editor selected in the timeline). Take Finder's Text tab uses it too. 60 captions take about 13 seconds.
+A new look on many placed text graphics at once: `all: true`, a `track`, or `selected: true` (what the editor selected in the timeline). Take Finder's Text tab uses it too. 60 captions take about 5 seconds.
 - **What:** `font` (PostScript name, refused when Premiere doesn't offer it: it would show another font without saying so), `fill`, `scale` (1.2 = 20% bigger than now), `stroke`, `stroke_width`, and all of [Premiere's text settings](#text-settings). Premiere also lists a few it can't show. To find those, run `node bridge/test/scratch-fonts.mjs <scratch sequence id>` once per Mac, on a scratch project: it renders every font and keeps the outcome in `~/.claude-adobe-bridge/fonts-checked.json`.
 - **Stays:** place, words, timing, animation, effects. In word by word captions every line is laid out again for the new font: centred lines stay centred, left ones keep their left edge, and a line that no longer fits becomes a little smaller.
 - **Back:** `undo: true` puts back the look from before the last change, except on text that was moved, trimmed or retyped since. Only the last change is kept (`~/.claude-adobe-bridge/last-text`).

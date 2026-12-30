@@ -73,6 +73,8 @@ body.text #takes,body.text #warn,body.text #scroll{display:none!important}
 #words{display:block;width:100%;height:58px;padding:9px 10px;resize:vertical;background:#141414;color:#f2f2f2;border:1px solid #444;border-radius:6px;font:inherit;font-size:14px;line-height:1.35;user-select:text}
 #words:focus,#secs:focus{outline:none;border-color:var(--blue)}
 #frame{position:relative;margin:10px auto 0;max-width:100%;border-radius:6px;overflow:hidden;background:linear-gradient(160deg,#9b8d82,#74685f);cursor:crosshair;touch-action:none}
+/* stays in view while you go through the options below it */
+@media (min-height:560px){#frame{position:sticky;top:-4px;z-index:3;box-shadow:0 -9px 0 0 var(--bg),0 7px 8px -5px rgba(0,0,0,.6)}}
 #frame .dot{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%}
 #frame .dot:after{content:"";position:absolute;left:7px;top:7px;width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.38)}
 #frame .dot:hover:after{background:#fff;transform:scale(1.5)}
@@ -186,7 +188,7 @@ body.text #copy{margin-top:8px}
 </head>
 <body>
 <header>
-  <h1>Take Finder<span class="v">v28</span></h1>
+  <h1>Take Finder<span class="v">v29</span></h1>
   <div id="tabs"><span data-t="takes" class="on">Takes</span><span data-t="text">Text</span></div>
   <div id="takes">
   <div class="src"><span class="k">Takes from</span><b id="pname" class="dim">looking for the full scrub</b><button id="pchange" class="mini">Change</button></div>
@@ -266,7 +268,7 @@ body.text #copy{margin-top:8px}
   </div>
 </div>
 <script>
-// Take Finder v28. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
+// Take Finder v29. Works on any project and any sequence, no per-project data and nothing for Claude to rebuild.
 // Follow (on by default) keeps up in real time as you play, scrub or switch sequences, and stays light: the full scrub is
 // read once into memory, each tick asks Premiere only where the playhead is, and the clips under it are read again only
 // when the playhead leaves the clip it was on (or every 3 s, for edits). The take list scrolls to the take playing.
@@ -688,10 +690,12 @@ const colorOf = k => (k === "fill" || !k ? ink : L[k].color);
 function setInk(c, from){ if (from !== "wheel") hsv = hexHsv(c); if (wheelFor && wheelFor !== "fill" && from !== "fill") { put(wheelFor + ".color", c); return; } ink = c; store("ink", c); $("cfill").checked = true; drawFrame(false); }
 function openWheel(k, row){ wheelFor = wheelFor === k ? "" : k; if (wheelFor) { row.after($("wheel")); hsv = hexHsv(colorOf(k)); } $("wheel").style.display = wheelFor ? "flex" : "none"; drawFrame(false); }
 const keepInk = () => { const c = colorOf(wheelFor); if (!["#FFFFFF", "#141414"].includes(c)) recent("inks", c, 5); drawFrame(false); };
-// the wheel: direction is the colour, distance from the middle how strong it is
+// the wheel: direction is the colour, distance from the middle how strong it is (full strength a bit before the edge).
+// A press on it after white, black, gray or a very dark colour gives the bright colour, not a nearly black one
+const FULL = .85;
 $("disc").onpointerdown = e => {
-  const box = $("disc").getBoundingClientRect(), R = box.width / 2;
-  const go = ev => { const x = ev.clientX - box.left - R, y = ev.clientY - box.top - R; if (hsv[2] < 0.05) hsv[2] = 1; hsv = [(360 - Math.atan2(y, x) * 180 / Math.PI) % 360, Math.min(1, Math.hypot(x, y) / R), hsv[2]]; setInk(hsvHex(...hsv), "wheel"); };
+  const box = $("disc").getBoundingClientRect(), R = box.width / 2; if (hsv[1] < .3 || hsv[2] < .35) hsv[2] = 1;
+  const go = ev => { const x = ev.clientX - box.left - R, y = ev.clientY - box.top - R; hsv = [(360 - Math.atan2(y, x) * 180 / Math.PI) % 360, Math.min(1, Math.hypot(x, y) / R / FULL), hsv[2]]; setInk(hsvHex(...hsv), "wheel"); };
   const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); keepInk(); };
   addEventListener("pointermove", go); addEventListener("pointerup", end); go(e); e.preventDefault();
 };
@@ -729,7 +733,7 @@ function drawLook(shown){
   $("blend").value = L.blend;
   const open = wheelFor === "fill", picked = wheelFor && wheelFor !== "fill" ? L[wheelFor].color : shown;
   $("inks").innerHTML = ["#FFFFFF", "#141414", ...recent("inks")].map(c => `<span class="ink ${c === shown ? "on" : ""}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></span>`).join("") + `<span id="wheelb" class="${open ? "on" : ""}" title="Pick any color"></span>`;
-  const a = hsv[0] * Math.PI / 180, r = hsv[1] * 66; $("dpin").style.left = 66 + r * Math.cos(a) + "px"; $("dpin").style.top = 66 - r * Math.sin(a) + "px"; $("dpin").style.background = picked; $("dshade").style.opacity = (1 - hsv[2]) * .85;
+  const a = hsv[0] * Math.PI / 180, r = hsv[1] * 66 * FULL; $("dpin").style.left = 66 + r * Math.cos(a) + "px"; $("dpin").style.top = 66 - r * Math.sin(a) + "px"; $("dpin").style.background = picked; $("dshade").style.opacity = (1 - hsv[2]) * .35;
   if (document.activeElement !== $("light")) $("light").value = Math.round(hsv[2] * 100); if (document.activeElement !== $("hex")) $("hex").value = picked;
   $("nsize").querySelector("b").textContent = grow + "%"; $("osize").querySelector("b").textContent = regrow + "%";
   $("cfname").textContent = nameOf(ps); $("cdot").style.background = shown;

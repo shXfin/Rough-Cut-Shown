@@ -39,24 +39,37 @@ export const fromRecordText = (s) => String(s).replace(/\r/g, "\n");
 
 // ------------------------------------------------------------------ the binary pool
 
+const MARK = Buffer.from('BinaryHash="'), CODED = ' Encoding="base64" ', places = new WeakMap();
+/** Where every hash is written in a project: hash -> [byte of its first character]. Found in one pass and kept with the buffer. */
+function placesOf(buf) {
+  let map = places.get(buf);
+  if (map) return map;
+  map = new Map();
+  for (let i = buf.indexOf(MARK); i >= 0; i = buf.indexOf(MARK, i + MARK.length)) {
+    const s = i + MARK.length, h = str(buf, s, buf.indexOf(0x22, s));
+    if (map.has(h)) map.get(h).push(s); else map.set(h, [s]);
+  }
+  places.set(buf, map);
+  return map;
+}
+
 /** Bytes (base64) of the element holding `hash`, or null. */
 function holderOf(buf, hash) {
-  const needle = Buffer.from(`BinaryHash="${hash}">`);
-  const i = buf.indexOf(needle);
-  if (i < 0) return null;
-  const s = i + needle.length;
-  return str(buf, s, buf.indexOf(0x3c, s)).trim() || null;
+  for (const at of placesOf(buf).get(hash) || []) {
+    const s = at + hash.length + 2;
+    if (buf[s - 1] === 0x3e) return str(buf, s, buf.indexOf(0x3c, s)).trim() || null;
+  }
+  return null;
 }
 
 /** Every element using `hash`, in file order: [{ tag, start, end, inline, indent }]. */
 export function occurrences(buf, hash) {
-  const needle = Buffer.from(` Encoding="base64" BinaryHash="${hash}"`);
   const out = [];
-  let i = buf.indexOf(needle);
-  while (i >= 0) {
+  for (const at of placesOf(buf).get(hash) || []) {
+    const i = at - MARK.length - CODED.length, after = at + hash.length + 1;
+    if (str(buf, i, at - MARK.length) !== CODED) continue;
     const lt = buf.lastIndexOf(0x3c, i);
     const tag = str(buf, lt + 1, i);
-    const after = i + needle.length;
     let end, inline;
     if (buf[after] === 0x2f) { end = after + 2; inline = false; }
     else {
@@ -66,7 +79,6 @@ export function occurrences(buf, hash) {
       inline = /\S/.test(str(buf, after + 1, j));
     }
     out.push({ tag, start: lt, end, inline, indent: str(buf, buf.lastIndexOf(0x0a, lt), lt) });
-    i = buf.indexOf(needle, end);
   }
   return out;
 }

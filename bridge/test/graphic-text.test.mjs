@@ -396,3 +396,9 @@ test("highlight: words outside it keep the colours they have; rest recolours the
   const three = await writeAndCheck(one.after, one.model, G.planGraphicEdits(G.findSequence(one.model, "Cut"), [{ graphic: 1, highlight: { words: "headline", fill: "#FF3B30", rest: "#FFFFFF" } }]));
   assert.deepEqual(runs(three), [["Real editable ", "#FFFFFF"], ["headline", "#FF3B30"]]);
 });
+
+test("values are found by their hash in one look: the holder, empty references, and other tags", () => {
+  const buf = Buffer.from('\n\t<A Encoding="base64" BinaryHash="h1">\n\t\tQUJD\n\t</A>\n\t<B Encoding="base64" BinaryHash="h1"/>\n\t<A Encoding="base64" BinaryHash="h2">REVG</A>');
+  assert.deepEqual(G.occurrences(buf, "h1").map((o) => [o.tag, o.inline, buf.toString("latin1", o.start, o.end)]), [["A", true, '<A Encoding="base64" BinaryHash="h1">\n\t\tQUJD\n\t</A>'], ["B", false, '<B Encoding="base64" BinaryHash="h1"/>']]);
+  assert.equal(G.occurrences(buf, "h2").length, 1); assert.deepEqual(G.occurrences(buf, "h"), []);
+});
